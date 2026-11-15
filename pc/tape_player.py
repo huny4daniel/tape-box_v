@@ -2,6 +2,7 @@
 
 같은 Wi-Fi에 있는 폰 앱을 찾아 그 화면을 창 하나로 띄운다.
 - 지난번에 붙었던 주소를 먼저 확인하고, 없으면 PC가 붙어 있는 네트워크를 훑어 8644 포트(https)를 연 폰을 찾는다.
+- 훑어서 못 찾는 네트워크(다른 대역, 넓은 회사망 등)를 위해 연결 화면에서 폰 주소를 직접 넣을 수도 있다.
 - 폰과는 https로만 주고받는다. 처음 붙은 폰의 인증서 지문을 기억해 두고, 지문이 다른 기기에는 붙지 않는다 (phonelink.py).
 - 창(WebView2)의 쿠키를 저장해 두므로 PIN은 처음 한 번만 넣으면 된다. PIN 입력 화면은 폰이 내려주는 화면이 그대로 띄운다.
 - 폰 화면의 「설정 · 연결」에서 싱크 가사 생성기(lyricsync.py)를 설치하고 돌릴 수 있게 js_api를 연다.
@@ -11,6 +12,7 @@ import base64
 import ipaddress
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -80,6 +82,26 @@ def check(host):
     return phonelink.check(host, PORT)
 
 
+def parse_addr(text):
+    """연결 화면에 넣은 주소 → (host, 오류). 「192.168.0.5」도, 폰 설정 화면의 「https://192.168.0.5:8644」도 받는다"""
+    s = (text or "").strip()
+    s = re.sub(r"^[a-z][a-z0-9+.-]*://", "", s, flags=re.I).split("/", 1)[0]
+    if not s:
+        return None, "폰 주소를 넣어 주세요"
+    host, port = s, ""
+    if s.count(":") == 1:
+        host, port = s.split(":")
+    if port and port != str(PORT):
+        return None, f"PC 연결 포트는 {PORT}이에요. 폰 설정 · 연결에 나온 주소를 그대로 넣어 주세요"
+    host = host.strip("[]")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", host):
+            return None, "주소 형식이 맞지 않아요 (예: 192.168.0.5)"
+    return host, None
+
+
 def candidate_hosts():
     """PC가 붙어 있는 사설 네트워크의 주소들. PC 자신의 주소와 가까운 순서로"""
     own, items = set(), []
@@ -112,8 +134,9 @@ def candidate_hosts():
     return out
 
 
-async def _scan(hosts, want=None):
-    """폰을 찾는다. want(기억해 둔 지문)가 있으면 그 폰을 먼저, 끝까지 없으면 지문이 다른 폰이라도 돌려준다"""
+async def _scan(hosts, want=None, stop=None):
+    """폰을 찾는다. want(기억해 둔 지문)가 있으면 그 폰을 먼저, 끝까지 없으면 지문이 다른 폰이라도 돌려준다.
+    stop(threading.Event)이 켜지면 (주소를 직접 넣었다) 그 자리에서 그만두고 (None, None, None)"""
     sem = asyncio.Semaphore(CONCURRENCY)
     loop = asyncio.get_running_loop()
 
@@ -127,25 +150,37 @@ async def _scan(hosts, want=None):
             state, fp = await loop.run_in_executor(None, check, h)
             return (h, state, fp) if state else None
 
+    async def watch():
+        while not stop.is_set():
+            await asyncio.sleep(0.2)
+
     tasks = [asyncio.create_task(probe(h)) for h in hosts]
+    watcher = asyncio.create_task(watch()) if stop else None
+    pending = set(tasks)
     other = None
     try:
-        for fut in asyncio.as_completed(tasks):
-            r = await fut
-            if r and (not want or r[2] == want):
-                return r
-            other = other or r
+        while pending:
+            done, _ = await asyncio.wait(pending | ({watcher} if watcher else set()),
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if watcher in done:
+                return None, None, None
+            for t in done:
+                pending.discard(t)
+                r = t.result()
+                if r and (not want or r[2] == want):
+                    return r
+                other = other or r
         return other or (None, None, None)
     finally:
-        for t in tasks:
+        for t in tasks + ([watcher] if watcher else []):
             t.cancel()
 
 
-def scan(want=None):
+def scan(want=None, stop=None):
     hosts = candidate_hosts()
     if not hosts:
         return None, None, None
-    return asyncio.run(_scan(hosts, want))
+    return asyncio.run(_scan(hosts, want, stop))
 
 
 # ───── 창 ─────
@@ -158,11 +193,29 @@ h1{font-size:22px;margin:0 0 18px;letter-spacing:-.02em}
 .reel.stop{animation:none;border-top-color:#2c2824}
 p{margin:0;color:#b3aba1;line-height:1.6;font-size:14px}
 small{display:block;margin-top:10px;color:#7d756c;font-size:12px}
+.manual{margin-top:28px;padding-top:18px;border-top:1px solid #2c2824}
+.manual summary{cursor:pointer;color:#b3aba1;font-size:13px;list-style:none}
+.manual summary::-webkit-details-marker{display:none}
+.manual summary:hover{color:#f4efe8}
+.manual form{display:flex;gap:8px;margin-top:12px}
+.manual input{flex:1;min-width:0;padding:10px 12px;border:1px solid #3a352f;border-radius:8px;background:#171513;color:#f4efe8;font:inherit;font-size:14px;outline:none}
+.manual input:focus{border-color:#e8b25a}
+.manual form button{margin-top:0}
+.manual small.err{color:#e88a6a}
 button{margin-top:20px;padding:10px 18px;border:0;border-radius:8px;background:#e8b25a;color:#1a1206;font:inherit;font-weight:700;cursor:pointer}
 @keyframes spin{to{transform:rotate(360deg)}}
 </style></head><body><div class="box"><div class="reel" id="reel"></div><h1>테이프 박스</h1>
-<p id="msg">폰을 찾고 있어요…</p><small id="sub"></small><button id="act" hidden onclick="this.hidden=true;pywebview.api.trust_phone()"></button></div>
+<p id="msg">폰을 찾고 있어요…</p><small id="sub"></small><button id="act" hidden onclick="this.hidden=true;pywebview.api.trust_phone()"></button>
+<details class="manual" id="manual"><summary>폰 주소를 직접 넣기</summary>
+<form onsubmit="manualConnect(event)"><input id="addr" placeholder="예: 192.168.0.5" autocomplete="off" spellcheck="false"><button>연결</button></form>
+<small id="addrMsg">폰 앱의 라이브러리 → 설정 · 연결에 나온 「주소」를 넣어 주세요</small></details></div>
 <script>
+var ADDR_HINT=document.getElementById('addrMsg').textContent;
+function addrMsg(t,err){var m=document.getElementById('addrMsg');m.textContent=t||ADDR_HINT;m.className=err?'err':'';}
+function manualConnect(e){e.preventDefault();var v=document.getElementById('addr').value;
+pywebview.api.connect_manual(v).then(function(r){addrMsg(r.ok?'':r.error,!r.ok);});}
+function openManual(){document.getElementById('manual').open=true;}
+function manualFailed(addr,err){openManual();document.getElementById('addr').value=addr;addrMsg(err,true);}
 function setStatus(msg, sub, busy, act){document.getElementById('msg').textContent=msg;document.getElementById('sub').textContent=sub||'';document.getElementById('reel').className='reel'+(busy?'':' stop');var b=document.getElementById('act');b.textContent=act||'';b.hidden=!act;}
 </script></body></html>"""
 
@@ -172,6 +225,30 @@ class Finder:
         self.window = window
         self.relay = relay
         self.trust = threading.Event()  # 인증서가 바뀐 폰을 믿겠다고 눌렀다
+        self.wake = threading.Event()   # 주소를 직접 넣었다 → 훑기·기다리기를 멈추고 그 주소부터
+        self.manual = None
+
+    def connect_manual(self, host):
+        self.manual = host
+        self.wake.set()
+
+    def _take_manual(self):
+        self.wake.clear()  # 먼저 끈다: 그사이 또 넣으면 wake가 다시 켜져 다음 바퀴에 읽힌다
+        host, self.manual = self.manual, None
+        return host
+
+    def _js(self, code):
+        try:
+            self.window.evaluate_js(code)
+        except Exception:
+            pass
+
+    def _wait_either(self, ev, timeout):
+        """ev가 켜지거나 주소를 직접 넣을 때까지 기다린다"""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if ev.wait(0.2) or self.wake.is_set():
+                return
 
     def status(self, msg, sub="", busy=True, act=""):
         try:
@@ -185,14 +262,27 @@ class Finder:
             host, state, fp = None, None, None
             pinned = cfg.get(FP_KEY)
             saved = cfg.get(HOST_KEY)
-            if saved:
+            manual = self._take_manual()
+            if manual:
+                self.status("입력한 주소로 연결하고 있어요…", manual)
+                state, fp = check(manual)
+                if not state:
+                    self._js(f"manualFailed({json.dumps(manual)}, "
+                             f"{json.dumps(manual + '에서 폰 앱이 응답하지 않아요. 주소와 Wi-Fi, 폰 앱의 「PC에서 접속」을 확인해 주세요')})")
+                    self.status("입력한 주소에서 폰을 찾지 못했어요", "다른 주소를 넣어 보세요 · 잠시 뒤 자동으로 다시 찾아요", busy=False)
+                    self.wake.wait(5)
+                    continue
+                host = manual
+            elif saved:
                 self.status("폰에 연결하고 있어요…", saved)
                 state, fp = check(saved)
                 if state and (not pinned or fp == pinned):
                     host = saved
             if not host:
                 self.status("같은 Wi-Fi에서 폰을 찾고 있어요…", "처음에는 몇 초 걸릴 수 있어요")
-                host, state, fp = scan(pinned)
+                host, state, fp = scan(pinned, self.wake)
+                if self.wake.is_set():
+                    continue
 
             if state and pinned and fp != pinned:
                 # 지난번 폰과 인증서가 다르다: 폰 앱을 새로 깔았거나, 같은 네트워크의 다른 기기가 폰인 척하는 것
@@ -201,7 +291,8 @@ class Finder:
                             f"폰 앱을 다시 설치했다면 폰의 설정 · 연결에 나온 인증서가 {phonelink.short_fp(fp)} 인지 확인하고 눌러 주세요. "
                             "아니라면 누르지 마세요 (공용 Wi-Fi라면 다른 기기가 폰인 척하는 것일 수 있어요)",
                             busy=False, act="이 폰을 믿기")
-                if self.trust.wait(20):
+                self._wait_either(self.trust, 20)
+                if self.trust.is_set():
                     cfg[FP_KEY] = fp
                     save_config(cfg)
                 continue
@@ -210,11 +301,14 @@ class Finder:
                 self.status("폰 앱에서 「PC에서 접속」을 켜 주세요",
                             "라이브러리 → 설정 · 연결 · 켜지면 자동으로 연결돼요", busy=False)
                 while state == "off":
-                    time.sleep(2)
+                    if self.wake.wait(2):
+                        break
                     state, fp2 = check(host)
                     if state and fp2 != fp:
                         state = None  # 그새 다른 기기로 바뀌었다 → 처음부터
                         break
+                if self.wake.is_set():
+                    continue
 
             if state == "ready":
                 cfg[HOST_KEY] = host
@@ -227,8 +321,10 @@ class Finder:
             if state is None and host:
                 continue
             self.status("폰을 찾지 못했어요",
-                        "폰과 PC가 같은 Wi-Fi에 있는지, 폰 앱이 켜져 있는지 확인해 주세요 · 다시 찾는 중", busy=False)
-            time.sleep(3)
+                        "폰과 PC가 같은 Wi-Fi에 있는지, 폰 앱이 켜져 있는지 확인해 주세요 · 다시 찾는 중 · "
+                        "아래에 폰 주소를 직접 넣을 수도 있어요", busy=False)
+            self._js("openManual()")
+            self.wake.wait(3)
 
 
 class Api:
@@ -242,6 +338,16 @@ class Api:
     def app_version(self):
         """PC 프로그램 버전 (설정 화면). 소스로 돌리면 None"""
         return VERSION
+
+    def connect_manual(self, text):
+        """연결 화면에서 넣은 폰 주소로 붙어 본다 (결과는 연결 화면에 나온다)"""
+        host, err = parse_addr(text)
+        if err:
+            return {"ok": False, "error": err}
+        if not self._finder:
+            return {"ok": False, "error": "아직 준비 중이에요. 잠시 뒤 다시 눌러 주세요"}
+        self._finder.connect_manual(host)
+        return {"ok": True}
 
     def trust_phone(self):
         """인증서가 바뀐 폰을 믿는다 (연결 화면의 버튼)"""

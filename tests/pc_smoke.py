@@ -40,11 +40,23 @@ def run(args):
     names = [c[0] for c in calls]
     assert "create_window" in names and "start" in names, f"창을 만들지 않았음: {calls}"
     print(f"  ok  {' '.join(args) or '(기본)'} → 창 제목 「{calls[0][1]}」")
+    return tp
+
+
+def check_parse_addr(tp):
+    """연결 화면에 직접 넣는 폰 주소 해석"""
+    port = tp.PORT
+    for text, want in [("192.168.0.5", "192.168.0.5"), (f" https://192.168.0.5:{port}/ ", "192.168.0.5"),
+                       (f"192.168.0.5:{port}", "192.168.0.5"), ("phone.local", "phone.local"),
+                       ("192.168.0.5:1", None), ("", None), ("a b", None)]:
+        host, err = tp.parse_addr(text)
+        assert host == want and (err is None) == (want is not None), f"{text!r} → {host!r}, {err!r}"
+    print("  ok  폰 주소 직접 넣기 해석")
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     os.environ.setdefault("APPDATA", os.path.join(ROOT, ".pc_smoke_data"))  # CI(리눅스)에서 설정 폴더 자리
-    run([])
+    check_parse_addr(run([]))
     run(["--debug"])
     print("PC 프로그램 시작 시험 통과")
