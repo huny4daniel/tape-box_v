@@ -59,12 +59,12 @@ const WEAR = [100, 50, 20, 5, 1];
 const wearOf = (plays) => { const i = WEAR.findIndex((n) => plays >= n); return i < 0 ? 0 : 5 - i; };
 const isFresh = (t) => U.daysAgo(t.addedAt) < 14;
 
-function art(t, size, extra) {
-  // t: 곡 또는 앨범 {albumKey|key, album|title}
+function art(t, size, extra, inner) {
+  // t: 곡 또는 앨범 {albumKey|key, album|title}, inner: 아트 위에 겹칠 마크업(NEW 리본 등)
   const key = t.albumKey || t.key || "";
   const name = t.album != null ? t.album : t.title;
   const url = key && !key.startsWith("none:") ? API.artUrl(key, size || 300) : "";
-  return `<div class="art ${extra || ""}" style="${U.phStyle(key + name)}" data-ini="${esc(U.initial(name))}">${url ? `<img loading="lazy" decoding="async" alt="" src="${esc(url)}" onerror="this.remove()">` : ""}</div>`;
+  return `<div class="art ${extra || ""}" style="${U.phStyle(key + name)}" data-ini="${esc(U.initial(name))}">${url ? `<img loading="lazy" decoding="async" alt="" src="${esc(url)}" onerror="this.remove()">` : ""}${inner || ""}</div>`;
 }
 function mosaic(tracks, size) {
   const keys = []; for (const t of tracks) { if (!keys.includes(t.albumKey)) keys.push(t.albumKey); if (keys.length === 4) break; }
@@ -105,7 +105,7 @@ function trackList(name, tracks, mode, tool) {
 
 function trackCard(t, sub) {
   return `<a class="card" href="#/track/${encodeURIComponent(t.id)}" data-id="${esc(t.id)}" data-card="track">
-    ${art(t, 300)}
+    ${art(t, 300, "", isFresh(t) ? '<span class="new-ribbon">NEW</span>' : "")}
     <button class="play-fab fab" data-act="card-play"><i class="ic ic-play"></i></button>
     <b>${esc(t.title)}</b><span>${esc(sub != null ? sub : t.artist)}</span></a>`;
 }
@@ -198,7 +198,7 @@ const pages = {};
 // 뒤로 버튼: 사이드바(폰은 아래 탭) 메뉴로 여는 첫 화면들이 기준점. 그 안에서 들어간 길을 되짚어 결국 그 화면으로,
 // 그 화면에서 한 번 더 누르면 홈으로. 홈에는 뒤로 버튼이 없다. 주소로 바로 들어왔으면 그 화면이 속한 첫 화면으로
 const NAV_ROOTS = ["home", "search", "collection", "playlists", "albums", "artists", "library", "settings"];
-const NAV_PARENT = { album: "/albums", artist: "/artists", "artist-albums": "/artists", playlist: "/playlists", liked: "/playlists", box: "/playlists", track: "/collection", year: "/", genre: "/search", "recent-tapes": "/" };
+const NAV_PARENT = { album: "/albums", artist: "/artists", "artist-albums": "/artists", playlist: "/playlists", liked: "/playlists", box: "/playlists", track: "/collection", year: "/", genre: "/search", "recent-tapes": "/", fresh: "/" };
 let navStack = [], navBack = false;
 function trackNav(r) {
   if (NAV_ROOTS.includes(r.name)) { navStack = [r.hash]; navBack = false; return; }
@@ -233,7 +233,7 @@ function render(keepScroll) {
   $("#topbar-extra").innerHTML = fn === pages.home ? '<a class="round-btn" href="#/settings" title="설정 · 연결"><i class="ic ic-gear"></i></a>' : "";
   for (const k in LZ) delete LZ[k];
   view.innerHTML = fn(r.arg) || "";
-  const navName = { "recent-tapes": "home", album: "albums", artist: "artists", "artist-albums": "artists", playlist: "playlists", liked: "playlists", box: "playlists" }[r.name] || r.name;
+  const navName = { "recent-tapes": "home", fresh: "home", album: "albums", artist: "artists", "artist-albums": "artists", playlist: "playlists", liked: "playlists", box: "playlists" }[r.name] || r.name;
   $$("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === r.name || (a.closest("#sidebar") && a.dataset.nav === navName) || (r.name === "home" && a.dataset.nav === "home") || (["albums", "artists", "playlist", "playlists", "liked", "box"].includes(r.name) && a.dataset.nav === "library" )));
   markSideOn();
   if (pages[r.name] && pages[r.name].after) pages[r.name].after(r.arg);
@@ -254,6 +254,19 @@ function tintFromArt(item) {
 function onScroll() {
   const solid = view.scrollTop > 180;
   $("#topbar").classList.toggle("solid", solid);
+  // 위에 붙는 줄(폰: 검색·정렬·체크박스 줄): 실제로 붙어 있을 때만 배경을 깐다
+  const vt = view.getBoundingClientRect().top;
+  let any = false;
+  view.querySelectorAll(".page > .list-search, .page > .actions, .page > .section-head").forEach((el) => {
+    const cs = getComputedStyle(el);
+    if (cs.position !== "sticky") { el.classList.remove("stuck"); return; }
+    // 머리줄: 제목 줄은 스크롤되어 사라지고 검색 줄만 남게 그 높이만큼 위로
+    const sb = el.querySelector(".head-search");
+    if (sb) { const lift = Math.max(0, sb.offsetTop - 6) + "px"; if (el.style.getPropertyValue("--lift") !== lift) el.style.setProperty("--lift", lift); }
+    const on = view.scrollTop > 0 && el.getBoundingClientRect().top - vt <= parseFloat(getComputedStyle(el).top) + 0.5;
+    el.classList.toggle("stuck", on); if (on) any = true;
+  });
+  document.body.classList.toggle("ls-stuck", any);
 }
 view.addEventListener("scroll", onScroll, { passive: true });
 // 가로 줄(data-hscroll): PC 마우스 휠을 가로 스크롤로. 끝에 닿으면 페이지가 그대로 내려간다

@@ -28,10 +28,10 @@ pages.home = () => {
     ${tapes.length ? section("최근 들은 테이프", null, `<div class="tape-row" data-hscroll>${tapes.map(recentTapeItem).join("")}</div>`, "#/recent-tapes") : ""}
 
     ${recent.length ? section("최근 들은 곡", null, `<div class="shelf scroll" data-hscroll>${recent.map((t) => trackCard(t, U.ago(t.lastPlayed) + " · " + t.artist)).join("")}</div>`, "#/collection/sort-recent") : ""}
-    ${section("새로 들인 곡", "가장 최근에 컬렉션에 들어온 노래들", `<div class="shelf scroll" data-hscroll>${fresh.map((t) => trackCard(t)).join("")}</div>`, "#/collection/sort-new")}
+    ${section("새로 들인 곡", "가장 최근에 컬렉션에 들어온 노래들", `<div class="shelf scroll" data-hscroll>${fresh.map((t) => trackCard(t)).join("")}</div>`, "#/fresh")}
     ${longAgo.length ? section("오랜만이에요", "한때 자주 들었지만 한동안 못 만난 곡", `<div class="shelf scroll" data-hscroll>${longAgo.map((t) => trackCard(t, "마지막 " + U.ago(t.lastPlayed))).join("")}</div>`) : ""}
     ${SHOW_UNHEARD && unheard.length ? section("아직 만나지 못한 곡", `소장했지만 한 번도 듣지 않은 곡이 ${U.num(unheard.length)}곡 있어요`, `<div class="shelf scroll" data-hscroll>${U.pick(unheard, 14, rnd).map((t) => trackCard(t, t.artist)).join("")}</div>`, "#/collection/unheard") : ""}
-    ${top.length ? section("가장 많이 들은 곡", null, trackList("home-top", top, "plays")) : ""}
+    ${top.length ? section("가장 많이 들은 곡", null, trackList("home-top", top, "plays"), "#/collection/sort-plays") : ""}
     ${topArtists.length ? section("많이 들은 아티스트", null, `<div class="shelf scroll artist-row" data-hscroll>${topArtists.map((r) => artistCard(r, U.num(r.plays) + "번 재생")).join("")}</div>`, "#/artists/sort-plays") : ""}
     ${decades.length ? section("시대별 컬렉션", null, `<div class="shelf scroll" data-hscroll>${decades.map((d) => `<a class="card" href="#/year/${d}">${mosaic(U.pick(dec[d], 40, U.seeded(d)), 300)}<b>${d}년대</b><span>${U.num(dec[d].length)}곡</span></a>`).join("")}</div>`) : ""}
   </div>`;
@@ -260,9 +260,13 @@ const LIST_FILL = {
     lists.collection = T.map((t) => t.id);
     const box = $("#col-list"); if (!box) return;
     // 3천 곡을 한 번에 그리면 폰에서 버벅이므로 스크롤해서 끝에 가까워질 때만 이어서 그린다
+    // PC는 갤러리 카드, 폰은 한 줄짜리 곡 목록 (순번은 전체 목록에서의 자리)
+    const phone = isMobile(), at = new Map(T.map((t, i) => [t.id, i]));
+    const item = phone ? (t) => row(t, at.get(t.id), "collection") : (t) => trackCard(t);
+    const wrap = phone ? "tracklist" : "shelf";
     box.innerHTML = !T.length ? (hit ? noHit("collection") : `<div class="empty"><b>해당하는 곡이 없어요</b></div>`)
-      : colState.sort === "year" ? yearGroups(T, (t) => t.year, (t) => trackCard(t), "shelf", "곡")
-      : `<div class="shelf">${lazyItems(T, (t) => trackCard(t), 48, 48)}</div>`;
+      : colState.sort === "year" ? yearGroups(T, (t) => t.year, item, wrap, "곡")
+      : `<div class="${wrap}">${lazyItems(T, item, 48, 48)}</div>`;
   },
   albums() {
     const hit = qTest(listQ.albums); let A = sortedAlbums(); if (hit) A = A.filter(hit);
@@ -335,7 +339,7 @@ pages.collection = (arg) => {
   colState.filter = arg && FILTERS.some((f) => f[0] === arg) ? arg : "all";
   $("#topbar-title").textContent = "곡 목록";
   return `<div class="page">
-    <div class="hero"><div class="hero-text">
+    <div class="hero col-hero"><div class="hero-text">
       <h1>곡 목록</h1>
       <div class="hero-meta"><b>${U.num(L.tracks.length)}곡</b><span class="sep"></span><span>${U.fmtLong(L.tracks.reduce((s, t) => s + (t.duration || 0), 0))}</span></div>
     </div></div>
@@ -348,6 +352,17 @@ pages.collection = (arg) => {
   </div>`;
 };
 pages.collection.after = () => LIST_FILL.collection();
+
+// ───────── 페이지: 새로 들인 곡 (홈 「새로 들인 곡」의 모두 보기) — NEW 표시가 붙는 곡만, 최근 수집순 ─────────
+pages.fresh = () => {
+  const T = L.tracks.filter(isFresh).sort((a, b) => b.n - a.n);
+  $("#topbar-title").textContent = "새로 들인 곡";
+  return `<div class="page">
+    <div class="hero"><div class="hero-text"><div class="hero-kicker">최근 2주 동안 컬렉션에 들어온 노래</div><h1>새로 들인 곡</h1><div class="hero-meta"><b>${U.num(T.length)}곡</b>${T.length ? `<span class="sep"></span><span>${U.fmtLong(T.reduce((s, t) => s + (t.duration || 0), 0))}</span>` : ""}</div></div></div>
+    <div class="actions"><button class="play-fab" data-act="list-play" data-list="fresh" title="재생"><i class="ic ic-play"></i></button><button class="icon-btn" data-act="list-shuffle" data-list="fresh" title="셔플 재생"><i class="ic ic-shuffle"></i></button>${T.length ? selBtn("fresh") : ""}</div>
+    ${T.length ? trackList("fresh", T, "collection") : `<div class="empty"><b>최근 2주 동안 새로 들인 곡이 없어요</b></div>`}
+  </div>`;
+};
 
 // ───────── 페이지: 아끼는 곡 / 연대 ─────────
 pages.liked = () => {
@@ -564,7 +579,7 @@ pages.playlist = (id) => {
   if (!p) return notFound();
   const T = p.items.map((i) => L.byId.get(i)).filter(Boolean);
   $("#topbar-title").textContent = p.name;
-  topMore("pl-more", "테이프 메뉴");
+  topMore("pl-more", "테이프 메뉴", null, T.length ? editBtn("pl-edit", plEdit) : "");
   if (T[0]) tintFromArt(T[0]); else setTint("30 10% 22%");
   return `<div class="page">
     <div class="hero">${heroTape(p, "playlist")}<div class="hero-text">
@@ -577,20 +592,14 @@ pages.playlist = (id) => {
       <button class="icon-btn" data-act="list-shuffle" data-list="playlist" title="셔플 재생"><i class="ic ic-shuffle"></i></button>
       ${T.length && !plEdit ? selBtn("playlist") : ""}
     </div>
-    ${T.length ? editBar("pl-edit", plEdit, true) : ""}
-    ${T.length ? trackList("playlist", T, plEdit ? "edit" : "index", editTool("pl-edit", plEdit)) : `<div class="empty" style="padding:24px"><b>아직 비어 있어요</b>아래 「곡 추가하기」로 담거나, 곡 메뉴의 「테이프에 담기」를 써 보세요.</div>`}
+    ${T.length ? trackList("playlist", T, plEdit ? "edit" : "index") : `<div class="empty" style="padding:24px"><b>아직 비어 있어요</b>아래 「곡 추가하기」로 담거나, 곡 메뉴의 「테이프에 담기」를 써 보세요.</div>`}
     ${plEdit || !T.length ? `<div class="tracklist"><button class="row add-row" data-act="pl-add-open"><span class="ck off"></span><span class="no"><i class="ic ic-plus"></i></span><span class="t"><b>곡 추가하기</b></span></button></div>` : ""}
   </div>`;
 };
-// 상세 화면 맨 위 줄(뒤로 버튼 줄) 오른쪽 끝의 점 세 개 메뉴
-const topMore = (act, title, id) => { $("#topbar-extra").innerHTML = `<button class="round-btn" data-act="${act}"${id ? ` data-id="${esc(id)}"` : ""} title="${esc(title)}"><i class="ic ic-more"></i></button>`; };
-// 목록 바로 위 오른쪽의 편집 버튼 (편집 중에는 「완료」)
-// 표 머리줄 안에 넣는 편집 버튼 (PC). 편집 중에는 체크 표시로 끝낸다
-const editTool = (act, on) => `<button class="icon-btn${on ? " on" : ""}" data-act="${act}" title="${on ? "편집 끝내기" : "편집 (순서 바꾸기·빼기·추가)"}"><i class="ic ${on ? "ic-check" : "ic-pen"}"></i></button>`;
-// mOnly: 표 머리줄이 없는 폰에서만 보이는 줄 (PC는 editTool)
-const editBar = (act, on, mOnly) => `<div class="edit-bar${mOnly ? " m-only" : ""}">${on
-  ? `<button class="btn primary" data-act="${act}"><i class="ic ic-check"></i>완료</button>`
-  : `<button class="icon-btn" data-act="${act}" title="편집 (순서 바꾸기·빼기·추가)"><i class="ic ic-pen"></i></button>`}</div>`;
+// 상세 화면 맨 위 줄(뒤로 버튼 줄) 오른쪽 끝의 점 세 개 메뉴. pre는 그 왼쪽에 붙는 버튼(편집 등)
+const topMore = (act, title, id, pre) => { $("#topbar-extra").innerHTML = `${pre || ""}<button class="round-btn" data-act="${act}"${id ? ` data-id="${esc(id)}"` : ""} title="${esc(title)}"><i class="ic ic-more"></i></button>`; };
+// 점 세 개 메뉴 왼쪽의 편집 버튼 (편집 중에는 체크 표시로 끝낸다)
+const editBtn = (act, on) => `<button class="round-btn${on ? " on" : ""}" data-act="${act}" title="${on ? "편집 끝내기" : "편집 (순서 바꾸기·빼기·추가)"}"><i class="ic ${on ? "ic-check" : "ic-pen"}"></i></button>`;
 pages.playlist.after = (id) => { if (plEdit) enableDrag(id); };
 
 function enableDrag(pid) {
@@ -792,7 +801,7 @@ pages.box = (id) => {
   const T = boxTapes(b), ids = boxTrackIds(b);
   lists.box = ids;
   $("#topbar-title").textContent = b.name;
-  topMore("box-more", "상자 메뉴");
+  topMore("box-more", "상자 메뉴", null, T.length && (!b.system || b.id === SYS_BOX) ? editBtn("box-edit", boxEdit) : "");
   setTint("32 30% 22%");
   const dur = ids.reduce((s, i) => s + (L.byId.get(i).duration || 0), 0);
   return `<div class="page">
@@ -804,7 +813,6 @@ pages.box = (id) => {
       <button class="play-fab" data-act="list-play" data-list="box" title="상자 통째로 재생"><i class="ic ic-play"></i></button>
       <button class="icon-btn" data-act="list-shuffle" data-list="box" title="셔플 재생"><i class="ic ic-shuffle"></i></button>
     </div>
-    ${T.length && (!b.system || b.id === SYS_BOX) ? editBar("box-edit", boxEdit) : ""}
     ${b.system ? (T.length ? (boxEdit && b.id === SYS_BOX ? editGrid(b, T, false) : `<div class="tape-grid">${T.map(tapeItem).join("")}</div>`) : `<div class="empty" style="padding:24px"><b>아직 기록이 없어요</b>${b.history ? "이번 달부터 곡을 들을 때마다 기록해서, 그 달에 가장 많이 들은 30곡을 테이프로 남겨요." : ""}</div>`)
       : !T.length ? `<div class="empty" style="padding:24px"><b>아직 빈 상자예요</b>아래 「테이프 추가하기」로 골라 넣거나, 테이프를 꾹 눌러(오른쪽 클릭) 「상자에 넣기」를 써 보세요.</div>
       <div class="tape-grid"><button class="tape-new" data-act="box-add-open"><i class="ic ic-plus"></i><span>테이프 추가하기</span></button></div>`

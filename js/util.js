@@ -126,25 +126,29 @@
     return [h, s, l];
   }
 
-  // 길게 누르기(폰)·오른쪽 클릭(PC)을 같은 콜백으로
+  // 길게 누르기(폰)·오른쪽 클릭(PC)을 같은 콜백으로. 네 번째 인자 touch로 둘을 구분한다
   U.onContext = (root, selector, fn) => {
+    let timer = null, sx = 0, sy = 0, fired = false, firedAt = 0;
     root.addEventListener("contextmenu", (e) => {
       const t = e.target.closest(selector); if (!t || !root.contains(t)) return;
-      e.preventDefault(); fn(t, e.clientX, e.clientY);
+      e.preventDefault();
+      if (Date.now() - firedAt < 1000) return; // 길게 누르기로 이미 처리했으면 브라우저의 contextmenu는 무시
+      fn(t, e.clientX, e.clientY, false);
     });
-    let timer = null, sx = 0, sy = 0;
     root.addEventListener("touchstart", (e) => {
       const t = e.target.closest(selector); if (!t) return;
-      const p = e.touches[0]; sx = p.clientX; sy = p.clientY;
-      timer = setTimeout(() => { timer = null; U._suppressClick = Date.now(); if (navigator.vibrate) navigator.vibrate(12); fn(t, sx, sy); }, 480);
+      const p = e.touches[0]; sx = p.clientX; sy = p.clientY; fired = false;
+      timer = setTimeout(() => { timer = null; fired = true; firedAt = Date.now(); U._suppressClick = Date.now(); if (navigator.vibrate) navigator.vibrate(12); fn(t, sx, sy, true); }, 480);
     }, { passive: true });
     const cancel = (e) => {
+      // 메뉴가 뜬 뒤 손을 떼면, 그 자리의 메뉴 항목에 마우스 흉내(hover)·클릭이 가지 않게 막는다
+      if (fired && e.type === "touchend") { fired = false; if (e.cancelable) e.preventDefault(); return; }
       if (!timer) return;
       if (e.type === "touchmove") { const p = e.touches[0]; if (Math.abs(p.clientX - sx) < 8 && Math.abs(p.clientY - sy) < 8) return; }
       clearTimeout(timer); timer = null;
     };
     root.addEventListener("touchmove", cancel, { passive: true });
-    root.addEventListener("touchend", cancel);
+    root.addEventListener("touchend", cancel, { passive: false });
   };
   U.clickSuppressed = () => U._suppressClick && Date.now() - U._suppressClick < 600;
 

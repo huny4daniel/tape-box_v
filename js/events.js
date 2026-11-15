@@ -83,8 +83,8 @@ document.addEventListener("click", (e) => {
       case "pl-edit": plEdit = !plEdit; if (SEL.on) selEnd(); rerender(); return;
       case "sel-start": selStart(null, a.dataset.list); return;
       case "sel-head": selHead(a); return;
+      case "sel-top": selTopToggle(); return;
       case "sel-cancel": selEnd(); return;
-      case "sel-all": selAll(); return;
       case "sel-play": case "sel-shuffle": {
         const ids = SEL.ids.slice(); if (!ids.length) { toast("곡을 골라 주세요"); return; }
         selEnd();
@@ -92,7 +92,6 @@ document.addEventListener("click", (e) => {
         return;
       }
       case "sel-next": { const ids = SEL.ids.slice(); if (!ids.length) return; selEnd(); P.playNext(ids); toast(`${ids.length}곡을 다음에 재생해요`); return; }
-      case "sel-addpl": { const ids = SEL.ids.slice(); if (!ids.length) return; selEnd(); addToPlaylistModal(ids); return; }
       case "pl-more": { const r = a.getBoundingClientRect(); const p = curPlaylist(), bx = p && boxOf(p.id); openMenu(r.right - 240, r.bottom + 6, `<button data-m="pl-rename"><i class="ic ic-pen"></i>이름·설명 고치기</button><button data-m="pl-decor"><i class="ic ic-palette"></i>테이프 꾸미기</button><button data-m="pl-queue"><i class="ic ic-queue"></i>대기열에 추가</button>${p ? `<button data-m="tape-box" data-pl="${esc(p.id)}"><i class="ic ic-box"></i>${bx ? "다른 상자로 옮기기…" : "상자에 넣기…"}</button>` : ""}${bx ? `<button data-m="tape-unbox" data-pl="${esc(p.id)}"><i class="ic ic-x"></i>상자에서 꺼내기</button>` : ""}<hr><button data-m="pl-delete" class="danger"><i class="ic ic-trash"></i>테이프 삭제하기</button>`); return; }
       case "box-more": { const r = a.getBoundingClientRect(); const cb = curBox();
         if (cb && cb.system) { openMenu(r.right - 240, r.bottom + 6, `<button data-m="box-queue"><i class="ic ic-queue"></i>대기열에 추가</button><hr><button data-m="box-hide" data-bx="${esc(cb.id)}"><i class="ic ic-x"></i>상자 숨기기</button>`); return; }
@@ -205,6 +204,7 @@ function ctxFor(name) {
   if (name === "liked") return { type: "playlist", id: "liked", name: "아끼는 곡" };
   if (name === "box") { const b = curBox(); return b ? boxCtx(b) : { type: "box", id: r.arg }; }
   if (name === "collection") return { type: "collection", id: "collection", name: "곡 목록" };
+  if (name === "fresh") return { type: "collection", id: "fresh", name: "새로 들인 곡" };
   if (name === "year") return { type: "collection", id: "year-" + parseInt(r.arg, 10), name: r.arg + "년대" };
   if (name === "genre") return { type: "collection", id: "genre-" + r.arg, name: r.arg };
   return { type: "collection", name: "" };
@@ -336,13 +336,18 @@ const touchUp = (e) => {
   const d = TD;
   if (d.on) { tdEnd(e.type === "touchend"); return; }
   tdEnd(false);
-  if (d.armed && e.type === "touchend") { U._suppressClick = Date.now(); tapeMenu(d.id, d.sx, d.sy); } // 끌지 않고 뗐으면 메뉴
+  if (d.armed && e.type === "touchend") { if (e.cancelable) e.preventDefault(); U._suppressClick = Date.now(); tapeMenu(d.id, d.sx, d.sy); } // 끌지 않고 뗐으면 메뉴 (손 뗀 자리의 메뉴 항목에 hover가 묻지 않게 기본 동작을 막는다)
 };
-document.addEventListener("touchend", touchUp);
+document.addEventListener("touchend", touchUp, { passive: false });
 document.addEventListener("touchcancel", touchUp);
-U.onContext(document, ".row[data-id], .card[data-id]", (el, x, y) => {
+U.onContext(document, ".row[data-id], .card[data-id]", (el, x, y, touch) => {
   if (el.closest(".add-finder") || el.closest("#fullplayer")) return;
   const lst = el.closest("[data-list]");
+  // 폰에서 목록형 곡 줄을 꾹 누르면 메뉴 대신 그 곡을 고른 채 선택 모드로 (카드형은 메뉴 유지)
+  if (touch && el.matches(".row") && el.closest("#view")) {
+    if (SEL.on) selPick(el); else selStart(el.dataset.id, lst ? lst.dataset.list : "");
+    return;
+  }
   trackMenu(el.dataset.id, x, y, { list: lst ? lst.dataset.list : "", i: +el.dataset.i, sel: !!el.closest("#view") });
 });
 
@@ -393,15 +398,16 @@ function selPick(el, range) {
   SEL.last = id; if (name) SEL.list = name;
   syncSel();
 }
-// 모두 선택: 마지막으로 고른 목록 전체 (스크롤해야 보이는 곡까지). 이미 다 골랐으면 모두 해제
+// 위쪽 바의 모두 선택(폰): 마지막으로 고른 목록 전체 (스크롤해야 보이는 곡까지). 그 목록이 화면에 없으면 보이는 곡들
 function selScope() {
   if (SEL.list && lists[SEL.list] && $(`#view [data-list="${CSS.escape(SEL.list)}"]`)) return lists[SEL.list];
   const seen = []; $$("#view .row[data-id], #view .card[data-id]").forEach((el) => { if (!el.closest(".add-finder") && !seen.includes(el.dataset.id)) seen.push(el.dataset.id); });
   return seen;
 }
-function selAll() {
-  const scope = selScope();
-  if (scope.length && scope.every((id) => SEL.ids.includes(id))) SEL.ids = SEL.ids.filter((id) => !scope.includes(id));
+// 이미 다 골랐으면 모두 해제 (선택 모드는 그대로)
+function selTopToggle() {
+  const scope = selScope(); if (!scope.length) return;
+  if (scope.every((id) => SEL.ids.includes(id))) SEL.ids = SEL.ids.filter((id) => !scope.includes(id));
   else scope.forEach((id) => { if (!SEL.ids.includes(id)) SEL.ids.push(id); });
   syncSel();
 }
@@ -427,6 +433,13 @@ function markPicked() {
     b.classList.toggle("on", SEL.on && n > 0 && n === arr.length);
     b.classList.toggle("some", SEL.on && n > 0 && n < arr.length);
   });
+  const top = $("#sel-top .ck");
+  if (top) {
+    const scope = SEL.on ? selScope() : [], n = scope.filter((id) => set.has(id)).length;
+    top.classList.toggle("on", n > 0 && n === scope.length);
+    top.classList.toggle("some", n > 0 && n < scope.length);
+    top.parentElement.title = n > 0 && n === scope.length ? "모두 해제" : "모두 선택";
+  }
 }
 function syncSel() {
   document.body.classList.toggle("selecting", SEL.on);
@@ -434,14 +447,12 @@ function syncSel() {
   const b = $("#selbar"); if (!b) return;
   b.hidden = !SEL.on;
   if (!SEL.on) { b.innerHTML = ""; return; }
-  const n = SEL.ids.length, scope = selScope(), all = scope.length && scope.every((id) => SEL.ids.includes(id));
+  const n = SEL.ids.length;
   const ms = SEL.ids.reduce((s, id) => s + ((L.byId.get(id) || {}).duration || 0), 0);
   const dis = n ? "" : " disabled";
   b.innerHTML = `<div class="selbar-box">
     <button class="icon-btn" data-act="sel-cancel" title="선택 끝내기"><i class="ic ic-x"></i></button>
     <div class="selbar-count"><b>${n ? U.num(n) + "곡 선택" : "곡을 골라 주세요"}</b>${n ? `<span>${esc(fmtTotal(ms))}</span>` : ""}</div>
-    <button class="btn ghost selbar-all" data-act="sel-all">${all ? "모두 해제" : "모두 선택"}</button>
-    <button class="icon-btn" data-act="sel-addpl" title="테이프에 담기"${dis}><i class="ic ic-stack"></i></button>
     <button class="icon-btn" data-act="sel-next" title="다음에 재생"${dis}><i class="ic ic-queue"></i></button>
     <button class="icon-btn" data-act="sel-shuffle" title="섞어서 재생"${dis}><i class="ic ic-shuffle"></i></button>
     <button class="selbar-play" data-act="sel-play" title="고른 곡을 바로 재생"${dis}><i class="ic ic-play"></i><span>재생</span></button>
