@@ -289,7 +289,8 @@ function renderEjected() {
   const boxes = boxesByRecent(allBoxes().filter((b) => boxTapes(b).some(playable)));
   // 방금까지 재생하던 테이프가 상자 안에 있으면 그 상자를 고른 채로 시작
   const lastBox = (lastTapeId && boxOf(lastTapeId)) || (lastBoxId && allBoxes().find((b) => b.id === lastBoxId));
-  shelfBox = lastBox && boxes.includes(lastBox) ? lastBox.id : null;
+  // 시스템·히스토리 상자는 부를 때마다 새로 만들어지므로 객체가 아니라 id로 맞춘다
+  shelfBox = lastBox && boxes.some((b) => b.id === lastBox.id) ? lastBox.id : null;
   fp.innerHTML = `
     <div class="np-bg"></div>
     <div class="np-top">
@@ -378,6 +379,7 @@ function ejectTape(tp) {
 }
 function insertTape(plId) {
   const tmp = tempTape(plId);
+  if (!tmp) reshuffleTape(plId); // 랜덤 테이프는 꽂을 때마다 새 30곡
   const pl = tmp || tapeById(plId);
   if (!pl) return;
   const ids = pl.items.filter((id) => L.byId.has(id)); if (!ids.length) return;

@@ -49,6 +49,7 @@ document.addEventListener("click", (e) => {
       case "shuffle": toast(P.toggleShuffle() ? "셔플을 켰어요" : "셔플을 껐어요"); return;
       case "repeat": { const m = P.cycleRepeat(); toast({ off: "반복을 껐어요", all: "전체 반복", one: "한 곡 반복" }[m]); renderBar(); renderFull(); return; }
       case "fav": e.preventDefault(); toggleFav(id); return;
+      case "artist-follow": e.preventDefault(); toggleFollow(a.dataset.artist); return;
       case "more": { e.preventDefault(); e.stopPropagation(); const r = a.getBoundingClientRect(); const lst = a.closest("[data-list]"); trackMenu(id, r.left - 200, r.bottom + 4, { list: lst ? lst.dataset.list : "", i: rowEl ? +rowEl.dataset.i : -1, sel: !!(rowEl && rowEl.closest("#view") && !rowEl.closest(".add-finder")), np: !!a.closest(".np-top") }); return; }
       case "open-full": openFull(); return;
       case "mini-queue": // 재생 화면을 열고 재생목록을 아래에서 끌어올린다 (폰)
@@ -223,9 +224,11 @@ function playTrackHere(id, shelf) {
 // 테이프 재생: 이미 그 테이프를 재생 중이면 처음부터 다시 틀지 않고 재생 화면만 연다
 function playTape(plId) {
   if (tempTape(plId)) { playSysTape(plId); return; } // 임의 테이프
+  const cur = tapeById(plId);
+  if (!cur) return;
+  if (isPlayingPl(cur) && P.current) { if (!P.playing) P.play(); openFull(); return; }
+  reshuffleTape(plId); // 랜덤 테이프는 새로 틀 때마다 새 30곡
   const pl = tapeById(plId);
-  if (!pl) return;
-  if (isPlayingPl(pl) && P.current) { if (!P.playing) P.play(); openFull(); return; }
   const ids = pl.items.filter((id) => L.byId.has(id));
   if (!ids.length) { toast("빈 테이프예요"); return; }
   P.playList(ids, 0, { type: "playlist", id: pl.id, name: pl.name });
@@ -237,6 +240,7 @@ U.onContext(document, ".tape[data-pl], .tape[data-plid]", (el, x, y) => {
 });
 U.onContext(document, "#view [data-sys]", (el, x, y) => sysTapeMenu(el.dataset.sys, x, y));
 U.onContext(document, ".lp[data-album], .card[data-album]", (el, x, y) => { if (!el.closest("#fullplayer, #modal")) albumMenu(el.dataset.album, x, y); });
+U.onContext(document, ".card[data-artist]", (el, x, y) => { if (!el.closest("#fullplayer, #modal")) artistMenu(el.dataset.artist, x, y); });
 
 // ── 테이프를 끌어다 상자에 넣기 (상자가 보이는 화면에서만) ──
 // PC 마우스: 누른 채 조금 움직이면 바로 집힌다. 폰: 꾹 누르면 테이프가 들리고, 그대로 끌면 옮기고 그냥 떼면 메뉴

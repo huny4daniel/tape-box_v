@@ -272,7 +272,14 @@ const LIST_FILL = {
   },
   artists() {
     const hit = qTest(listQ.artists); let R = sortedArtists(); if (hit) R = R.filter(hit);
-    const box = $("#lib-grid"); if (box) box.innerHTML = R.length ? `<div class="shelf artist-grid">${lazyItems(R, artistCard, 45, 45)}</div>` : noHit("artists");
+    const box = $("#lib-grid"); if (!box) return;
+    if (!R.length) { box.innerHTML = noHit("artists"); return; }
+    const grid = (list) => `<div class="shelf artist-grid">${lazyItems(list, artistCard, 45, 45)}</div>`;
+    const F = R.filter((r) => isFollowed(r.name));
+    if (!F.length) { box.innerHTML = grid(R); return; } // 팔로우한 아티스트가 없으면 묶지 않는다
+    const N = R.filter((r) => !isFollowed(r.name));
+    const head = (title, n) => `<div class="era-head"><h3>${title}<small>${U.num(n)}명</small></h3></div>`;
+    box.innerHTML = `<div class="artist-groups">${head("팔로우 아티스트", F.length)}${grid(F)}${N.length ? head("일반 아티스트", N.length) + grid(N) : ""}</div>`;
   },
   // 나의 테이프 → 테이프: 평소엔 상자 밖 테이프만, 찾을 때는 상자 안 테이프까지
   playlists() {
@@ -470,7 +477,7 @@ pages.artist = (name) => {
   const firstT = r.tracks.reduce((a, b) => (b.n < a.n ? b : a));
   const songSort = `<label class="select"><select data-act="lib-sort" data-k="artistSongs">${SORTS.filter(([k]) => k !== "artist").map(([k, n]) => `<option value="${k}"${k === libSort.artistSongs ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
   return `<div class="page">
-    <div class="hero round">${art(top, 600)}<div class="hero-text">
+    <div class="hero round">${followBtn(r.name)}${art(top, 600)}<div class="hero-text">
       <div class="hero-kicker">아티스트</div><h1>${esc(r.name)}</h1>
       <div class="hero-meta"><b>소장 ${r.tracks.length}곡</b><span class="sep"></span><span>앨범 ${albums.length}장</span><span class="sep"></span><span>${U.num(r.plays)}번 재생</span></div>
     </div></div>
@@ -497,7 +504,7 @@ pages.track = (id) => {
   const inLists = L.playlists.filter((p) => p.items.includes(t.id));
   const rank = L.tracks.filter((x) => x.plays > t.plays).length + 1;
   return `<div class="page">
-    <div class="hero"><div class="hero-art">${art(t, 600)}<button class="icon-btn hero-fav${t.fav ? " on" : ""}" data-act="fav" data-id="${esc(t.id)}" title="${t.fav ? "아끼는 곡에서 빼기" : "아끼는 곡으로"}"><i class="ic ${t.fav ? "ic-heart-fill" : "ic-heart"}"></i></button></div><div class="hero-text">
+    <div class="hero"><button class="icon-btn hero-fav${t.fav ? " on" : ""}" data-act="fav" data-id="${esc(t.id)}" title="${t.fav ? "아끼는 곡에서 빼기" : "아끼는 곡으로"}"><i class="ic ${t.fav ? "ic-heart-fill" : "ic-heart"}"></i></button><div class="hero-art">${art(t, 600)}</div><div class="hero-text">
       <div class="hero-kicker">곡</div><h1 class="${t.title.length > 22 ? "long" : ""}">${esc(t.title)}</h1>
       <div class="hero-meta"><b>${artistLinks(t)}</b>${t.album ? `<span class="sep"></span><a href="${albumHref(t)}">${esc(t.album)}</a>` : ""}${t.year ? `<span class="sep"></span><span>${t.year}</span>` : ""}<span class="sep"></span><span>${U.fmtDur(t.duration)}</span></div>
     </div></div>

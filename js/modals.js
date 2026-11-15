@@ -18,6 +18,8 @@ function trackMenu(id, x, y, ctx) {
   const tapeGo = ctx && ctx.np ? nowTapeHref() : null; // 재생 화면: 지금 듣는 테이프로
   openMenu(x, y, `
     <div class="mh">${art(t, 100)}<div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
+    <button data-m="go" data-href="#/track/${encodeURIComponent(id)}"><i class="ic ic-shelf"></i>곡 상세보기</button>
+    <hr>
     <button data-m="next" data-id="${esc(id)}"><i class="ic ic-queue"></i>다음에 재생</button>
     <button data-m="queue" data-id="${esc(id)}"><i class="ic ic-plus"></i>대기열 맨 뒤에 추가</button>
     <button data-m="addpl" data-id="${esc(id)}"><i class="ic ic-stack"></i>테이프에 담기…</button>
@@ -25,9 +27,8 @@ function trackMenu(id, x, y, ctx) {
     ${inPl ? `<button data-m="plremove" data-id="${esc(id)}" data-i="${ctx.i}" class="danger"><i class="ic ic-x"></i>이 테이프에서 빼기</button>` : ""}
     <hr>
     ${tapeGo ? `<button data-m="go" data-href="${tapeGo}"><i class="ic ic-tape"></i>테이프 상세보기</button>` : ""}
-    <button data-m="go" data-href="#/track/${encodeURIComponent(id)}"><i class="ic ic-shelf"></i>곡 상세보기</button>
-    ${t.album ? `<button data-m="go" data-href="${albumHref(t)}"><i class="ic ic-stack"></i>앨범으로 이동</button>` : ""}
-    ${t._artists.map((a) => `<button data-m="go" data-href="#/artist/${encodeURIComponent(a)}"><i class="ic ic-home"></i>${esc(a)}</button>`).join("")}`);
+    ${t.album ? `<button data-m="go" data-href="${albumHref(t)}"><i class="ic ic-stack"></i>앨범 「${esc(t.album)}」</button>` : ""}
+    ${t._artists.map((a) => `<button data-m="go" data-href="#/artist/${encodeURIComponent(a)}"><i class="ic ic-person"></i>${esc(a)}</button>`).join("")}`);
 }
 menu.addEventListener("click", (e) => {
   const b = e.target.closest("[data-m]"); if (!b) return;
@@ -47,6 +48,9 @@ menu.addEventListener("click", (e) => {
     case "tape-play": playTape(b.dataset.pl); break;
     case "sys-play": playSysTape(b.dataset.k); break;
     case "album-play": case "album-shuffle": { const al = L.albums.get(b.dataset.album); if (al) P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }, { shuffle: b.dataset.m === "album-shuffle", randomStart: b.dataset.m === "album-shuffle" }); break; }
+    case "artist-play": case "artist-shuffle": { const r = L.artists.get(b.dataset.artist); if (r) P.playList(artistIds(r), 0, { type: "artist", id: r.name, name: r.name }, { shuffle: b.dataset.m === "artist-shuffle", randomStart: b.dataset.m === "artist-shuffle" }); break; }
+    case "artist-queue": { const r = L.artists.get(b.dataset.artist); if (r) { P.addToQueue(artistIds(r)); toast("대기열에 추가했어요"); } break; }
+    case "artist-follow": toggleFollow(b.dataset.artist); break;
     case "album-queue": { const al = L.albums.get(b.dataset.album); if (al) { P.addToQueue(al.tracks.map((t) => t.id)); toast("대기열에 추가했어요"); } break; }
     case "tape-box": pickBoxModal(b.dataset.pl); break;
     case "tape-unbox": { const pl = tapeById(b.dataset.pl), bx = boxOf(b.dataset.pl); moveTapes([b.dataset.pl], null); if (pl && bx) toast(`「${pl.name}」을(를) 「${bx.name}」 상자에서 꺼냈어요`); break; }
@@ -58,19 +62,22 @@ menu.addEventListener("click", (e) => {
 });
 const curPlaylist = () => { const r = route(); return r.name === "playlist" ? L.playlists.find((p) => p.id === r.arg) : null; };
 const curBox = () => { const r = route(); return r.name === "box" ? allBoxes().find((b) => b.id === r.arg) : null; };
-// 테이프 메뉴 (꾹 누르기·오른쪽 클릭): 상세보기, 상자에 넣기·옮기기·꺼내기
+// 테이프 메뉴 (꾹 누르기·오른쪽 클릭): 상세보기 | 재생, 상자에 넣기·옮기기·꺼내기
 function tapeMenu(plId, x, y) {
   const pl = tapeById(plId); if (!pl) return;
   const bx = boxOf(plId);
   if (isSysTape(plId)) { // 시스템·히스토리 테이프는 상자를 옮길 수 없다
     openMenu(x, y, `<div class="mh"><div><b>${esc(pl.name)}</b><span>${bx ? `「${esc(bx.name)}」 안` : "숨긴 상자"} · ${pl.items.length}곡</span></div></div>
-      <button data-m="tape-play" data-pl="${esc(plId)}"><i class="ic ic-play"></i>재생하기</button>
-      <button data-m="tape-open" data-pl="${esc(plId)}"><i class="ic ic-tape"></i>테이프 상세보기</button>`);
+      <button data-m="tape-open" data-pl="${esc(plId)}"><i class="ic ic-tape"></i>테이프 상세보기</button>
+      <hr>
+      <button data-m="tape-play" data-pl="${esc(plId)}"><i class="ic ic-play"></i>재생하기</button>`);
     return;
   }
   openMenu(x, y, `<div class="mh"><div><b>${esc(pl.name)}</b><span>${bx ? `「${esc(bx.name)}」 상자 안` : "상자 밖"} · ${pl.items.length}곡</span></div></div>
-    <button data-m="tape-play" data-pl="${esc(plId)}"><i class="ic ic-play"></i>재생하기</button>
     <button data-m="tape-open" data-pl="${esc(plId)}"><i class="ic ic-tape"></i>테이프 상세보기</button>
+    <hr>
+    <button data-m="tape-play" data-pl="${esc(plId)}"><i class="ic ic-play"></i>재생하기</button>
+    <hr>
     <button data-m="tape-box" data-pl="${esc(plId)}"><i class="ic ic-box"></i>${bx ? "다른 상자로 옮기기…" : "상자에 넣기…"}</button>
     ${bx ? `<button data-m="tape-unbox" data-pl="${esc(plId)}"><i class="ic ic-x"></i>상자에서 꺼내기</button>` : ""}`);
 }
@@ -87,26 +94,43 @@ function nowTapeHref() {
   if (tapeById(k)) return tapeHref({ id: k });
   return /^(album:|artist:|box:|year-|genre-|collection$)/.test(k) ? sysTapeHref(k) : null;
 }
-// 시스템 테이프(앨범·가수·시대·장르·곡 목록·상자) 메뉴: 재생하기 · 테이프 상세보기
+// 시스템 테이프(앨범·가수·시대·장르·곡 목록·상자) 메뉴: 테이프 상세보기 | 재생하기
 function sysTapeMenu(k, x, y) {
   const t = sysTape(k); if (!t) return;
   if (t.temp) { openMenu(x, y, `<div class="mh"><div><b>${esc(t.pl.name)}</b><span>${U.num(t.pl.items.length)}곡 · 이번에만 있는 테이프</span></div></div><button data-m="sys-play" data-k="${esc(k)}"><i class="ic ic-play"></i>재생하기</button>`); return; }
   const href = sysTapeHref(k);
   openMenu(x, y, `<div class="mh"><div><b>${esc(t.pl.name)}</b><span>${U.num(t.pl.items.length)}곡</span></div></div>
-    <button data-m="sys-play" data-k="${esc(k)}"><i class="ic ic-play"></i>재생하기</button>
-    <button data-m="go" data-href="${href}"><i class="ic ic-tape"></i>테이프 상세보기</button>`);
+    <button data-m="go" data-href="${href}"><i class="ic ic-tape"></i>테이프 상세보기</button>
+    <hr>
+    <button data-m="sys-play" data-k="${esc(k)}"><i class="ic ic-play"></i>재생하기</button>`);
 }
-// 앨범 메뉴: 재생하기 · 셔플 재생 · 대기열에 추가 · 앨범 열기 · 아티스트
+// 앨범 메뉴: 앨범 상세보기 | 재생하기 · 셔플 재생 · 대기열에 추가 | 아티스트
 function albumMenu(key, x, y) {
   const a = L.albums.get(key); if (!a) return;
   openMenu(x, y, `<div class="mh">${art(a, 100)}<div><b>${esc(a.title)}</b><span>${esc(a.artist)} · ${a.tracks.length}곡</span></div></div>
+    <button data-m="go" data-href="#/album/${encodeURIComponent(key)}"><i class="ic ic-stack"></i>앨범 상세보기</button>
+    <hr>
     <button data-m="album-play" data-album="${esc(key)}"><i class="ic ic-play"></i>재생하기</button>
     <button data-m="album-shuffle" data-album="${esc(key)}"><i class="ic ic-shuffle"></i>셔플 재생</button>
     <button data-m="album-queue" data-album="${esc(key)}"><i class="ic ic-plus"></i>대기열 맨 뒤에 추가</button>
     <hr>
-    <button data-m="go" data-href="#/album/${encodeURIComponent(key)}"><i class="ic ic-stack"></i>앨범 열기</button>
     ${splitArtists(a.artist).map((n) => `<button data-m="go" data-href="#/artist/${encodeURIComponent(n)}"><i class="ic ic-person"></i>${esc(n)}</button>`).join("")}`);
 }
+// 아티스트 메뉴: 아티스트 상세보기 | 재생하기 · 셔플 재생 · 대기열에 추가 | 팔로우
+function artistMenu(name, x, y) {
+  const r = L.artists.get(name); if (!r) return;
+  const on = isFollowed(name), k = esc(name);
+  openMenu(x, y, `<div class="mh">${art(topAlbumOf(r), 100)}<div><b>${esc(name)}</b><span>소장 ${r.tracks.length}곡</span></div></div>
+    <button data-m="go" data-href="#/artist/${encodeURIComponent(name)}"><i class="ic ic-person"></i>아티스트 상세보기</button>
+    <hr>
+    <button data-m="artist-play" data-artist="${k}"><i class="ic ic-play"></i>재생하기</button>
+    <button data-m="artist-shuffle" data-artist="${k}"><i class="ic ic-shuffle"></i>셔플 재생</button>
+    <button data-m="artist-queue" data-artist="${k}"><i class="ic ic-plus"></i>대기열 맨 뒤에 추가</button>
+    <hr>
+    <button data-m="artist-follow" data-artist="${k}"${on ? ' class="on"' : ""}><i class="ic ${on ? "ic-heart-fill" : "ic-heart"}"></i>${on ? "팔로우 그만하기" : "팔로우"}</button>`);
+}
+// 아티스트 곡: 상세 화면 「소장한 모든 곡」과 같은 순서
+const artistIds = (r) => r.tracks.slice().sort(trackCmp(libSort.artistSongs)).map((t) => t.id);
 
 const modal = $("#modal");
 function openModal(html, cls) {

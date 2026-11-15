@@ -142,6 +142,56 @@ def main():
             grid = pg.evaluate("({ grips: document.querySelectorAll('.tape-grid.editing [data-handle]').length, x: document.querySelectorAll('.tape-grid.editing .tape-x, .tape-grid.editing .tape-new').length })")
             moved = pg.evaluate("() => { const o = sysBox().items; const want = [o[1], o[0], ...o.slice(2)]; setSysOrder(want); return JSON.stringify(sysBox().items) === JSON.stringify(want); }")
             check("시스템 상자: 순서 바꾸기", grid["grips"] > 0 and grid["x"] == 0 and moved, f"{grid} moved={moved}")
+            if mobile:  # 꺼내기는 폰 화면에만 있다. 상자 속 테이프를 듣다 꺼내면 선반이 그 상자·그 테이프 자리로 열린다
+                for bx, plq in (("b1", "boxTapes(allBoxes().find((b) => b.id === 'b1'))[0]?.id"), ("sys", "sysBox().items[0]"),
+                                ("hist", "histBox().items[0]")):
+                    pl = pg.evaluate(plq)
+                    if not pl:
+                        continue
+                    shelf = pg.evaluate("""async (pl) => {
+                      const t = tapeById(pl); P.playList(t.items.filter((id) => L.byId.has(id)), 0, { type: "playlist", id: pl, name: t.name });
+                      openFull(); await new Promise((r) => setTimeout(r, 400));
+                      ejectTape(document.querySelector('#fullplayer .np-tape-wrap .tape')); await new Promise((r) => setTimeout(r, 900));
+                      const on = document.querySelector('#fullplayer .np-shelf-box.on'), row = document.querySelector('#fullplayer .np-tape-row');
+                      const cell = row && row.querySelector(`.np-shelf-tape[data-pl="${CSS.escape(pl)}"]`);
+                      const r = row && row.getBoundingClientRect(), c = cell && cell.getBoundingClientRect();
+                      const res = { box: on && on.dataset.bx, seen: !!c && c.left >= r.left - 1 && c.right <= r.right + 1 };
+                      closeFull(); return res;
+                    }""", pl)
+                    check(f"꺼내기: {bx} 상자 테이프 → 그 자리", shelf["box"] == bx and shelf["seen"], str(shelf))
+                # 랜덤 테이프는 꽂을 때마다 새 30곡
+                runs = pg.evaluate("""async () => {
+                  const out = [];
+                  for (let i = 0; i < 3; i++) {
+                    P.eject(); npEjected = true; openFull(); insertTape("random");
+                    out.push(P.queue.slice().sort().join(","));
+                    await new Promise((r) => setTimeout(r, 30));
+                  }
+                  closeFull(); return out;
+                }""")
+                check("랜덤 테이프: 꽂을 때마다 바뀜", len(set(runs)) == 3, f"{len(set(runs))}/3 가지")
+            # 아티스트 팔로우: 카드 메뉴로 팔로우 → 목록이 팔로우 / 일반으로 나뉘고, 각 묶음 안은 고른 정렬 그대로
+            pg.evaluate("location.hash = '#/artists'"); pg.wait_for_timeout(300)
+            names = pg.evaluate("[...document.querySelectorAll('#lib-grid .card[data-artist]')].slice(2, 5).map((c) => c.dataset.artist)")
+            for n in names:
+                pg.click(f'#lib-grid .card[data-artist="{n}"]', button="right"); pg.wait_for_timeout(150)
+                pg.click('#menu [data-m="artist-follow"]'); pg.wait_for_timeout(250)
+            pg.select_option('[data-act="lib-sort"][data-k="artists"]', "name"); pg.wait_for_timeout(300)
+            grp = pg.evaluate("""() => {
+              const heads = [...document.querySelectorAll('#lib-grid .era-head h3')].map((h) => h.firstChild.textContent);
+              const grids = document.querySelectorAll('#lib-grid .artist-grid');
+              const names = (g) => [...g.querySelectorAll('.card[data-artist]')].map((c) => c.dataset.artist);
+              const f = grids[0] ? names(grids[0]) : [], sorted = f.slice().sort((a, b) => ko.compare(a, b));
+              return { heads, f, sortedOk: JSON.stringify(f) === JSON.stringify(sorted), marks: grids[0] ? grids[0].querySelectorAll('.follow-mark').length : 0,
+                       restMarked: grids[1] ? grids[1].querySelectorAll('.follow-mark').length : -1 };
+            }""")
+            check("아티스트 팔로우: 묶음 · 정렬", grp["heads"] == ["팔로우 아티스트", "일반 아티스트"] and sorted(grp["f"]) == sorted(names)
+                  and grp["sortedOk"] and grp["marks"] == len(names) and grp["restMarked"] == 0, str(grp))
+            pg.evaluate("h => { location.hash = h; }", "#/artist/" + names[0].replace("%", "%25").replace("#", "%23").replace("/", "%2F")); pg.wait_for_timeout(300)
+            pg.click('#view [data-act="artist-follow"]'); pg.wait_for_timeout(200)
+            off = pg.evaluate("n => !document.querySelector('#view [data-act=artist-follow]').classList.contains('on') && !Prefs.get('artistFollow', {})[n]", names[0])
+            check("아티스트 상세: 팔로우 버튼", off, "눌러도 팔로우가 풀리지 않음")
+            pg.evaluate("n => { for (const x of n) Prefs.set({ artistFollow: { [x]: null } }); libSort.artists = 'count'; }", names)
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
             pg.close()

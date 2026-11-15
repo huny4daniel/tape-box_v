@@ -117,8 +117,26 @@ function albumCard(a, sub) {
 // sub: 이름 아래 줄 (없으면 소장 곡 수). .map(artistCard)로 부를 때 들어오는 순번은 무시
 function artistCard(r, sub) {
   const top = topAlbumOf(r);
-  return `<a class="card round" href="#/artist/${encodeURIComponent(r.name)}">${art(top, 300)}<b>${esc(r.name)}</b><span>${typeof sub === "string" ? esc(sub) : `소장 ${r.tracks.length}곡`}</span></a>`;
+  return `<a class="card round" href="#/artist/${encodeURIComponent(r.name)}" data-artist="${esc(r.name)}">${art(top, 300)}<b>${followMark(r.name)}${esc(r.name)}</b><span>${typeof sub === "string" ? esc(sub) : `소장 ${r.tracks.length}곡`}</span></a>`;
 }
+// 팔로우한 아티스트: 폰 DB(Prefs)에 { 이름: 팔로우한 시각 } — 폰·PC가 같은 목록을 본다
+const isFollowed = (name) => !!(Prefs.get("artistFollow", {}) || {})[name];
+const followMark = (name) => (isFollowed(name) ? `<i class="ic ic-heart-fill follow-mark" title="팔로우한 아티스트"></i>` : "");
+function toggleFollow(name) {
+  if (!L.artists.has(name)) return;
+  const on = !isFollowed(name);
+  Prefs.set({ artistFollow: { [name]: on ? Date.now() : null } });
+  toast(on ? `「${name}」을(를) 팔로우했어요` : `「${name}」 팔로우를 그만뒀어요`);
+  if (route().name === "artists") return rerender(); // 목록은 팔로우 / 일반으로 다시 나눈다
+  // 그 밖의 화면은 그 자리에서 하트만 바꾼다 (스크롤·검색어가 그대로 남게)
+  $$(".card[data-artist]").forEach((c) => {
+    if (c.dataset.artist !== name) return;
+    const b = $("b", c), m = $(".follow-mark", b);
+    if (on && !m) b.insertAdjacentHTML("afterbegin", followMark(name)); else if (!on && m) m.remove();
+  });
+  $$('[data-act="artist-follow"]').forEach((b) => { if (b.dataset.artist === name) b.outerHTML = followBtn(name); });
+}
+const followBtn = (name) => { const on = isFollowed(name); return `<button class="icon-btn hero-fav${on ? " on" : ""}" data-act="artist-follow" data-artist="${esc(name)}" title="${on ? "팔로우 그만하기" : "팔로우"}"><i class="ic ${on ? "ic-heart-fill" : "ic-heart"}"></i></button>`; };
 const topAlbumOf = (r) => { let best = null; for (const k of r.albums) { const a = L.albums.get(k); if (!best || a.plays > best.plays || (a.plays === best.plays && a.tracks.length > best.tracks.length)) best = a; } return best; };
 // tool: 머리줄 오른쪽에 넣을 것 (정렬 선택 등)
 const section = (title, sub, body, more, tool) => `<section class="section"><div class="section-head${tool ? " with-tool" : ""}"><div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}</div>${tool || ""}${more ? `<a href="${more}">모두 보기</a>` : ""}</div>${body}</section>`;
