@@ -86,13 +86,13 @@ function tapeMenu(plId, x, y) {
 function sysTapeHref(k) {
   const id = k.replace(/^(album|artist|box):/, "");
   return k.startsWith("album:") ? "#/album/" + encodeURIComponent(id) : k.startsWith("artist:") ? "#/artist/" + encodeURIComponent(id) : k.startsWith("box:") ? "#/box/" + encodeURIComponent(id)
-    : k.startsWith("year-") ? "#/year/" + k.slice(5) : k.startsWith("genre-") ? "#/genre/" + encodeURIComponent(k.slice(6)) : "#/collection";
+    : k.startsWith("year-") ? "#/year/" + k.slice(5) : k.startsWith("genre-") ? "#/genre/" + encodeURIComponent(k.slice(6)) : k.startsWith("lang-") ? "#/lang/" + k.slice(5) : "#/collection";
 }
 // 지금 듣는 테이프의 상세 화면 주소 (선택한 곡·검색 결과처럼 임의로 만든 테이프면 null)
 function nowTapeHref() {
   const k = tapeKey(nowCtx()); if (!k) return null;
   if (tapeById(k)) return tapeHref({ id: k });
-  return /^(album:|artist:|box:|year-|genre-|collection$)/.test(k) ? sysTapeHref(k) : null;
+  return /^(album:|artist:|box:|year-|genre-|lang-|collection$)/.test(k) ? sysTapeHref(k) : null;
 }
 // 시스템 테이프(앨범·가수·시대·장르·곡 목록·상자) 메뉴: 테이프 상세보기 | 재생하기
 function sysTapeMenu(k, x, y) {

@@ -32,7 +32,7 @@ function load(api) {
   vm.createContext(ctx);
   // Object.keys(localStorage)가 저장된 열쇠를 돌려주도록 (브라우저와 같게)
   ctx.localStorage = new Proxy(ctx.localStorage, { ownKeys: () => Object.keys(store), getOwnPropertyDescriptor: (t, k) => (k in store ? { enumerable: true, configurable: true, value: store[k] } : undefined) });
-  for (const f of ["js/util.js", "js/prefs.js", "js/tapes.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: f });
+  for (const f of ["js/util.js", "js/lang.js", "js/prefs.js", "js/tapes.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: f });
   ctx.store = store;
   return ctx;
 }
@@ -163,4 +163,60 @@ test("랜덤 테이프: 꽂기 전까지는 같은 곡, 꽂으면 새로 고른�
   eq(M.systemTape("random").items, a, "다른 테이프를 꽂으면 그대로");
   M.reshuffleTape("random");
   assert.notDeepEqual(JSON.parse(JSON.stringify(M.systemTape("random").items)), a, "꽂으면 새 30곡");
+});
+
+// ── 곡 언어 (js/lang.js) ──
+function langLib(tracks) {
+  const albums = new Map(), artists = new Map();
+  for (const t of tracks) {
+    t._artists = [t.artist];
+    const ak = t.albumKey;
+    if (!albums.has(ak)) albums.set(ak, { key: ak, tracks: [] });
+    albums.get(ak).tracks.push(t);
+    if (!artists.has(t.artist)) artists.set(t.artist, { name: t.artist, tracks: [] });
+    artists.get(t.artist).tracks.push(t);
+  }
+  return { albums, artists };
+}
+
+test("언어: 제목 글자로 짐작한다 (한자만 있으면 일본어)", () => {
+  const { Lang } = load();
+  assert.equal(Lang.ofText("밤편지 아이유"), "ko");
+  assert.equal(Lang.ofText("マリーゴールド あいみょん"), "ja");
+  assert.equal(Lang.ofText("米津玄師"), "ja");
+  assert.equal(Lang.ofText("Shape of You Ed Sheeran"), "en?");
+  assert.equal(Lang.ofText("1234"), null);
+});
+
+test("언어: 가사는 비율로 본다 (영어 섞인 케이팝은 한국어, 영어 섞인 일본 노래는 일본어)", () => {
+  const { Lang } = load();
+  assert.equal(Lang.ofLyrics("Oh baby baby I love you so much tonight 너를 사랑해 정말로 오늘 밤에"), "ko");
+  assert.equal(Lang.ofLyrics("Hello my friend so long time no see 君のことをずっと待っていたんだよ"), "ja");
+  assert.equal(Lang.ofLyrics("I want to hold your hand, and when I touch you I feel happy inside"), "en");
+  assert.equal(Lang.ofLyrics("짧은 글"), null);
+});
+
+test("언어: 영어 제목 곡은 같은 앨범·가수의 다른 곡을 따르고, 직접 고른 값·가사가 먼저다", () => {
+  const { Lang } = load();
+  const T = [
+    { id: "1", title: "Next Level", artist: "aespa", album: "Savage", albumKey: "A" },
+    { id: "2", title: "자각몽", artist: "aespa", album: "Savage", albumKey: "A" },
+    { id: "3", title: "Dreams Come True", artist: "aespa", album: "Single", albumKey: "B" },
+    { id: "4", title: "Lemon", artist: "Kenshi", album: "Lemon", albumKey: "C", lyrLang: "ja" },
+    { id: "5", title: "Yesterday", artist: "Beatles", album: "Help", albumKey: "D" },
+    { id: "6", title: "사랑", artist: "Other", album: "X", albumKey: "E", lang: "en" },
+  ];
+  const { albums, artists } = langLib(T);
+  Lang.assign(T, albums, artists);
+  eq(T.map((t) => t.lg), ["ko", "ko", "ko", "ja", "en", "en"]); // 1: 같은 앨범 · 3: 같은 가수 · 4: 가사 · 6: 직접 고름(한글 제목보다 먼저)
+});
+
+test("언어: 검색어 「jpop」·「일본」·「영어 곡」", () => {
+  const { Lang } = load();
+  assert.equal(Lang.fromQuery("JPOP"), "ja");
+  assert.equal(Lang.fromQuery("j-pop"), "ja");
+  assert.equal(Lang.fromQuery("일본"), "ja");
+  assert.equal(Lang.fromQuery("영어 곡"), "en");
+  assert.equal(Lang.fromQuery("케이팝"), "ko");
+  assert.equal(Lang.fromQuery("아이유"), null);
 });

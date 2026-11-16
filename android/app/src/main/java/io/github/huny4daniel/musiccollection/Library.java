@@ -171,6 +171,8 @@ public class Library {
                 if (m.lastPlayed > 0) o.put("lastPlayed", m.lastPlayed);
                 if (m.fav) { o.put("fav", true); o.put("favAt", m.favAt); }
                 if (m.memo != null && !m.memo.isEmpty()) o.put("memo", m.memo);
+                if (m.lang != null) o.put("lang", m.lang);
+                if (m.lyrLang != null) o.put("lyrLang", m.lyrLang);
             }
             arr.put(o);
         }
@@ -204,6 +206,15 @@ public class Library {
             } else res.put("synced", JSONObject.NULL);
             res.put("plain", r.plain == null || r.plain.trim().isEmpty() ? JSONObject.NULL : r.plain);
             res.put("source", "file");
+        }
+        if (t != null) { // 가사 글자로 곡 언어를 짐작해 남긴다 (추천 컬렉션이 다음부터 이 값을 쓴다)
+            StringBuilder sb = new StringBuilder();
+            JSONArray syn = res.optJSONArray("synced");
+            if (syn != null) for (int i = 0; i < syn.length(); i++) sb.append(syn.getJSONArray(i).optString(1)).append(' ');
+            else if (!res.isNull("plain")) sb.append(res.optString("plain"));
+            String g = LangDetect.ofLyrics(sb.toString());
+            res.put("lang", g == null ? JSONObject.NULL : g);
+            db.setLyrLang(id, g);
         }
         lyricsCache.put(id, res);
         return res;

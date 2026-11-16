@@ -185,6 +185,12 @@ document.addEventListener("change", (e) => {
   const a = e.target.closest("[data-act]"); if (!a) return;
   if (a.dataset.act === "col-sort") { colState.sort = a.value; saveCol(); rerender(); }
   if (a.dataset.act === "lib-sort") { libSort[a.dataset.k] = a.value; saveLibSort(); rerender(); }
+  if (a.dataset.act === "track-lang") {
+    const t = L.byId.get(a.dataset.id); if (!t) return;
+    const prev = t.lang;
+    t.lang = a.value || undefined; Lang.assign(L.tracks, L.albums, L.artists); rerender(); // 같은 가수의 다른 곡 짐작도 다시
+    API.setTrack(t.id, { lang: a.value || null }).catch(() => { t.lang = prev; Lang.assign(L.tracks, L.albums, L.artists); rerender(); toast("언어를 저장하지 못했어요"); });
+  }
 });
 const saveMemo = U.debounce((id, val) => {
   API.setTrack(id, { memo: val }).then(() => { const s = $("#memo-state"); if (s) s.textContent = "저장됨"; }).catch(() => { const s = $("#memo-state"); if (s) s.textContent = "저장하지 못했어요"; });
@@ -207,6 +213,7 @@ function ctxFor(name) {
   if (name === "fresh") return { type: "collection", id: "fresh", name: "새로 들인 곡" };
   if (name === "year") return { type: "collection", id: "year-" + parseInt(r.arg, 10), name: r.arg + "년대" };
   if (name === "genre") return { type: "collection", id: "genre-" + r.arg, name: r.arg };
+  if (name === "lang") { const x = Lang.INFO[r.arg]; return { type: "collection", id: "lang-" + r.arg, name: x ? x.name : r.arg }; }
   return { type: "collection", name: "" };
 }
 function playRow(rowEl) {

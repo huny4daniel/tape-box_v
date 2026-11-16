@@ -26,9 +26,10 @@ public class Db extends SQLiteOpenHelper {
         public long addedAt, firstPlayed, lastPlayed, listenedMs, favAt;
         public boolean fav;
         public String memo;
+        public String lang, lyrLang; // 곡 언어: 직접 고른 값 · 가사로 짐작한 값
     }
 
-    public Db(Context c) { super(c, "collection.db", null, 6); }
+    public Db(Context c) { super(c, "collection.db", null, 7); }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.enableWriteAheadLogging(); }
 
@@ -40,7 +41,7 @@ public class Db extends SQLiteOpenHelper {
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE meta (key TEXT PRIMARY KEY, no INTEGER NOT NULL, added_at INTEGER, plays INTEGER DEFAULT 0," +
                 " first_played INTEGER DEFAULT 0, last_played INTEGER DEFAULT 0, listened_ms INTEGER DEFAULT 0," +
-                " fav INTEGER DEFAULT 0, fav_at INTEGER DEFAULT 0, memo TEXT)");
+                " fav INTEGER DEFAULT 0, fav_at INTEGER DEFAULT 0, memo TEXT, lang TEXT, lyr_lang TEXT)");
         db.execSQL("CREATE UNIQUE INDEX meta_no ON meta(no)");
         db.execSQL("CREATE TABLE playlists (id TEXT PRIMARY KEY, name TEXT, descr TEXT, created INTEGER, updated INTEGER, items TEXT, cover TEXT)");
         db.execSQL("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT)");
@@ -57,6 +58,16 @@ public class Db extends SQLiteOpenHelper {
         if (o < 4) createBoxes(db);
         if (o < 5) createMonthPlays(db);
         if (o < 6) addColumn(db, "playlists", "cover", "TEXT"); // 테이프 꾸미기 (대표 배경)
+        if (o < 7) { // 곡 언어: 직접 고른 값 · 가사로 짐작한 값. 이미 받아 둔 가사는 지금 한 번 훑는다
+            addColumn(db, "meta", "lang", "TEXT");
+            addColumn(db, "meta", "lyr_lang", "TEXT");
+            try (Cursor c = db.rawQuery("SELECT key, lrc FROM lyrics", null)) {
+                while (c.moveToNext()) {
+                    String g = LangDetect.ofLrc(c.getString(1));
+                    if (g != null) db.execSQL("UPDATE meta SET lyr_lang = ? WHERE key = ?", new Object[]{g, c.getString(0)});
+                }
+            }
+        }
     }
 
     /** 칸이 없을 때만 더한다 (디버그 빌드에서 버전을 내렸다 다시 올려도 안전하게) */
@@ -110,12 +121,13 @@ public class Db extends SQLiteOpenHelper {
     // ───── 곡 기록 ─────
     public synchronized Map<String, Meta> allMeta() {
         Map<String, Meta> out = new HashMap<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT key,no,added_at,plays,first_played,last_played,listened_ms,fav,fav_at,memo FROM meta", null)) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT key,no,added_at,plays,first_played,last_played,listened_ms,fav,fav_at,memo,lang,lyr_lang FROM meta", null)) {
             while (c.moveToNext()) {
                 Meta m = new Meta();
                 m.no = c.getInt(1); m.addedAt = c.getLong(2); m.plays = c.getInt(3);
                 m.firstPlayed = c.getLong(4); m.lastPlayed = c.getLong(5); m.listenedMs = c.getLong(6);
                 m.fav = c.getInt(7) != 0; m.favAt = c.getLong(8); m.memo = c.getString(9);
+                m.lang = c.getString(10); m.lyrLang = c.getString(11);
                 out.put(c.getString(0), m);
             }
         }
@@ -175,6 +187,18 @@ public class Db extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("memo", memo);
         getWritableDatabase().update("meta", v, "key = ?", new String[]{key});
+    }
+
+    /** 곡 화면에서 고른 언어 (null이면 「자동」) */
+    public synchronized void setLang(String key, String lang) {
+        ContentValues v = new ContentValues();
+        v.put("lang", LangDetect.valid(lang) ? lang : null);
+        getWritableDatabase().update("meta", v, "key = ?", new String[]{key});
+    }
+
+    /** 가사 글자로 짐작한 언어. 바뀐 때만 쓴다 */
+    public synchronized void setLyrLang(String key, String lang) {
+        getWritableDatabase().execSQL("UPDATE meta SET lyr_lang = ? WHERE key = ? AND lyr_lang IS NOT ?", new Object[]{lang, key, lang});
     }
 
     // ───── 재생목록 ─────
@@ -246,6 +270,8 @@ public class Db extends SQLiteOpenHelper {
                 v.put("listened_ms", t.optLong("listenedMs", 0)); v.put("fav", t.optBoolean("fav", false) ? 1 : 0); v.put("fav_at", t.optLong("favAt", 0));
                 String memo = t.optString("memo", "");
                 if (!memo.isEmpty()) v.put("memo", memo);
+                if (LangDetect.valid(t.optString("lang", ""))) v.put("lang", t.getString("lang"));
+                if (LangDetect.valid(t.optString("lyrLang", ""))) v.put("lyr_lang", t.getString("lyrLang"));
                 db.insertWithOnConflict("meta", null, v, SQLiteDatabase.CONFLICT_REPLACE);
             }
             db.delete("playlists", null, null);

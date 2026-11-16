@@ -84,10 +84,16 @@ function pickLyrics(d) {
   if (!d || d.failed || useMadeLyrics() || !d.source || d.source === "file") return d;
   return { synced: null, plain: d.plain || null, source: "file" }; // 만든 싱크 가사 자리에 파일의 일반 가사
 }
+// 폰이 가사 글자로 알아낸 언어. 처음 알게 됐거나 바뀌었으면 곡 언어 짐작을 다시 한다 (화면은 다음에 그릴 때 반영)
+function noteLyrLang(id, d) {
+  const t = L.byId.get(id); if (!t || !d || !("lang" in d)) return;
+  const v = d.lang || undefined;
+  if (t.lyrLang !== v) { t.lyrLang = v; Lang.assign(L.tracks, L.albums, L.artists); }
+}
 function getLyrics(id) {
   if (lyrCache.has(id)) return lyrCache.get(id);
   // 연결이 잠깐 끊겨 실패한 결과는 기억하지 않는다 (다음에 다시 불러오게)
-  const p = API.lyrics(id).then(pickLyrics).catch(() => { lyrCache.delete(id); return { failed: true }; });
+  const p = API.lyrics(id).then((d) => { noteLyrLang(id, d); return pickLyrics(d); }).catch(() => { lyrCache.delete(id); return { failed: true }; });
   lyrCache.set(id, p); return p;
 }
 let lyrState = null; // {id, data, boxes:[el]}

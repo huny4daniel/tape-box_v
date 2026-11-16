@@ -320,6 +320,8 @@ body.no-bar #playerbar { display: none; }
 .select select:hover { color: var(--text); }
 .select::after { content: ""; position: absolute; right: 4px; top: 50%; width: 12px; height: 12px; transform: translateY(-50%); background: var(--text-2); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3'%3E%3Cpath d='m5 9 7 7 7-7'/%3E%3C/svg%3E") center/contain no-repeat; pointer-events: none; }
 .select option { background: var(--surface-2); }
+.lang-pick { display: inline-flex; align-items: center; gap: 2px; }
+.lang-pick select { font-size: 12px; font-weight: 600; padding: 2px 20px 2px 4px; }
 
 .empty { padding: 60px 20px; text-align: center; color: var(--text-3); }
 .empty b { display: block; color: var(--text); font-size: 18px; margin-bottom: 6px; }

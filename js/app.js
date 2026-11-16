@@ -50,6 +50,7 @@ function indexLibrary(tracks) {
     }
   }
   for (const r of L.artists.values()) { r._q = U.norm(r.name); r._cho = U.chosung(r._q); }
+  Lang.assign(L.tracks, L.albums, L.artists); // 곡 언어 (추천 컬렉션·언어 검색)
   L.loaded = true;
 }
 
@@ -198,7 +199,7 @@ const pages = {};
 // 뒤로 버튼: 사이드바(폰은 아래 탭) 메뉴로 여는 첫 화면들이 기준점. 그 안에서 들어간 길을 되짚어 결국 그 화면으로,
 // 그 화면에서 한 번 더 누르면 홈으로. 홈에는 뒤로 버튼이 없다. 주소로 바로 들어왔으면 그 화면이 속한 첫 화면으로
 const NAV_ROOTS = ["home", "search", "collection", "playlists", "albums", "artists", "library", "settings"];
-const NAV_PARENT = { album: "/albums", artist: "/artists", "artist-albums": "/artists", playlist: "/playlists", liked: "/playlists", box: "/playlists", track: "/collection", year: "/", genre: "/search", "recent-tapes": "/", fresh: "/" };
+const NAV_PARENT = { album: "/albums", artist: "/artists", "artist-albums": "/artists", playlist: "/playlists", liked: "/playlists", box: "/playlists", track: "/collection", year: "/", genre: "/search", lang: "/", "recent-tapes": "/", fresh: "/" };
 let navStack = [], navBack = false;
 function trackNav(r) {
   if (NAV_ROOTS.includes(r.name)) { navStack = [r.hash]; navBack = false; return; }

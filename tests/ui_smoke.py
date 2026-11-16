@@ -96,7 +96,7 @@ def main():
                 ("아끼는 곡", "#/liked"), ("테이프", "#/playlist/p1"), ("상자", "#/box/b1"), ("시스템 상자", "#/box/sys"),
                 ("히스토리 상자", "#/box/hist"), ("시스템 테이프", "#/playlist/top"), ("최근 들은 테이프", "#/recent-tapes"),
                 ("앨범 상세", "#/album/" + ids["al"]), ("아티스트 상세", "#/artist/" + ids["ar"]), ("아티스트 앨범", "#/artist-albums/" + ids["ar"]),
-                ("곡 상세", "#/track/" + ids["t"]), ("시대별", f"#/year/{ids['yr']}"),
+                ("곡 상세", "#/track/" + ids["t"]), ("시대별", f"#/year/{ids['yr']}"), ("언어 컬렉션", "#/lang/ko"),
             ]
             for name, hsh in routes:
                 pg.evaluate("h => { location.hash = h.replace(/^(#\\/[^/]+\\/)(.+)$/, (m, a, b) => a + encodeURIComponent(b)); }", hsh)
@@ -117,6 +117,17 @@ def main():
               return { ok: ranks.every((v, i) => i === 0 || ranks[i - 1] <= v), artist: ranks.filter((v) => v === 1).length,
                        all: L.tracks.filter((t) => t._artists.some((a) => U.norm(a) === q)).length };
             }""")
+            # 곡 언어: 홈 「추천 컬렉션」, 검색어 「케이팝」, 곡 화면에서 언어 고르기
+            pg.evaluate("location.hash = '#/'"); pg.wait_for_timeout(300)
+            check("홈 추천 컬렉션", pg.evaluate("[...document.querySelectorAll('#view .section h2')].some(h => h.textContent === '추천 컬렉션')"), "추천 컬렉션이 없음")
+            pg.evaluate("location.hash = '#/search'"); pg.wait_for_timeout(200)
+            pg.fill("#q", "케이팝"); pg.wait_for_timeout(400)
+            check("언어 검색", pg.evaluate("document.querySelector('#search-res .section h2')?.textContent.startsWith('한국어 곡')"), "언어 곡 갈래가 맨 위에 없음")
+            pg.fill("#q", ""); pg.wait_for_timeout(200)
+            pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
+            pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
+            check("곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")
+            pg.select_option('[data-act="track-lang"]', ""); pg.wait_for_timeout(200)
             check("곡 추가 검색: 가수 곡이 앞에", order["ok"] and order["artist"] == order["all"] > 0, str(order))
             pg.evaluate("location.hash = '#/playlist/p1'"); pg.wait_for_timeout(300)
             pg.click('.actions [data-act="list-play"]'); pg.wait_for_timeout(800)

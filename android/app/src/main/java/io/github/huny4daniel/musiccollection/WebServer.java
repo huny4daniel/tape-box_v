@@ -265,6 +265,7 @@ public class WebServer extends NanoHTTPD {
                 JSONObject b = body(s);
                 if (b.has("fav")) app.db.setFav(arg, b.getBoolean("fav"));
                 if (b.has("memo")) app.db.setMemo(arg, b.isNull("memo") ? null : b.getString("memo"));
+                if (b.has("lang")) app.db.setLang(arg, b.isNull("lang") ? null : b.getString("lang"));
                 return ok();
             }
             case "playlists": {

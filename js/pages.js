@@ -22,6 +22,7 @@ pages.home = () => {
   // 발매 연대
   const dec = {}; T.forEach((t) => { if (t.year > 1900) { const d = Math.floor(t.year / 10) * 10; (dec[d] = dec[d] || []).push(t); } });
   const decades = Object.keys(dec).map(Number).sort((a, b) => b - a);
+  const langs = langCollections().filter((x) => x.tracks.length >= LANG_MIN);
 
   return `<div class="page">
     ${homeNowHtml()}
@@ -33,10 +34,15 @@ pages.home = () => {
     ${SHOW_UNHEARD && unheard.length ? section("아직 만나지 못한 곡", `소장했지만 한 번도 듣지 않은 곡이 ${U.num(unheard.length)}곡 있어요`, `<div class="shelf scroll" data-hscroll>${U.pick(unheard, 14, rnd).map((t) => trackCard(t, t.artist)).join("")}</div>`, "#/collection/unheard") : ""}
     ${top.length ? section("가장 많이 들은 곡", null, trackList("home-top", top, "plays"), "#/collection/sort-plays") : ""}
     ${topArtists.length ? section("많이 들은 아티스트", null, `<div class="shelf scroll artist-row" data-hscroll>${topArtists.map((r) => artistCard(r, U.num(r.plays) + "번 재생")).join("")}</div>`, "#/artists/sort-plays") : ""}
+    ${langs.length ? section("추천 컬렉션", null, `<div class="shelf scroll" data-hscroll>${langs.map((x) => `<a class="card" href="#/lang/${x.key}">${mosaic(U.pick(x.tracks, 40, U.seeded(U.hash(x.key))), 300)}<b>${esc(x.name)}</b><span>${U.num(x.tracks.length)}곡</span></a>`).join("")}</div>`) : ""}
     ${decades.length ? section("시대별 컬렉션", null, `<div class="shelf scroll" data-hscroll>${decades.map((d) => `<a class="card" href="#/year/${d}">${mosaic(U.pick(dec[d], 40, U.seeded(d)), 300)}<b>${d}년대</b><span>${U.num(dec[d].length)}곡</span></a>`).join("")}</div>`) : ""}
   </div>`;
 };
 pages.home.after = () => {};
+// 언어별 추천 컬렉션 (한국어 곡·일본어 곡·영어 곡), 곡이 많은 순. LANG_MIN곡보다 적으면 홈에는 안 보인다
+const LANG_MIN = 5;
+const langTracks = (k) => L.tracks.filter((t) => t.lg === k).sort((a, b) => b.n - a.n);
+const langCollections = () => Lang.CODES.map((k) => Object.assign({ tracks: langTracks(k) }, Lang.INFO[k])).sort((a, b) => b.tracks.length - a.tracks.length);
 
 // ───────── 페이지: 곡 목록 ─────────
 const colState = { sort: "new", filter: "all" }; // 폰 DB(Prefs)의 값은 시작할 때 덮어쓴다
@@ -136,7 +142,7 @@ function tapeKey(c) {
   if (!c || !c.id) return null;
   if (c.type === "playlist") return c.id;
   if (c.type === "album" || c.type === "artist" || c.type === "box") return c.type + ":" + c.id;
-  if (c.type === "collection" && /^(year-|genre-|collection$)/.test(c.id)) return c.id;
+  if (c.type === "collection" && /^(year-|genre-|lang-|collection$)/.test(c.id)) return c.id;
   return null;
 }
 const tempPlayed = {}; // 임의 테이프를 들은 때 (메모리에만 — 임의 테이프와 함께 프로그램을 닫으면 사라진다)
@@ -158,6 +164,7 @@ function sysTape(k) {
   if (k.startsWith("box:")) { const b = allBoxes().find((x) => x.id === k.slice(4)); return b && { key: k, box: b, pl: { id: b.id, name: b.name, items: boxTrackIds(b) }, ctx: boxCtx(b) }; }
   if (k.startsWith("year-")) { const d = parseInt(k.slice(5), 10); const ts = L.tracks.filter((t) => t.year >= d && t.year < d + 10).sort((a, b) => (a.year - b.year) || ko.compare(a.artist, b.artist)); return ts.length && { key: k, pl: { id: k, name: d + "년대", items: T(ts) }, ctx: { type: "collection", id: k, name: d + "년대" } }; }
   if (k.startsWith("genre-")) { const g = k.slice(6); const ts = L.tracks.filter((t) => t.genre === g).sort((a, b) => b.n - a.n); return ts.length && { key: k, pl: { id: k, name: g, items: T(ts) }, ctx: { type: "collection", id: k, name: g } }; }
+  if (k.startsWith("lang-")) { const x = Lang.INFO[k.slice(5)]; const ts = x ? langTracks(x.key) : []; return ts.length && { key: k, pl: { id: k, name: x.name, items: T(ts) }, ctx: { type: "collection", id: k, name: x.name } }; }
   if (k === "collection") return { key: k, pl: { id: k, name: "곡 목록", items: T(L.tracks.slice().sort((a, b) => b.n - a.n)) }, ctx: { type: "collection", id: k, name: "곡 목록" } };
   const pl = tapeById(k); return pl && { key: k, pl, ctx: { type: "playlist", id: pl.id, name: pl.name }, mine: true };
 }
@@ -539,9 +546,14 @@ pages.track = (id) => {
     </div>
     <div class="lyr-box"><h3>가사</h3><pre id="track-lyrics" class="dimmer">불러오는 중…</pre></div>
     ${albumT.length > 1 ? section("테이프 박스 속 같은 앨범 곡", t.album, trackList("track-album", albumT, "album")) : ""}
-    <p class="dimmer" style="font-size:12px;margin-top:30px">${t.genre ? esc(t.genre) + " · " : ""}${t.track ? (t.disc > 1 ? t.disc + "-" : "") + t.track + "번 트랙" : ""}</p>
+    <p class="dimmer track-foot" style="font-size:12px;margin-top:30px">${t.genre ? esc(t.genre) + " · " : ""}${t.track ? (t.disc > 1 ? t.disc + "-" : "") + t.track + "번 트랙 · " : ""}${langPicker(t)}</p>
   </div>`;
 };
+// 곡 언어: 「자동」이면 짐작한 언어를 함께 보여 준다. 고르면 폰 DB에 남고 추천 컬렉션도 그 값을 따른다
+function langPicker(t) {
+  const auto = !t.lang && t.lg ? (Lang.PICK.find((p) => p[0] === t.lg) || [, ""])[1] : "";
+  return `<label class="select lang-pick">언어 <select data-act="track-lang" data-id="${esc(t.id)}">${Lang.PICK.map(([k, n]) => `<option value="${k}"${(t.lang || "") === k ? " selected" : ""}>${!k && auto ? `자동 (${auto})` : n}</option>`).join("")}</select></label>`;
+}
 pages.track.after = (id) => {
   getLyrics(id).then((d) => {
     const el = $("#track-lyrics"); if (!el) return;
@@ -703,16 +715,20 @@ function search(q, opts) {
   // 테이프 상자는 이름으로 찾는다 (검색 결과의 「테이프」 갈래에 테이프보다 앞에)
   const boxes = pinSystemBoxes(allBoxes().filter((b) => { const n = U.norm(b.name); return cho ? U.chosung(n).includes(q) : n.includes(q); }))
     .sort((a, b) => score(0, a.name) - score(0, b.name));
-  return { tracks, artists, albums, tapes, boxes };
+  // 「jpop」·「일본」·「팝송」처럼 언어 이름을 적었으면 그 언어 곡 (검색 결과 맨 위에)
+  const lk = Lang.fromQuery(q);
+  const lang = lk ? Object.assign({ tracks: langTracks(lk).sort((a, b) => b.plays - a.plays || b.n - a.n) }, Lang.INFO[lk]) : null;
+  return { tracks, artists, albums, tapes, boxes, lang };
 }
 pages.search = () => {
   $("#topbar-title").textContent = "검색";
   const genres = {}; L.tracks.forEach((t) => { if (t.genre) (genres[t.genre] = genres[t.genre] || []).push(t); });
   const G = Object.keys(genres).sort((a, b) => genres[b].length - genres[a].length).slice(0, 16);
+  const LG = langCollections().filter((x) => x.tracks.length); // 장르 태그와 별개로 언어로 묶은 갈래 (한국어 곡·일본어 곡·영어 곡)
   return `<div class="page">
     <div class="search-box" style="width:min(480px,100%)"><i class="ic ic-search"></i><input id="q" type="search" placeholder="무엇을 듣고 싶으세요? (초성도 돼요)" value="${esc(lastQuery)}" autocomplete="off"></div>
     <div id="search-res"></div>
-    <div id="search-browse">${G.length ? section("장르로 둘러보기", null, `<div class="genre-grid">${G.map((g) => `<a class="genre" href="#/genre/${encodeURIComponent(g)}" style="--g:hsl(${U.hue(g)} 45% 36%)">${esc(g)}${art(genres[g][0], 120)}</a>`).join("")}</div>`) : ""}</div>
+    <div id="search-browse">${G.length || LG.length ? section("장르로 둘러보기", null, `<div class="genre-grid">${LG.map((x) => `<a class="genre" href="#/lang/${x.key}" style="--g:hsl(${U.hue(x.name)} 45% 36%)">${esc(x.name)}${art(x.tracks[0], 120)}</a>`).join("")}${G.map((g) => `<a class="genre" href="#/genre/${encodeURIComponent(g)}" style="--g:hsl(${U.hue(g)} 45% 36%)">${esc(g)}${art(genres[g][0], 120)}</a>`).join("")}</div>`) : ""}</div>
   </div>`;
 };
 pages.search.after = () => {
@@ -732,7 +748,8 @@ pages.search.after = () => {
     $("#search-browse").hidden = !!r;
     const box = $("#search-res");
     if (!r) { box.innerHTML = ""; return; }
-    if (!r.tracks.length && !r.artists.length && !r.albums.length && !r.tapes.length && !r.boxes.length) { box.innerHTML = `<div class="empty"><b>테이프 박스에 「${esc(inp.value)}」에 맞는 곡이 없어요</b>철자를 확인하거나 다른 말로 찾아보세요.</div>`; return; }
+    const lang = r.lang && r.lang.tracks.length ? r.lang : null;
+    if (!lang && !r.tracks.length && !r.artists.length && !r.albums.length && !r.tapes.length && !r.boxes.length) { box.innerHTML = `<div class="empty"><b>테이프 박스에 「${esc(inp.value)}」에 맞는 곡이 없어요</b>철자를 확인하거나 다른 말로 찾아보세요.</div>`; return; }
     // 곡 → 테이프 → 앨범 → 아티스트 순. 검색어가 아티스트 이름과 딱 맞으면 아티스트를 맨 위로
     const parts = [
       r.tracks.length ? part("tracks", "곡", r.tracks, (l) => trackList("search", l, "collection")) : "",
@@ -742,6 +759,7 @@ pages.search.after = () => {
     ];
     const nq = U.norm(inp.value);
     if (r.artists.some((a) => U.norm(a.name) === nq)) parts.unshift(parts.splice(3, 1)[0]);
+    if (lang) parts.unshift(part("lang", `${lang.name} ${U.num(lang.tracks.length)}곡`, lang.tracks, (l) => trackList("search-lang", l, "collection")));
     box.innerHTML = `<div style="margin-top:26px">${parts.join("")}</div>`;
     box.querySelectorAll("[data-search-all]").forEach((a) => a.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation(); opened.add(a.dataset.searchAll); run(true);
@@ -759,6 +777,17 @@ pages.genre = (g) => {
   return `<div class="page"><div class="hero">${collectionTape("genre-" + g, g, T, "genre")}<div class="hero-text"><div class="hero-kicker">장르</div><h1>${esc(g)}</h1><div class="hero-meta"><b>${T.length}곡</b></div></div></div>
     <div class="actions"><button class="play-fab" data-act="list-play" data-list="genre"><i class="ic ic-play"></i></button><button class="icon-btn" data-act="list-shuffle" data-list="genre"><i class="ic ic-shuffle"></i></button>${selBtn("genre")}</div>
     ${trackList("genre", T, "collection")}</div>`;
+};
+
+pages.lang = (k) => {
+  const x = Lang.INFO[k]; if (!x) return notFound();
+  const T = langTracks(k);
+  $("#topbar-title").textContent = x.name;
+  setTint(U.hue(x.name) + " 40% 30%");
+  return `<div class="page"><div class="hero">${collectionTape("lang-" + k, x.name, T, "lang")}<div class="hero-text"><div class="hero-kicker">추천 컬렉션</div><h1>${esc(x.name)}</h1><div class="hero-meta"><b>${U.num(T.length)}곡</b><span class="sep"></span><span>${x.label}로 부른 테이프 박스 속 곡</span></div></div></div>
+    <div class="actions"><button class="play-fab" data-act="list-play" data-list="lang"><i class="ic ic-play"></i></button><button class="icon-btn" data-act="list-shuffle" data-list="lang"><i class="ic ic-shuffle"></i></button>${T.length ? selBtn("lang") : ""}</div>
+    ${T.length ? trackList("lang", T, "collection") : `<div class="empty"><b>아직 ${x.label} 곡이 없어요</b>곡 화면에서 언어를 직접 고를 수도 있어요.</div>`}
+    <p class="dimmer" style="font-size:12px;margin-top:24px">제목·가사·같은 가수의 다른 곡으로 언어를 짐작해요. 틀린 곡은 곡 화면 아래에서 언어를 고쳐 주세요.</p></div>`;
 };
 
 // ───────── 페이지: 라이브러리 (폰) ─────────
