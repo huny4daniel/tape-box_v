@@ -161,7 +161,7 @@ public class TapeWidget extends AppWidgetProvider {
         }
     }
 
-    /** 화면의 셔플과 같은 방식: 지금 곡은 그대로 두고 나머지 순서를 섞거나, 원래 순서로 되돌린다 */
+    /** 화면의 셔플과 같은 방식: 지금 곡까지는 그대로 두고 다음 곡부터 섞거나, 원래 순서로 되돌린다 */
     private static void toggleShuffle(Context ctx, MediaController c) {
         int n = c.getMediaItemCount();
         boolean on = Shuffle.on(ctx);
@@ -172,9 +172,9 @@ public class TapeWidget extends AppWidgetProvider {
         for (int i = 0; i < n; i++) ids.add(c.getMediaItemAt(i).mediaId);
         List<String> target = new ArrayList<>();
         if (!on) {
-            List<String> rest = new ArrayList<>(ids); rest.remove(cur);
+            List<String> rest = new ArrayList<>(ids.subList(cur + 1, n));
             Collections.shuffle(rest);
-            target.add(curId); target.addAll(rest);
+            target.addAll(ids.subList(0, cur + 1)); target.addAll(rest);
             Shuffle.set(ctx, true, new JSONArray(ids).toString()); // 화면이 대기열 변경을 받기 전에 먼저 상태를 바꿔 둔다
         } else {
             try { JSONArray o = new JSONArray(Shuffle.orig(ctx)); for (int i = 0; i < o.length(); i++) target.add(o.getString(i)); } catch (Exception ignored) {}

@@ -469,10 +469,10 @@
       const q = this.queue, i = this.index, cur = q[i];
       if (!cur) { this.shuffle = !this.shuffle; this._tellShuffle(); this.emit("state", {}); return this.shuffle; }
       if (!this.shuffle) {
+        // 이미 들은 곡부터 지금 곡까지는 자리 그대로, 다음 곡부터만 섞는다
         this.original = q.slice();
-        const upcoming = U.shuffle(q.filter((_, k) => k !== i));
         this.shuffle = true; this._tellShuffle();
-        this.eng.sync([cur].concat(upcoming), 0);
+        this.eng.sync(q.slice(0, i + 1).concat(U.shuffle(q.slice(i + 1))), i);
       } else {
         const orig = this.original && this.original.includes(cur) ? this.original : q;
         this.shuffle = false; this.original = null; this._tellShuffle();
