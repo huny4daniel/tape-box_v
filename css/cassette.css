@@ -365,8 +365,11 @@
   /* PC 재생 화면 오른쪽 재생목록: 칸과 글자·앨범아트를 크게 */
   /* 테이프 칸 폭을 묶고 두 칸을 가운데로 모아, 오른쪽 패널이 화면 끝이 아니라 테이프 가까이에 오게 */
   .np-main { grid-template-columns: minmax(0, 720px) minmax(320px, 410px); justify-content: center; gap: 56px; padding-right: clamp(48px, 5vw, 96px); }
-  /* 오른쪽 패널: 위아래를 꽉 채우지 않고 가운데에. 위 탭으로 재생목록·가사를 바꿔 본다 */
-  .np-side { align-self: center; height: min(89%, 800px); }
+  /* 오른쪽 패널: 위 탭으로 재생목록·가사를 바꿔 본다. 높이는 왼쪽(테이프~재생 버튼)에 맞춘다:
+     두 칸을 세로 가운데로 모으고, 패널은 내용 크기를 따지지 않게(contain) 해서 왼쪽 높이만큼 늘어나게 한 뒤
+     위는 테이프보다 조금 위로, 아래는 재생 버튼 줄(.np-ctrl, 재생 버튼 높이) 위에서 끝나게 */
+  .np-main { align-content: center; }
+  .np-side { align-self: stretch; contain: size; margin: -32px 0 66px; }
   .np-tabs { display: flex; }
   .np-side-body { padding-top: 4px; }
   .np-side-body.lyr { padding-top: 0; overflow: hidden; }
