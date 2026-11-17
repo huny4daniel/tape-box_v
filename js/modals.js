@@ -86,13 +86,13 @@ function tapeMenu(plId, x, y) {
 function sysTapeHref(k) {
   const id = k.replace(/^(album|artist|box):/, "");
   return k.startsWith("album:") ? "#/album/" + encodeURIComponent(id) : k.startsWith("artist:") ? "#/artist/" + encodeURIComponent(id) : k.startsWith("box:") ? "#/box/" + encodeURIComponent(id)
-    : k.startsWith("year-") ? "#/year/" + k.slice(5) : k.startsWith("genre-") ? "#/genre/" + encodeURIComponent(k.slice(6)) : k.startsWith("lang-") ? "#/lang/" + k.slice(5) : "#/collection";
+    : k.startsWith("year-") ? "#/year/" + k.slice(5) : k.startsWith("genre-") ? "#/genre/" + encodeURIComponent(k.slice(6)) : k.startsWith("lang-") ? "#/lang/" + k.slice(5) : k.startsWith("time-") ? "#/time/" + k.slice(5) : "#/collection";
 }
 // 지금 듣는 테이프의 상세 화면 주소 (선택한 곡·검색 결과처럼 임의로 만든 테이프면 null)
 function nowTapeHref() {
   const k = tapeKey(nowCtx()); if (!k) return null;
   if (tapeById(k)) return tapeHref({ id: k });
-  return /^(album:|artist:|box:|year-|genre-|lang-|collection$)/.test(k) ? sysTapeHref(k) : null;
+  return /^(album:|artist:|box:|year-|genre-|lang-|time-|collection$)/.test(k) ? sysTapeHref(k) : null;
 }
 // 시스템 테이프(앨범·가수·시대·장르·곡 목록·상자) 메뉴: 테이프 상세보기 | 재생하기
 function sysTapeMenu(k, x, y) {
@@ -255,7 +255,7 @@ function addToPlaylistModal(ids) {
 function resetRecordsModal() {
   const opt = (k, title, desc) => `<label class="reset-opt"><input type="checkbox" name="${k}"><span><b>${title}</b><small>${desc}</small></span></label>`;
   openModal(`<h3>어떤 기록을 지울까요?</h3><form id="reset-form">
-    ${opt("plays", "들은 횟수", "곡마다 들은 횟수와 함께한 시간")}
+    ${opt("plays", "들은 횟수", "곡마다 들은 횟수와 함께한 시간, 히스토리 상자·시간대 컬렉션")}
     ${opt("favs", "아끼는 곡 표시", "하트를 누른 곡이 모두 풀려요 (곡은 그대로)")}
     ${opt("history", "최근 들은 기록", "처음·마지막으로 들은 날, 최근 들은 테이프")}
     <p class="dimmer" style="font-size:12.5px;margin:12px 0 0">지운 기록은 되돌릴 수 없어요.</p>

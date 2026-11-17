@@ -5,6 +5,8 @@
 // 상자를 모르는 예전 폰 앱이면 상자 없이
 const loadBoxes = () => API.boxes().then((b) => b || []).catch(() => []);
 const loadHistory = () => (API.history ? API.history() : Promise.resolve([])).then((h) => (L.history = Array.isArray(h) ? h : [])).catch(() => (L.history = []));
+// 예전 폰 앱(시간 기록 없음)이면 시간대 컬렉션 없이
+const loadHours = () => (API.hours ? API.hours() : Promise.resolve({})).then((h) => (L.hours = h && typeof h === "object" ? h : {})).catch(() => (L.hours = {}));
 // 폰 DB에 둔 화면 상태(정렬 등)를 화면 변수에 옮긴다
 const applyPrefs = () => { Object.assign(libSort, Prefs.get("libSort", {})); Object.assign(colState, Prefs.get("col", {})); };
 // 테이프 저장 폴더의 파일을 밖에서 고쳤으면 반영해 다시 읽는다. 시작할 때와, PC 창으로 돌아올 때 (폰 앱은 폰이 알려 준다)
@@ -16,7 +18,7 @@ function pullFiles() {
 }
 window.addEventListener("focus", () => { if (!window.NativeBridge) pullFiles(); });
 async function reloadLibrary() {
-  const [lib, pls, bxs] = await Promise.all([API.library(), API.playlists(), loadBoxes(), loadHistory(), Prefs.load()]);
+  const [lib, pls, bxs] = await Promise.all([API.library(), API.playlists(), loadBoxes(), loadHistory(), loadHours(), Prefs.load()]);
   applyPrefs();
   indexLibrary(lib.tracks || []); L.playlists = pls || []; L.boxes = bxs;
   renderSidebar(); rerender(); renderBar();
@@ -48,7 +50,7 @@ async function boot() {
     L.debug = !!st.debug;
     if (L.debug) devWatch();
     if (!st.authorized) return showGate();
-    const [lib, pls, bxs] = await Promise.all([API.library(), API.playlists(), loadBoxes(), loadHistory(), Prefs.load()]);
+    const [lib, pls, bxs] = await Promise.all([API.library(), API.playlists(), loadBoxes(), loadHistory(), loadHours(), Prefs.load()]);
     indexLibrary(lib.tracks || []); L.playlists = pls || []; L.boxes = bxs; applyPrefs();
     pullFiles();
     plFlushWhenReady(); // PC 프로그램: 폰에 아직 못 보낸 재생목록 파일
@@ -74,6 +76,7 @@ async function boot() {
     if (!tl.done && tl.ms >= TAPE_MS) { tl.done = true; markTapePlayed(); }
   });
   P.on("played", markTapePlayed);
+  P.on("played", U.debounce(() => loadHours(), 1500)); // 시간대 컬렉션 (다음에 그릴 때 반영)
   P.on("played", U.debounce(() => loadHistory().then(() => { renderSidebar(); if (["box", "playlist"].includes(route().name) && /^(hist|hist-)/.test(route().arg)) rerender(); }), 1500)); // 이번 달 히스토리 테이프
   P.on("queue", () => {
     if (panelOpen && panelTab === "queue") renderPanel(); if (npSide === "queue") renderNpSide(npQueueTop()); // 순서 바꾸기·빼기·곡 누르기에 스크롤이 튀지 않게

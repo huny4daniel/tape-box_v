@@ -29,7 +29,7 @@ public class Db extends SQLiteOpenHelper {
         public String lang, lyrLang; // 곡 언어: 직접 고른 값 · 가사로 짐작한 값
     }
 
-    public Db(Context c) { super(c, "collection.db", null, 7); }
+    public Db(Context c) { super(c, "collection.db", null, 8); }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.enableWriteAheadLogging(); }
 
@@ -49,6 +49,7 @@ public class Db extends SQLiteOpenHelper {
         createRejected(db);
         createBoxes(db);
         createMonthPlays(db);
+        createHourPlays(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {
@@ -68,6 +69,15 @@ public class Db extends SQLiteOpenHelper {
                 }
             }
         }
+        if (o < 8) { // 시간대 컬렉션: 지금까지는 시각을 따로 남기지 않았으니, 달마다 마지막으로 들은 시각(없으면 마지막으로 들은 때)으로 처음 값을 채운다
+            createHourPlays(db);
+            if (android.database.DatabaseUtils.queryNumEntries(db, "hour_plays") == 0) {
+                String hour = "CAST(strftime('%H', COL / 1000, 'unixepoch', 'localtime') AS INTEGER)";
+                db.execSQL("INSERT INTO hour_plays (key, hour, plays) SELECT key, " + hour.replace("COL", "last") + " AS h, COUNT(*) FROM month_plays WHERE last > 0 GROUP BY key, h");
+                db.execSQL("INSERT OR IGNORE INTO hour_plays (key, hour, plays) SELECT key, " + hour.replace("COL", "last_played") + ", 1 FROM meta" +
+                        " WHERE last_played > 0 AND key NOT IN (SELECT key FROM month_plays)");
+            }
+        }
     }
 
     /** 칸이 없을 때만 더한다 (디버그 빌드에서 버전을 내렸다 다시 올려도 안전하게) */
@@ -81,6 +91,30 @@ public class Db extends SQLiteOpenHelper {
     /** 히스토리 상자: 달마다(yyyy-MM) 곡별로 「한 번 들었다」로 센 횟수. 그 달에 가장 많이 들은 30곡을 만든다 */
     private static void createMonthPlays(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS month_plays (month TEXT NOT NULL, key TEXT NOT NULL, plays INTEGER DEFAULT 0, last INTEGER DEFAULT 0, PRIMARY KEY (month, key))");
+    }
+
+    /** 시간대 컬렉션: 곡별로 몇 시(0~23)에 「한 번 들었다」로 센 횟수 */
+    private static void createHourPlays(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS hour_plays (key TEXT NOT NULL, hour INTEGER NOT NULL, plays INTEGER DEFAULT 0, PRIMARY KEY (key, hour))");
+    }
+
+    /** 곡별 시간대 재생 횟수. {곡 키: [0시 횟수, 1시 횟수, … 23시 횟수]} (들은 적 있는 곡만) */
+    public synchronized JSONObject hourPlays() throws JSONException {
+        JSONObject out = new JSONObject();
+        java.util.HashMap<String, int[]> by = new java.util.HashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT key, hour, plays FROM hour_plays WHERE plays > 0", null)) {
+            while (c.moveToNext()) {
+                int h = c.getInt(1); if (h < 0 || h > 23) continue;
+                int[] a = by.get(c.getString(0));
+                if (a == null) { a = new int[24]; by.put(c.getString(0), a); }
+                a[h] += c.getInt(2);
+            }
+        }
+        for (java.util.Map.Entry<String, int[]> e : by.entrySet()) {
+            JSONArray a = new JSONArray(); for (int v : e.getValue()) a.put(v);
+            out.put(e.getKey(), a);
+        }
+        return out;
     }
 
     private static String monthOf(long t) {
@@ -163,6 +197,10 @@ public class Db extends SQLiteOpenHelper {
             String month = monthOf(now);
             db.execSQL("INSERT OR IGNORE INTO month_plays (month, key, plays, last) VALUES (?, ?, 0, ?)", new Object[]{month, key, now});
             db.execSQL("UPDATE month_plays SET plays = plays + 1, last = ? WHERE month = ? AND key = ?", new Object[]{now, month, key});
+            java.util.Calendar cal = java.util.Calendar.getInstance(); cal.setTimeInMillis(now);
+            int hour = cal.get(java.util.Calendar.HOUR_OF_DAY);
+            db.execSQL("INSERT OR IGNORE INTO hour_plays (key, hour, plays) VALUES (?, ?, 0)", new Object[]{key, hour});
+            db.execSQL("UPDATE hour_plays SET plays = plays + 1 WHERE key = ? AND hour = ?", new Object[]{key, hour});
         }
     }
 
@@ -174,6 +212,7 @@ public class Db extends SQLiteOpenHelper {
         if (history) { v.put("first_played", 0); v.put("last_played", 0); }
         if (v.size() > 0) getWritableDatabase().update("meta", v, null, null);
         if (plays) getWritableDatabase().delete("month_plays", null, null); // 히스토리 상자도 들은 횟수에서 나온다
+        if (plays) getWritableDatabase().delete("hour_plays", null, null); // 시간대 컬렉션도
         if (history) { try { mergePrefs(new JSONObject().put("tapePlayed", JSONObject.NULL)); } catch (JSONException ignored) {} } // 최근 들은 테이프
     }
 

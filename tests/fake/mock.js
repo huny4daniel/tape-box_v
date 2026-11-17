@@ -83,6 +83,8 @@
     deletePlaylist: (id) => { playlists = playlists.filter((x) => x.id !== id); savePl(); return ok({ ok: true }); },
     boxes: () => ok(boxes),
     history: () => ok([{ month: new Date().toISOString().slice(0, 7), items: tracks.slice(0, 30).map((t) => t.id) }]),
+    // 시간대 컬렉션: 앞쪽 40곡을 시각마다 고루 (곡마다 다른 시각에 몰리게)
+    hours: () => ok(Object.fromEntries(tracks.slice(0, 40).map((t, i) => [t.id, Array.from({ length: 24 }, (_, h) => ((h + i) % 6 === 0 ? 1 + (i % 3) : 0))]))),
     resetRecords: () => ok({ ok: true }),
     syncFiles: () => ok({ changed: false }),
     prefs: () => ok(JSON.parse(JSON.stringify(prefs))),

@@ -32,7 +32,7 @@ function load(api) {
   vm.createContext(ctx);
   // Object.keys(localStorage)가 저장된 열쇠를 돌려주도록 (브라우저와 같게)
   ctx.localStorage = new Proxy(ctx.localStorage, { ownKeys: () => Object.keys(store), getOwnPropertyDescriptor: (t, k) => (k in store ? { enumerable: true, configurable: true, value: store[k] } : undefined) });
-  for (const f of ["js/util.js", "js/lang.js", "js/prefs.js", "js/tapes.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: f });
+  for (const f of ["js/util.js", "js/lang.js", "js/daypart.js", "js/prefs.js", "js/tapes.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: f });
   ctx.store = store;
   return ctx;
 }
@@ -219,4 +219,24 @@ test("언어: 검색어 「jpop」·「일본」·「영어 곡」", () => {
   assert.equal(Lang.fromQuery("영어 곡"), "en");
   assert.equal(Lang.fromQuery("케이팝"), "ko");
   assert.equal(Lang.fromQuery("아이유"), null);
+});
+
+test("시간대 컬렉션: 시각을 시간대로 묶어 많이 들은 순", () => {
+  const w = load();
+  const D = w.Daypart;
+  assert.equal(D.of(0), "dawn"); assert.equal(D.of(4), "dawn"); assert.equal(D.of(5), "morning");
+  assert.equal(D.of(16), "day"); assert.equal(D.of(17), "evening"); assert.equal(D.of(23), "night");
+  const h = (m) => Array.from({ length: 24 }, (_, i) => m[i] || 0);
+  const tracks = [{ id: "a", lastPlayed: 1 }, { id: "b", lastPlayed: 2 }, { id: "c", lastPlayed: 3 }, { id: "d" }];
+  const hours = {
+    a: h({ 22: 3 }),             // 밤에만 3번
+    b: h({ 21: 2, 23: 1, 9: 9 }), // 밤 3번이지만 아침에 더 많이 → 같은 3번이면 밤 비율이 높은 a가 앞
+    c: h({ 23: 5 }),
+    zz: h({ 22: 9 }),            // 컬렉션에 없는 곡은 빠진다
+  };
+  eq(D.tracks(tracks, hours, "night").map((t) => t.id), ["c", "a", "b"]);
+  eq(D.tracks(tracks, hours, "morning").map((t) => t.id), ["b"]);
+  eq(D.tracks(tracks, hours, "dawn").map((t) => t.id), []);
+  eq(D.tracks(tracks, undefined, "night"), [], "기록을 못 받았으면 빈 목록");
+  eq(D.tracks(tracks, hours, "없음"), []);
 });

@@ -213,6 +213,7 @@ function ctxFor(name) {
   if (name === "fresh") return { type: "collection", id: "fresh", name: "새로 들인 곡" };
   if (name === "year") return { type: "collection", id: "year-" + parseInt(r.arg, 10), name: r.arg + "년대" };
   if (name === "genre") return { type: "collection", id: "genre-" + r.arg, name: r.arg };
+  if (name === "time") { const x = Daypart.INFO[r.arg]; return { type: "collection", id: "time-" + r.arg, name: x ? x.name : r.arg }; }
   if (name === "lang") { const x = Lang.INFO[r.arg]; return { type: "collection", id: "lang-" + r.arg, name: x ? x.name : r.arg }; }
   return { type: "collection", name: "" };
 }

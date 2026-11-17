@@ -23,6 +23,9 @@ pages.home = () => {
   const dec = {}; T.forEach((t) => { if (t.year > 1900) { const d = Math.floor(t.year / 10) * 10; (dec[d] = dec[d] || []).push(t); } });
   const decades = Object.keys(dec).map(Number).sort((a, b) => b - a);
   const langs = langCollections().filter((x) => x.tracks.length >= LANG_MIN);
+  const part = Daypart.now(), partT = partTracks(part); // 지금 시간대에 자주 듣는 곡 (추천 컬렉션 맨 앞)
+  const picks = (partT.length >= LANG_MIN ? [{ href: "#/time/" + part, tracks: partT, name: Daypart.INFO[part].name, seed: "time-" + part }] : [])
+    .concat(langs.map((x) => ({ href: "#/lang/" + x.key, tracks: x.tracks, name: x.name, seed: x.key })));
 
   return `<div class="page">
     ${homeNowHtml()}
@@ -34,7 +37,7 @@ pages.home = () => {
     ${SHOW_UNHEARD && unheard.length ? section("아직 만나지 못한 곡", `소장했지만 한 번도 듣지 않은 곡이 ${U.num(unheard.length)}곡 있어요`, `<div class="shelf scroll" data-hscroll>${U.pick(unheard, 14, rnd).map((t) => trackCard(t, t.artist)).join("")}</div>`, "#/collection/unheard") : ""}
     ${top.length ? section("가장 많이 들은 곡", null, trackList("home-top", top, "plays"), "#/collection/sort-plays") : ""}
     ${topArtists.length ? section("많이 들은 아티스트", null, `<div class="shelf scroll artist-row" data-hscroll>${topArtists.map((r) => artistCard(r, U.num(r.plays) + "번 재생")).join("")}</div>`, "#/artists/sort-plays") : ""}
-    ${langs.length ? section("추천 컬렉션", null, `<div class="shelf scroll" data-hscroll>${langs.map((x) => `<a class="card" href="#/lang/${x.key}">${mosaic(U.pick(x.tracks, 40, U.seeded(U.hash(x.key))), 300)}<b>${esc(x.name)}</b><span>${U.num(x.tracks.length)}곡</span></a>`).join("")}</div>`) : ""}
+    ${picks.length ? section("추천 컬렉션", null, `<div class="shelf scroll" data-hscroll>${picks.map((x) => `<a class="card" href="${x.href}">${mosaic(U.pick(x.tracks, 40, U.seeded(U.hash(x.seed))), 300)}<b>${esc(x.name)}</b><span>${U.num(x.tracks.length)}곡</span></a>`).join("")}</div>`) : ""}
     ${decades.length ? section("시대별 컬렉션", null, `<div class="shelf scroll" data-hscroll>${decades.map((d) => `<a class="card" href="#/year/${d}">${mosaic(U.pick(dec[d], 40, U.seeded(d)), 300)}<b>${d}년대</b><span>${U.num(dec[d].length)}곡</span></a>`).join("")}</div>`) : ""}
   </div>`;
 };
@@ -42,6 +45,9 @@ pages.home.after = () => {};
 // 언어별 추천 컬렉션 (한국어 곡·일본어 곡·영어 곡), 곡이 많은 순. LANG_MIN곡보다 적으면 홈에는 안 보인다
 const LANG_MIN = 5;
 const langTracks = (k) => L.tracks.filter((t) => t.lg === k).sort((a, b) => b.n - a.n);
+// 시간대 컬렉션: 그 시간대에 많이 들은 곡 30곡 (js/daypart.js)
+const PART_MAX = 30;
+const partTracks = (k) => Daypart.tracks(L.tracks, L.hours, k).slice(0, PART_MAX);
 const langCollections = () => Lang.CODES.map((k) => Object.assign({ tracks: langTracks(k) }, Lang.INFO[k])).sort((a, b) => b.tracks.length - a.tracks.length);
 
 // ───────── 페이지: 곡 목록 ─────────
@@ -142,7 +148,7 @@ function tapeKey(c) {
   if (!c || !c.id) return null;
   if (c.type === "playlist") return c.id;
   if (c.type === "album" || c.type === "artist" || c.type === "box") return c.type + ":" + c.id;
-  if (c.type === "collection" && /^(year-|genre-|lang-|collection$)/.test(c.id)) return c.id;
+  if (c.type === "collection" && /^(year-|genre-|lang-|time-|collection$)/.test(c.id)) return c.id;
   return null;
 }
 const tempPlayed = {}; // 임의 테이프를 들은 때 (메모리에만 — 임의 테이프와 함께 프로그램을 닫으면 사라진다)
@@ -165,6 +171,7 @@ function sysTape(k) {
   if (k.startsWith("year-")) { const d = parseInt(k.slice(5), 10); const ts = L.tracks.filter((t) => t.year >= d && t.year < d + 10).sort((a, b) => (a.year - b.year) || ko.compare(a.artist, b.artist)); return ts.length && { key: k, pl: { id: k, name: d + "년대", items: T(ts) }, ctx: { type: "collection", id: k, name: d + "년대" } }; }
   if (k.startsWith("genre-")) { const g = k.slice(6); const ts = L.tracks.filter((t) => t.genre === g).sort((a, b) => b.n - a.n); return ts.length && { key: k, pl: { id: k, name: g, items: T(ts) }, ctx: { type: "collection", id: k, name: g } }; }
   if (k.startsWith("lang-")) { const x = Lang.INFO[k.slice(5)]; const ts = x ? langTracks(x.key) : []; return ts.length && { key: k, pl: { id: k, name: x.name, items: T(ts) }, ctx: { type: "collection", id: k, name: x.name } }; }
+  if (k.startsWith("time-")) { const x = Daypart.INFO[k.slice(5)]; const ts = x ? partTracks(x.key) : []; return ts.length && { key: k, pl: { id: k, name: x.name, items: T(ts) }, ctx: { type: "collection", id: k, name: x.name } }; }
   if (k === "collection") return { key: k, pl: { id: k, name: "곡 목록", items: T(L.tracks.slice().sort((a, b) => b.n - a.n)) }, ctx: { type: "collection", id: k, name: "곡 목록" } };
   const pl = tapeById(k); return pl && { key: k, pl, ctx: { type: "playlist", id: pl.id, name: pl.name }, mine: true };
 }
@@ -788,6 +795,16 @@ pages.lang = (k) => {
     <div class="actions"><button class="play-fab" data-act="list-play" data-list="lang"><i class="ic ic-play"></i></button><button class="icon-btn" data-act="list-shuffle" data-list="lang"><i class="ic ic-shuffle"></i></button>${T.length ? selBtn("lang") : ""}</div>
     ${T.length ? trackList("lang", T, "collection") : `<div class="empty"><b>아직 ${x.label} 곡이 없어요</b>곡 화면에서 언어를 직접 고를 수도 있어요.</div>`}
     <p class="dimmer" style="font-size:12px;margin-top:24px">제목·가사·같은 가수의 다른 곡으로 언어를 짐작해요. 틀린 곡은 곡 화면 아래에서 언어를 고쳐 주세요.</p></div>`;
+};
+
+pages.time = (k) => {
+  const x = Daypart.INFO[k]; if (!x) return notFound();
+  const T = partTracks(k);
+  $("#topbar-title").textContent = x.name;
+  setTint(U.hue(x.name) + " 40% 30%");
+  return `<div class="page"><div class="hero">${collectionTape("time-" + k, x.name, T, "time")}<div class="hero-text"><div class="hero-kicker">추천 컬렉션</div><h1>${esc(x.name)}</h1><div class="hero-meta"><b>${U.num(T.length)}곡</b><span class="sep"></span><span>${Daypart.range(k)}</span></div></div></div>
+    <div class="actions"><button class="play-fab" data-act="list-play" data-list="time"><i class="ic ic-play"></i></button><button class="icon-btn" data-act="list-shuffle" data-list="time"><i class="ic ic-shuffle"></i></button>${T.length ? selBtn("time") : ""}</div>
+    ${T.length ? trackList("time", T, "collection") : `<div class="empty"><b>아직 ${x.label}에 들은 곡이 없어요</b>${Daypart.range(k)}에 곡을 들으면 여기에 모여요.</div>`}</div>`;
 };
 
 // ───────── 페이지: 라이브러리 (폰) ─────────
