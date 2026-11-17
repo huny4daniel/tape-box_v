@@ -12,3 +12,4 @@ pc/dist/
 *.spec
 _pyi/
 .pc_smoke_data/
+installer/Output/

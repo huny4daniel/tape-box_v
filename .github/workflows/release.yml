@@ -102,7 +102,7 @@ jobs:
       - name: Upload to draft release
         run: gh release upload "$TAG" "tape-box_${TAG}.apk" --clobber
 
-  # PC 프로그램: 백신 오탐을 줄이려고 부트로더를 직접 빌드하고, 폴더(onedir)로 묶어 zip으로 첨부
+  # PC 프로그램: 백신 오탐을 줄이려고 부트로더를 직접 빌드하고, 폴더(onedir)로 묶어 Inno Setup 설치 파일로 첨부
   build-windows:
     needs: prepare
     runs-on: windows-latest
@@ -161,11 +161,14 @@ jobs:
           pyinstaller --noconfirm --onedir --windowed --noupx
           --name tape-box --version-file version_info.txt --icon pc/assets/tape-box.ico
           --paths pc --add-data "pc/lyricsync_worker.py:." --add-data "pc/assets/tape-box.ico:assets" pc/tape_player.py
-      - name: Zip
-        working-directory: dist
-        run: 7z a -tzip "../tape-box_${TAG}.zip" tape-box
+      # 설치 파일로 받으면 풀린 파일에 차단 표시가 붙지 않고, 새 버전을 설치하면 같은 자리에 덮어쓴다
+      - name: Installer
+        run: |
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$ISCC" ] || choco install innosetup -y --no-progress
+          "$ISCC" /DAppVersion="${TAG#v}" installer/tape-box.iss
       - name: Upload to draft release
-        run: gh release upload "$TAG" "tape-box_${TAG}.zip" --clobber
+        run: gh release upload "$TAG" "installer/Output/tape-box_setup_${TAG}.exe" --clobber
 
   # 빌드가 성공한 뒤에만: 같은 major.minor의 이전 릴리즈를 지우고 초안을 공개한다
   publish:
