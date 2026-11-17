@@ -166,7 +166,8 @@ jobs:
         run: |
           ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$ISCC" ] || choco install innosetup -y --no-progress
-          "$ISCC" /DAppVersion="${TAG#v}" installer/tape-box.iss
+          # Git Bash가 /DAppVersion=... 를 경로로 바꿔 버리지 않게 경로 변환을 끈다
+          MSYS_NO_PATHCONV=1 "$ISCC" /DAppVersion="${TAG#v}" installer/tape-box.iss
       - name: Upload to draft release
         run: gh release upload "$TAG" "installer/Output/tape-box_setup_${TAG}.exe" --clobber
 
