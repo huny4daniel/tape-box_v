@@ -59,19 +59,32 @@ const Ost = (() => {
   const BRACKET = /[\(\[\{（［【〈<]([^\)\]\}）］】〉>]*)[\)\]\}）］】〉>]/g;
 
   // 작품 이름 (화면에 보일 글). 못 뽑으면 빈 글
+  // 번호의 뜻은 자리로 가린다
+  //  - OST 표시 앞의 Vol·Part 번호는 작품 이름의 일부(속편 번호): 「Guardians of the Galaxy Vol. 2 (Original Score)」 → 「… Vol. 2」
+  //  - OST 표시 뒤의 번호는 그 작품의 몇 번째 앨범(Part): 「100일의 거짓말 OST Part.1」·「Frozen (… Soundtrack) Vol.2」 → 떼어 낸다
+  //  - 편집 음반 부제의 번호(「: Awesome Mix Vol. 2」)는 몇 편 것인지: 작품 이름에 번호가 없으면 Vol. 2를 붙인다(1편은 붙이지 않음)
+  const HAS_NO = /(?:part|pt|vol(?:ume)?|파트)\s*\.?\s*\d+|(^|\s)\d+\s*$/i;
+  const MARK = "\u0001"; // 빼낸 OST 표시 괄호가 있던 자리
+  const CUT = /\u0001|(^|[^a-z0-9])(o\.?s\.?t\.?(?=$|[^a-z0-9])|original\b|sound\s*-?\s*tracks?\b|(?:music|songs|covers?)\s+from\b|from\s+the\b)/i;
+  const LEAD = /^\s*(\u0001|o\.?s\.?t\.?|original(\s+(motion\s+picture\s+)?sound\s*-?\s*tracks?)?|sound\s*-?\s*tracks?|(?:music|songs|covers?)\s+from(\s+the)?|from\s+the)/i;
   function workName(title) {
     let s = String(title || "");
-    // OST 표시가 든 괄호는 통째로 뺀다: (Original Motion Picture Soundtrack), (Covers from the Netflix Original Series), [OST] 등
-    s = s.replace(BRACKET, (m, inner) => (marked(inner) || /^\s*(original\s+)?(motion\s+picture\s+)?(sound\s*track|o\.?s\.?t\.?)/i.test(inner) ? " " : m));
-    // OST·Original·Soundtrack·Music from … 앞까지만
-    const cut = s.search(/(^|[^a-z0-9])(o\.?s\.?t\.?(?=$|[^a-z0-9])|original\b|sound\s*-?\s*tracks?\b|(?:music|songs|covers?)\s+from\b|from\s+the\b)/i);
-    if (cut > 0) s = s.slice(0, cut + (/[^a-z0-9]/i.test(s[cut]) ? 1 : 0));
-    else if (cut === 0) s = s.replace(/^\s*(o\.?s\.?t\.?|original\s+(motion\s+picture\s+)?sound\s*track)\s*/i, "");
-    // Part·Vol 번호는 그 낱말만 지운다 (「Guardians of the Galaxy Vol. 2: Awesome Mix Vol. 2」의 앞 Vol. 2 뒤를 잘라 버리지 않게)
-    s = s.replace(/[,\s]*(?:part|pt|vol(?:ume)?|파트)\s*\.?\s*\d+/gi, " ");
-    // 편집 음반 부제(「: Awesome Mix」·「Cosmic Mix」)는 작품 이름이 아니다
-    s = s.replace(/(\s*[:\-–—]\s*|\s+)[^\s:]+\s+mix\s*$/i, "");
+    // OST 표시가 든 괄호는 자리 표시만 남기고 뺀다: (Original Motion Picture Soundtrack), (Covers from the Netflix Original Series), [OST] 등
+    s = s.replace(BRACKET, (m, inner) => (marked(inner) || /^\s*(original\s+)?(motion\s+picture\s+)?(sound\s*track|o\.?s\.?t\.?)/i.test(inner) ? " " + MARK + " " : m));
+    // OST 표시 앞까지만 (그 뒤의 Part 번호 등은 함께 떨어진다).
+    // 표시가 맨 앞이면(「[OST] 그 해 우리는」·「Original Sound Track 1」) 그 표시만 떼고 뒤를 본다
+    for (let n = 0; n < 4; n++) {
+      const m = CUT.exec(s); if (!m) break;
+      const at = m.index + (m[1] ? m[1].length : 0);
+      if (/\p{L}/u.test(s.slice(0, at).split(MARK).join(""))) { s = s.slice(0, at); break; }
+      s = s.slice(at).replace(LEAD, "");
+    }
+    s = s.split(MARK).join(" ");
+    // 편집 음반 부제(「: Awesome Mix Vol. 2」·「Cosmic Mix」)는 작품 이름이 아니다. 부제의 번호는 몇 편 것인지로 본다
+    let mixNo = 0;
+    s = s.replace(/(\s*[:\-–—]\s*|\s+)[^\s:]+\s+mix(?:[,\s]*(?:vol(?:ume)?|part|pt)\s*\.?\s*(\d+))?\s*$/i, (m, sep, no) => { mixNo = +no || 0; return ""; });
     s = s.replace(/\s+/g, " ").replace(/[\s\-–—:·,~|/]+$/g, "").replace(/^[\s\-–—:·,~|/]+/g, "");
+    if (mixNo > 1 && !HAS_NO.test(s)) s += " Vol. " + mixNo;
     // 닫히지 않은 여는 괄호가 끝에 남았으면 뗀다: 「작품 (」
     s = s.replace(/\s*[\(\[\{（［【〈<]\s*$/, "").trim();
     return /\p{L}/u.test(s) ? s : ""; // 숫자·기호만 남았으면(「Original Sound Track 1」) 작품 이름이 없는 것
@@ -96,16 +109,18 @@ const Ost = (() => {
       const wn = workName(a.title);
       add(wn ? "w:" + keyOf(wn) : "a:" + a.key, a);
     }
-    // 표시는 없지만 작품 이름이 이미 OST로 잡힌 작품과 같은 앨범
+    // 표시는 없지만 작품 이름이 이미 OST로 잡힌 작품과 같은 앨범 (대표 앨범으로는 고르지 않는다)
+    const joined = new Set();
     for (const a of rest) {
       const wn = workName(a.title), k = wn && "w:" + keyOf(wn);
-      if (k && by.has(k)) add(k, a);
+      if (k && by.has(k)) { add(k, a); joined.add(a); }
     }
     const out = [];
     for (const w of by.values()) {
       const parts = w.albums.map((a) => ({ a, s: seasonOf(a.title) || 1, p: partOf(a.title) }));
       parts.sort((x, y) => x.s - y.s || (x.p == null ? 0 : x.p) - (y.p == null ? 0 : y.p) || String(x.a.title).localeCompare(String(y.a.title)));
-      const first = parts.filter((x) => x.s === parts[0].s); // 가장 앞 시즌
+      const own = parts.filter((x) => !joined.has(x.a)), pool = own.length ? own : parts;
+      const first = pool.filter((x) => x.s === pool[0].s); // 가장 앞 시즌
       const numbered = first.filter((x) => x.p != null).sort((x, y) => x.p - y.p);
       const rep = (first.find((x) => x.p === 1) || numbered[0] || first[0]).a;
       const base = workName(rep.title);

@@ -51,7 +51,6 @@ menu.addEventListener("click", (e) => {
     case "artist-play": case "artist-shuffle": { const r = L.artists.get(b.dataset.artist); if (r) P.playList(artistIds(r), 0, { type: "artist", id: r.name, name: r.name }, { shuffle: b.dataset.m === "artist-shuffle", randomStart: b.dataset.m === "artist-shuffle" }); break; }
     case "artist-queue": { const r = L.artists.get(b.dataset.artist); if (r) { P.addToQueue(artistIds(r)); toast("대기열에 추가했어요"); } break; }
     case "artist-follow": toggleFollow(b.dataset.artist); break;
-    case "ost-toggle": toggleOstAlbum(b.dataset.album); break;
     case "album-queue": { const al = L.albums.get(b.dataset.album); if (al) { P.addToQueue(al.tracks.map((t) => t.id)); toast("대기열에 추가했어요"); } break; }
     case "tape-box": pickBoxModal(b.dataset.pl); break;
     case "tape-unbox": { const pl = tapeById(b.dataset.pl), bx = boxOf(b.dataset.pl); moveTapes([b.dataset.pl], null); if (pl && bx) toast(`「${pl.name}」을(를) 「${bx.name}」 상자에서 꺼냈어요`); break; }
@@ -115,8 +114,6 @@ function albumMenu(key, x, y) {
     <button data-m="album-shuffle" data-album="${esc(key)}"><i class="ic ic-shuffle"></i>셔플 재생</button>
     <button data-m="album-queue" data-album="${esc(key)}"><i class="ic ic-plus"></i>대기열 맨 뒤에 추가</button>
     <hr>
-    <button data-m="ost-toggle" data-album="${esc(key)}"><i class="ic ic-disc"></i>${isOstAlbum(key) ? "OST에서 빼기" : "OST에 넣기"}</button>
-    <hr>
     ${splitArtists(a.artist).map((n) => `<button data-m="go" data-href="#/artist/${encodeURIComponent(n)}"><i class="ic ic-person"></i>${esc(n)}</button>`).join("")}`);
 }
 // 아티스트 메뉴: 아티스트 상세보기 | 재생하기 · 셔플 재생 · 대기열에 추가 | 팔로우
@@ -141,7 +138,33 @@ function openModal(html, cls) {
   const f = $("input,textarea", modal);
   if (f) setTimeout(() => { f.focus(); if (f.setSelectionRange && /^(text|search|url|tel|password|)$/.test(f.type || "")) f.setSelectionRange(f.value.length, f.value.length); }, 30); // 체크상자 등은 글자 선택이 없다
 }
-function closeModal() { modal.hidden = true; modal.innerHTML = ""; }
+// 설정 → OST 모드 → 「OST 앨범 고르기」: 체크하면 OST에 넣고 끄면 뺀다 (제목 규칙으로 잡힌 앨범도 뺄 수 있다)
+// 찾기 전에는 지금 OST인 앨범과 직접 뺀 앨범을, 찾으면 제목·아티스트가 맞는 모든 앨범을 보여 준다
+function ostPickModal() {
+  openModal(`<h3>OST 앨범 고르기</h3>
+    <p class="dimmer" style="margin:-8px 0 12px;font-size:13px">체크하면 OST에 넣고, 끄면 빼요. 제목으로 자동으로 잡힌 앨범도 뺄 수 있어요.</p>
+    <div class="search-box"><i class="ic ic-search"></i><input type="search" id="ost-q" placeholder="앨범 제목·아티스트로 찾기 (초성도)" autocomplete="off" spellcheck="false"></div>
+    <div class="fd-tree ost-pick-list" id="ost-list"></div>
+    <div class="fd-foot"><span id="ost-sum"></span><button class="btn" data-close>닫기</button></div>`, "add-modal ost-pick");
+  const inp = $("#ost-q", modal), list = $("#ost-list", modal), sum = $("#ost-sum", modal);
+  const draw = () => {
+    const F = ostForce(), q = U.norm(inp.value), cho = q && U.isChoQuery(inp.value.trim());
+    const hit = (a) => { const n = U.norm(a.title + " " + a.artist); return (cho ? U.chosung(n) : n).includes(q); };
+    const all = Array.from(L.albums.values());
+    const A = (q ? all.filter(hit) : all.filter((a) => isOstAlbum(a.key) || F[a.key] === false))
+      .sort((a, b) => isOstAlbum(b.key) - isOstAlbum(a.key) || ko.compare(a.title, b.title)).slice(0, 300);
+    list.innerHTML = A.length ? A.map((a) => {
+      const on = isOstAlbum(a.key), how = F[a.key] === true ? " · 직접 넣음" : F[a.key] === false ? " · 직접 뺌" : on ? " · 자동" : "";
+      return `<div class="fd-row" style="--d:0"><button class="fd-check ${on ? "on" : "off"}" data-ost-album="${esc(a.key)}"><span class="box"></span><b>${esc(a.title)}</b><small>${esc(a.artist)}${how}</small></button></div>`;
+    }).join("") : `<p class="dimmer" style="padding:14px">${q ? "찾는 앨범이 없어요" : "OST 앨범이 없어요. 위에서 찾아 넣어 주세요"}</p>`;
+    const n = all.filter((a) => isOstAlbum(a.key)).length, put = Object.values(F).filter((v) => v === true).length, out = Object.values(F).filter((v) => v === false).length;
+    sum.textContent = `OST 앨범 ${U.num(n)}장${put ? ` · 직접 넣음 ${put}` : ""}${out ? ` · 직접 뺌 ${out}` : ""}`;
+  };
+  inp.addEventListener("input", U.debounce(draw, 120));
+  list.addEventListener("click", (e) => { const b = e.target.closest("[data-ost-album]"); if (!b) return; toggleOstAlbum(b.dataset.ostAlbum, true); draw(); });
+  draw();
+}
+function closeModal() { const ost = !!$(".ost-pick", modal); modal.hidden = true; modal.innerHTML = ""; if (ost) rerender(); }
 modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close]")) closeModal(); });
 
 function playlistModal(p, thenAdd, intoBox) {

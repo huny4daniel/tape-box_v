@@ -7,7 +7,7 @@
 - `index.html`, `css/`, `js/`: 화면 한 벌. 폰 앱(WebView)과 PC 브라우저가 같은 파일을 쓴다.
   - `js/api.js`: 폰 내장 서버 API
   - `js/player.js`: 대기열·셔플. 소리는 폰에서는 Media3(NativeEngine), PC에서는 `<audio>`(WebEngine)가 낸다
-  - `js/ost.js`: 앨범 제목으로 드라마·영화 OST 앨범을 가려내고(「OST」·「Soundtrack」·「Original … Score」·「from the … Series/Film」 등, 작품 표시 없는 커버는 제외) 같은 작품의 Part·시즌을 하나로 묶는다. 표시 없는 앨범도 작품 이름이 같으면 함께 묶고, 앨범 메뉴의 「OST에 넣기·빼기」(폰 DB `ostForce`)가 규칙보다 앞선다. 장르 「OST」와 설정의 「OST 모드」(앨범 목록 맨 위 작품 묶음)가 쓴다
+  - `js/ost.js`: 앨범 제목으로 드라마·영화 OST 앨범을 가려내고(「OST」·「Soundtrack」·「Original … Score」·「from the … Series/Film」 등, 작품 표시 없는 커버는 제외) 같은 작품의 Part·시즌을 하나로 묶는다. 표시 없는 앨범도 작품 이름이 같으면 함께 묶고, 설정 「OST 모드」의 「OST 앨범 고르기」(폰 DB `ostForce`)로 직접 넣고 뺀 것이 규칙보다 앞선다. Vol·Part 번호는 OST 표시 앞이면 작품 이름(속편), 뒤면 그 작품의 몇 번째 앨범으로 본다. 장르 「OST」와 설정의 「OST 모드」(앨범 목록 맨 위 작품 묶음)가 쓴다
   - `js/app.js`: 화면 전체 (홈, 나의 컬렉션, 앨범·아티스트, 소장품 카드, 재생목록, 검색, 가사·대기열)
 - `pc/tape_player.py`: PC 프로그램 「테이프 박스」 (pywebview). 같은 Wi-Fi에서 폰을 찾아 폰이 내려주는 화면을 창으로 띄운다
   - `pc/lyricsync.py`: 싱크 가사 생성기의 설치·실행 관리. 고른 폴더 아래 `TapeBox-LyricSync`에 uv로 Python·PyTorch·모델을 따로 받는다 (exe에는 넣지 않음)

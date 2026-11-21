@@ -443,6 +443,12 @@ body.no-bar #playerbar { display: none; }
 .era-head .era-more { font-size: 13px; font-weight: 700; color: var(--text-2); white-space: nowrap; }
 .era-head .era-more:hover { color: var(--text); }
 .artist-groups .ost-row { margin-bottom: 6px; } /* OST 앨범 한 줄과 아래 일반 앨범 머리줄 사이 */
+/* OST 앨범 고르기 창: 체크 목록이 남은 높이를 채운다 */
+.ost-pick .ost-pick-list { flex: 1 1 auto; min-height: 160px; max-height: none; overflow-y: auto; margin-top: 12px; }
+.modal-box.ost-pick { width: min(480px, calc(100vw - 32px)); min-width: 0; }
+.ost-pick .fd-row { min-width: 0; }
+.ost-pick .fd-check b { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ost-pick .fd-check small { flex: 0 1 auto; max-width: 45%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .dur { color: var(--text-3); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
 .row .more { visibility: hidden; }
 .row:hover .more { visibility: visible; }

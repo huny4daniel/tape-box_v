@@ -433,10 +433,15 @@ function ostWorks() { // 라이브러리를 다시 읽거나 직접 지정이 �
   return ostCache.works;
 }
 const isOstAlbum = (key) => (ostWorks(), ostCache.keys.has(key));
-function toggleOstAlbum(key) {
+// quiet: 고르기 창에서 (알림·화면 새로 그리기 없이)
+function toggleOstAlbum(key, quiet) {
   const a = L.albums.get(key); if (!a) return;
-  const on = !isOstAlbum(key), auto = Ost.group([a]).length > 0; // 규칙만으로 정해지는 값과 같으면 지정을 지운다
+  const on = !isOstAlbum(key);
+  // 직접 지정 없이 규칙만으로 정해지는 값 (같은 작품 이름 끌어오기까지)과 같으면 지정을 지운다
+  const F = Object.assign({}, ostForce()); delete F[key];
+  const auto = Ost.group(Array.from(L.albums.values()), F).some((w) => w.albums.some((x) => x.key === key));
   Prefs.set({ ostForce: { [key]: on === auto ? null : on } });
+  if (quiet) return;
   toast(on ? `「${a.title}」을(를) OST에 넣었어요` : `「${a.title}」을(를) OST에서 뺐어요`);
   rerender();
 }
