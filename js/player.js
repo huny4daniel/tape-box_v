@@ -411,7 +411,11 @@
       (async () => {
         let fails = 0;
         for (;;) {
-          try { this._onNow(await API.now(this._ver, this._ver >= 0)); fails = 0; }
+          try {
+            this._onNow(await API.now(this._ver, this._ver >= 0));
+            if (fails) this.emit("relink"); // 폰과 끊겼다가 다시 닿았다 (폰 앱을 다시 켜거나 업데이트한 경우 등)
+            fails = 0;
+          }
           catch (e) {
             if (API.Unauthorized && e instanceof API.Unauthorized) return;
             await new Promise((r) => setTimeout(r, Math.min(10000, 1000 * ++fails)));

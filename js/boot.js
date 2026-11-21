@@ -33,12 +33,23 @@ function pullFiles() {
   pullAt = Date.now();
   API.syncFiles().then((r) => { if (r && r.changed) { reloadLibrary(); toast("저장 폴더에서 고친 테이프를 반영했어요"); } }).catch(() => {});
 }
+// PC 창은 처음 열 때 받은 화면 코드를 계속 쓴다. 폰 앱을 업데이트해 버전이 바뀌면 새 화면 코드를 받도록 새로 고친다
+// (옛 화면 코드는 새 폰 앱의 기능·동기화를 몰라 어긋난다). PC에서 소리를 내는 중이면 멈출 때까지 미룬다
+let phoneVer = "", verReload = false;
+function checkPhoneVer() {
+  if (window.NativeBridge || !phoneVer) return;
+  API.status().then((s) => {
+    if (!s || !s.version || s.version === phoneVer) return;
+    verReload = true;
+    if (!(P && P.playing && P.owner === P.dev)) location.reload();
+  }).catch(() => {});
+}
 // PC 창으로 돌아오면: 폰에서 듣는 동안 바뀐 이번 달 히스토리 테이프도 다시 받는다 (폰 앱은 돌아올 때 라이브러리째 다시 읽는다)
 let histAt = 0;
 window.addEventListener("focus", () => {
   if (window.NativeBridge) return;
   pullFiles();
-  if (P && Date.now() - histAt > 5000) { histAt = Date.now(); loadHistory().then(redrawHistory); }
+  if (P && Date.now() - histAt > 5000) { histAt = Date.now(); loadHistory().then(redrawHistory); checkPhoneVer(); }
 });
 // 다른 화면이 데이터를 바꿨을 때: 잇달아 바꿔도(테이프 여러 개 담기 등) 한 번만 다시 읽는다
 const reloadSoon = U.debounce(() => reloadLibrary().catch(() => {}), 400);
@@ -78,6 +89,7 @@ async function boot() {
   try {
     const st = await API.status();
     L.debug = !!st.debug;
+    phoneVer = st.version || "";
     if (L.debug) devWatch();
     if (!st.authorized) return showGate();
     const [lib, pls, bxs] = await Promise.all([API.library(), API.playlists(), loadBoxes(), loadHistory(), loadHours(), Prefs.load()]);
@@ -94,6 +106,8 @@ async function boot() {
   const playList = P.playList.bind(P);
   P.playList = (...args) => { playList(...args); if (fp.hidden) openFull(); };
   P.on("state", onState);
+  P.on("relink", checkPhoneVer);
+  P.on("state", () => { if (verReload && !(P.playing && P.owner === P.dev)) location.reload(); }); // 미뤄 둔 새로 고침
   // 테이프를 '들었다'고 치는 기준: 한 곡을 실제로 10초 들으면 (곡 재생 횟수 기준과는 따로).
   // 재생 시간 알림(time)은 PC·폰 모두 오므로 여기서 직접 센다. 화면이 잠들어 못 센 경우를 위해 곡 재생 횟수 기록 때도 한 번 더
   const TAPE_MS = 10000;
@@ -121,7 +135,7 @@ async function boot() {
   let linkLost = false;
   P.on("link", ({ ok }) => {
     if (!ok && !linkLost) { linkLost = true; toast("폰 연결이 끊겼어요. 다시 연결되면 이어서 재생해요"); }
-    else if (ok && linkLost) { linkLost = false; toast("폰과 다시 연결됐어요"); }
+    else if (ok && linkLost) { linkLost = false; toast("폰과 다시 연결됐어요"); checkPhoneVer(); } // 폰 앱을 업데이트하면 연결이 잠깐 끊긴다
   });
   P.on("native", (m) => { if (m.type === "exportdir") { if (route().name === "settings") rerender(); toast("고른 폴더에 테이프를 저장해요"); } if (m.type === "library") reloadLibrary(); if (m.type === "data") reloadSoon(); if (m.type === "resume") reloadLibrary().catch(() => {}); });
   renderSidebar();
