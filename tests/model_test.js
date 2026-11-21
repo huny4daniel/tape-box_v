@@ -278,6 +278,24 @@ test("OST: 시즌이 달라도 한 작품, 대표는 첫 시즌", () => {
   assert.equal(Ost.seasonOf("Bridgerton Season Two"), 2);
   assert.equal(Ost.seasonOf("슬기로운 의사생활 시즌2"), 2);
 });
+test("OST: 표시 없는 앨범도 같은 작품이면 함께, 직접 지정이 먼저", () => {
+  const { Ost } = load();
+  const A = ["Guardians of the Galaxy: Awesome Mix Vol. 1 (Original Motion Picture Soundtrack)", "Guardians of the Galaxy (Original Score)",
+    "Guardians of the Galaxy Vol. 3: Awesome Mix Vol. 3", "Guardians Of The Galaxy Awesome Mix Vol. 2", "Dance Mix", "Frozen (Original Motion Picture Soundtrack)"].map((title, i) => ({ key: "k" + i, title }));
+  const W = Ost.group(A);
+  const g = W.find((w) => w.name === "Guardians of the Galaxy OST");
+  eq(g.albums.map((a) => a.key).sort(), ["k0", "k1", "k2", "k3"]);
+  assert.equal(g.rep.key, "k0", "Awesome Mix Vol. 1이 대표");
+  assert.equal(W.some((w) => w.albums.some((a) => a.key === "k4")), false);
+  // 직접 지정: 뺀 앨범은 빠지고, 넣은 앨범은 표시가 없어도 들어간다
+  const W2 = Ost.group(A, { k1: false, k4: true });
+  assert.equal(W2.some((w) => w.albums.some((a) => a.key === "k1")), false);
+  assert.equal(W2.some((w) => w.albums.some((a) => a.key === "k4")), true);
+  // 표시 없는 앨범만 있으면 잡히지 않고, 하나를 넣으면 같은 작품이 따라 들어온다
+  const B = [A[2], A[3]].map((a, i) => ({ key: "b" + i, title: a.title }));
+  assert.equal(Ost.group(B).length, 0);
+  assert.equal(Ost.group(B, { b0: true })[0].albums.length, 2);
+});
 test("OST: 같은 작품의 Part를 하나로, 대표는 Part 1", () => {
   const { Ost } = load();
   const A = ["호텔 델루나 (Hotel Del Luna) OST Part 2", "호텔 델루나 OST Part 1", "호텔 델루나 OST Part 3", "100일의 거짓말 OST Part.2", "100일의 거짓말 OST Part.3", "보통 앨범", "OST", "O.S.T"]

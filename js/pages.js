@@ -289,7 +289,7 @@ const LIST_FILL = {
     const plain = (list) => libSort.albums === "year" ? yearGroups(list, (a) => a.year, (a) => lpAlbum(a), "lp-grid", "장") : `<div class="lp-grid">${lazyItems(list, (a) => lpAlbum(a))}</div>`;
     if (!A.length) { box.innerHTML = noHit("albums"); return; }
     // OST 모드: 팔로우 아티스트처럼 OST 작품을 따로 묶어 맨 위에 한 줄로 (양옆 화살표로 넘긴다). 늘 최근 발매순
-    const W = ostMode() ? sortWorks(Ost.group(A), "release") : [];
+    const W = ostMode() ? sortWorks(Ost.group(A, ostForce()), "release") : [];
     if (!W.length) { box.innerHTML = plain(A); return; }
     const inOst = new Set(); W.forEach((w) => w.albums.forEach((a) => inOst.add(a.key)));
     const N = A.filter((a) => !inOst.has(a.key));
@@ -420,10 +420,25 @@ function sortedAlbums() {
 }
 // ── OST: 앨범 제목으로 작품마다 묶는다 (js/ost.js). 설정의 「OST 모드」를 켜면 앨범 목록 맨 위에 따로 ──
 const ostMode = () => !!Prefs.get("ostMode", false);
-let ostCache = { albums: null, works: [] };
-function ostWorks() { // 라이브러리를 다시 읽을 때만 새로 묶는다
-  if (ostCache.albums !== L.albums) ostCache = { albums: L.albums, works: Ost.group(Array.from(L.albums.values())) };
+// 앨범 메뉴에서 직접 넣고 뺀 것 { 앨범 열쇠: true | false } (폰 DB에 두어 폰·PC 같이)
+const ostForce = () => Prefs.get("ostForce", {}) || {};
+let ostCache = { albums: null, force: "", works: [], keys: new Set() };
+function ostWorks() { // 라이브러리를 다시 읽거나 직접 지정이 바뀔 때만 새로 묶는다
+  const f = JSON.stringify(ostForce());
+  if (ostCache.albums !== L.albums || ostCache.force !== f) {
+    const works = Ost.group(Array.from(L.albums.values()), ostForce()), keys = new Set();
+    works.forEach((w) => w.albums.forEach((a) => keys.add(a.key)));
+    ostCache = { albums: L.albums, force: f, works, keys };
+  }
   return ostCache.works;
+}
+const isOstAlbum = (key) => (ostWorks(), ostCache.keys.has(key));
+function toggleOstAlbum(key) {
+  const a = L.albums.get(key); if (!a) return;
+  const on = !isOstAlbum(key), auto = Ost.group([a]).length > 0; // 규칙만으로 정해지는 값과 같으면 지정을 지운다
+  Prefs.set({ ostForce: { [key]: on === auto ? null : on } });
+  toast(on ? `「${a.title}」을(를) OST에 넣었어요` : `「${a.title}」을(를) OST에서 뺐어요`);
+  rerender();
 }
 const ostWork = (key) => ostWorks().find((w) => w.key === key);
 const workTracks = (w) => w.albums.flatMap((a) => a.tracks);
@@ -445,7 +460,7 @@ function ostCard(w) {
   return lpAlbum(a, `${w.albums.length > 1 ? `앨범 ${w.albums.length}장 · ` : ""}${T.length}곡`, "#/ost/" + encodeURIComponent(w.key));
 }
 // 장르 「OST」: 장르 태그가 OST인 곡 + OST 앨범의 곡 (커버 앨범의 곡은 태그가 OST여도 뺀다)
-const ostTracks = () => L.tracks.filter((t) => !Ost.isCover(t.album) && (Ost.isOstGenre(t.genre) || Ost.isOst(t.album)));
+const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => isOstAlbum(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false)); };
 const genreTracks = (g) => (g === "OST" ? ostTracks() : L.tracks.filter((t) => t.genre === g)).sort((a, b) => b.n - a.n);
 function sortedArtists() {
   const R = Array.from(L.artists.values());

@@ -51,6 +51,7 @@ menu.addEventListener("click", (e) => {
     case "artist-play": case "artist-shuffle": { const r = L.artists.get(b.dataset.artist); if (r) P.playList(artistIds(r), 0, { type: "artist", id: r.name, name: r.name }, { shuffle: b.dataset.m === "artist-shuffle", randomStart: b.dataset.m === "artist-shuffle" }); break; }
     case "artist-queue": { const r = L.artists.get(b.dataset.artist); if (r) { P.addToQueue(artistIds(r)); toast("대기열에 추가했어요"); } break; }
     case "artist-follow": toggleFollow(b.dataset.artist); break;
+    case "ost-toggle": toggleOstAlbum(b.dataset.album); break;
     case "album-queue": { const al = L.albums.get(b.dataset.album); if (al) { P.addToQueue(al.tracks.map((t) => t.id)); toast("대기열에 추가했어요"); } break; }
     case "tape-box": pickBoxModal(b.dataset.pl); break;
     case "tape-unbox": { const pl = tapeById(b.dataset.pl), bx = boxOf(b.dataset.pl); moveTapes([b.dataset.pl], null); if (pl && bx) toast(`「${pl.name}」을(를) 「${bx.name}」 상자에서 꺼냈어요`); break; }
@@ -113,6 +114,8 @@ function albumMenu(key, x, y) {
     <button data-m="album-play" data-album="${esc(key)}"><i class="ic ic-play"></i>재생하기</button>
     <button data-m="album-shuffle" data-album="${esc(key)}"><i class="ic ic-shuffle"></i>셔플 재생</button>
     <button data-m="album-queue" data-album="${esc(key)}"><i class="ic ic-plus"></i>대기열 맨 뒤에 추가</button>
+    <hr>
+    <button data-m="ost-toggle" data-album="${esc(key)}"><i class="ic ic-disc"></i>${isOstAlbum(key) ? "OST에서 빼기" : "OST에 넣기"}</button>
     <hr>
     ${splitArtists(a.artist).map((n) => `<button data-m="go" data-href="#/artist/${encodeURIComponent(n)}"><i class="ic ic-person"></i>${esc(n)}</button>`).join("")}`);
 }

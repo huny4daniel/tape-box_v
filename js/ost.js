@@ -8,6 +8,9 @@
 //    묶는 열쇠는 괄호 속 글·시즌 표시·띄어쓰기·기호를 빼고 만든다 → 「호텔 델루나 (Hotel Del Luna) OST Part.2」와 「호텔 델루나 OST Part 1」,
 //    「Bridgerton Season Two (Covers …)」와 「Bridgerton (Covers …)」가 각각 한 작품이 된다
 //  - 대표 앨범(앨범아트·이름): 가장 앞 시즌의 Part 1, 없으면 번호가 가장 작은 Part, 그것도 없으면 번호 없는 앨범
+//  - 표시가 없는 앨범도 작품 이름이 이미 OST로 잡힌 작품과 같으면 그 작품에 넣는다
+//    (「Guardians of the Galaxy: Awesome Mix, Vol. 1」이 「Guardians of the Galaxy (Original Score)」와 한 작품)
+//  - 직접 지정(force: { 앨범 열쇠: true | false })이 규칙보다 앞선다 (앨범 메뉴의 「OST에 넣기 · OST에서 빼기」)
 "use strict";
 const Ost = (() => {
   const OST_WORD = /(^|[^a-z0-9])o\.?s\.?t\.?(?=$|[^a-z0-9])/i;
@@ -64,9 +67,11 @@ const Ost = (() => {
     const cut = s.search(/(^|[^a-z0-9])(o\.?s\.?t\.?(?=$|[^a-z0-9])|original\b|sound\s*-?\s*tracks?\b|(?:music|songs|covers?)\s+from\b|from\s+the\b)/i);
     if (cut > 0) s = s.slice(0, cut + (/[^a-z0-9]/i.test(s[cut]) ? 1 : 0));
     else if (cut === 0) s = s.replace(/^\s*(o\.?s\.?t\.?|original\s+(motion\s+picture\s+)?sound\s*track)\s*/i, "");
-    // 남은 Part 번호·이음표 정리
-    s = s.replace(/(?:part|pt|vol(?:ume)?|파트)\s*\.?\s*\d+.*$/i, "");
-    s = s.replace(/[\s\-–—:·,~|/]+$/g, "").replace(/^[\s\-–—:·,~|/]+/g, "");
+    // Part·Vol 번호는 그 낱말만 지운다 (「Guardians of the Galaxy Vol. 2: Awesome Mix Vol. 2」의 앞 Vol. 2 뒤를 잘라 버리지 않게)
+    s = s.replace(/[,\s]*(?:part|pt|vol(?:ume)?|파트)\s*\.?\s*\d+/gi, " ");
+    // 편집 음반 부제(「: Awesome Mix」·「Cosmic Mix」)는 작품 이름이 아니다
+    s = s.replace(/(\s*[:\-–—]\s*|\s+)[^\s:]+\s+mix\s*$/i, "");
+    s = s.replace(/\s+/g, " ").replace(/[\s\-–—:·,~|/]+$/g, "").replace(/^[\s\-–—:·,~|/]+/g, "");
     // 닫히지 않은 여는 괄호가 끝에 남았으면 뗀다: 「작품 (」
     s = s.replace(/\s*[\(\[\{（［【〈<]\s*$/, "").trim();
     return /\p{L}/u.test(s) ? s : ""; // 숫자·기호만 남았으면(「Original Sound Track 1」) 작품 이름이 없는 것
@@ -82,15 +87,19 @@ const Ost = (() => {
 
   // albums: [{ key, title, ... }] → 작품 목록 [{ key, name, albums(시즌·Part 순), rep(대표 앨범) }]
   // 작품 이름을 못 뽑은 앨범(제목이 「OST」뿐 등)은 앨범 하나가 작품 하나
-  function group(albums) {
-    const by = new Map();
+  function group(albums, force) {
+    const F = force || {}, by = new Map(), rest = [];
+    const add = (k, a) => { let w = by.get(k); if (!w) by.set(k, (w = { key: k, albums: [] })); w.albums.push(a); };
     for (const a of albums) {
-      if (!isOst(a.title)) continue;
+      if (F[a.key] === false) continue; // 직접 뺀 앨범
+      if (F[a.key] !== true && !isOst(a.title)) { if (!isCover(a.title)) rest.push(a); continue; }
       const wn = workName(a.title);
-      const k = wn ? "w:" + keyOf(wn) : "a:" + a.key;
-      let w = by.get(k);
-      if (!w) by.set(k, (w = { key: k, albums: [] }));
-      w.albums.push(a);
+      add(wn ? "w:" + keyOf(wn) : "a:" + a.key, a);
+    }
+    // 표시는 없지만 작품 이름이 이미 OST로 잡힌 작품과 같은 앨범
+    for (const a of rest) {
+      const wn = workName(a.title), k = wn && "w:" + keyOf(wn);
+      if (k && by.has(k)) add(k, a);
     }
     const out = [];
     for (const w of by.values()) {
