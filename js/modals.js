@@ -24,6 +24,7 @@ function trackMenu(id, x, y, ctx) {
     <button data-m="queue" data-id="${esc(id)}"><i class="ic ic-plus"></i>대기열 맨 뒤에 추가</button>
     <button data-m="addpl" data-id="${esc(id)}"><i class="ic ic-stack"></i>테이프에 담기…</button>
     <button data-m="fav" data-id="${esc(id)}"><i class="ic ${t.fav ? "ic-heart-fill" : "ic-heart"}"></i>${t.fav ? "아끼는 곡에서 빼기" : "아끼는 곡으로"}</button>
+    ${ctx && ctx.np && P.queue.length ? `<button data-m="queue-save"><i class="ic ic-stack"></i>지금 재생목록을 테이프로 만들기</button>` : ""}
     ${inPl ? `<button data-m="plremove" data-id="${esc(id)}" data-i="${ctx.i}" class="danger"><i class="ic ic-x"></i>이 테이프에서 빼기</button>` : ""}
     <hr>
     ${tapeGo ? `<button data-m="go" data-href="${tapeGo}"><i class="ic ic-tape"></i>테이프 상세보기</button>` : ""}
@@ -53,6 +54,12 @@ menu.addEventListener("click", (e) => {
     case "tape-play": playTape(b.dataset.pl); break;
     case "sys-play": playSysTape(b.dataset.k); break;
     case "ost-join": ostJoinModal(b.dataset.w); break;
+    case "ost-like": { const wk = b.dataset.w, on = !ostLike()[wk], w = ostWork(wk); Prefs.set({ ostLike: { [wk]: on ? true : null } }); toast(on ? `${w ? w.name : "작품"}을(를) 좋아해요` : "좋아요를 취소했어요"); rerender(); break; }
+    case "ost-release": ostReleaseModal(b.dataset.w); break;
+    case "ost-rename": ostRenameModal(b.dataset.w); break;
+    case "ost-drop": ostDropModal(b.dataset.w); break;
+    case "ost-play": { const w = ostWork(b.dataset.w); if (w) P.playList(workTracks(w).map((t) => t.id), 0, { type: "collection", name: w.name }); break; }
+    case "queue-save": { const ids = P.queue.filter((i) => L.byId.has(i)); if (ids.length) { closeFull(); playlistModal(null, ids, null, contextTape().name); } break; } // 재생 화면: 대기열 그대로(곡·순서) 새 테이프로
     case "temp-save": { const t = sysTape(b.dataset.k); if (t) playlistModal(null, t.pl.items.filter((i) => L.byId.has(i)), null, t.pl.name); break; } // 이번에만 있는 테이프 → 같은 곡·순서로 내 테이프
     case "album-play": case "album-shuffle": { const al = L.albums.get(b.dataset.album); if (al) P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }, { shuffle: b.dataset.m === "album-shuffle", randomStart: b.dataset.m === "album-shuffle" }); break; }
     case "artist-play": case "artist-shuffle": { const r = L.artists.get(b.dataset.artist); if (r) P.playList(artistIds(r), 0, { type: "artist", id: r.name, name: r.name }, { shuffle: b.dataset.m === "artist-shuffle", randomStart: b.dataset.m === "artist-shuffle" }); break; }
@@ -124,6 +131,96 @@ function sysTapeMenu(k, x, y) {
     <button data-m="sys-play" data-k="${esc(k)}"><i class="ic ic-play"></i>재생하기</button>`);
 }
 // 앨범 메뉴: 앨범 상세보기 | 재생하기 · 셔플 재생 · 대기열에 추가 | 아티스트
+// OST 작품 메뉴 (우클릭·작품 화면 ⋯ 같은 메뉴): 작품 상세보기 | 재생하기 | 좋아요 · 앨범 추가 · 앨범 빼기 · 이름 바꾸기 | OST에서 해제
+// here: 작품 화면에서 열었으면 「작품 상세보기」는 뺀다
+function ostWorkMenu(wk, x, y, here) {
+  const w = ostWork(wk); if (!w) return;
+  const liked = !!ostLike()[wk];
+  openMenu(x, y, `<div class="mh">${art(w.rep, 100)}<div><b>${esc(w.name)}</b><span>앨범 ${w.albums.length}장${w.made ? " · 직접 등록" : ""}</span></div></div>
+    ${here ? "" : `<button data-m="go" data-href="#/ost/${encodeURIComponent(wk)}"><i class="ic ic-stack"></i>작품 상세보기</button>`}
+    <button data-m="ost-play" data-w="${esc(wk)}"><i class="ic ic-play"></i>재생하기</button>
+    <hr>
+    <button data-m="ost-like" data-w="${esc(wk)}"><i class="ic ${liked ? "ic-heart-fill" : "ic-heart"}"></i>${liked ? "좋아요 취소" : "좋아요"}</button>
+    <button data-m="ost-join" data-w="${esc(wk)}"><i class="ic ic-plus"></i>앨범 추가…</button>
+    <button data-m="ost-drop" data-w="${esc(wk)}"><i class="ic ic-x"></i>앨범 빼기…</button>
+    <button data-m="ost-rename" data-w="${esc(wk)}"><i class="ic ic-pen"></i>이름 바꾸기</button>
+    <hr>
+    <button data-m="ost-release" data-w="${esc(wk)}" class="danger"><i class="ic ic-x"></i>OST에서 해제</button>`);
+}
+// OST에서 해제: 작품의 앨범을 모두 OST에서 뺀다 (앨범은 그대로, 일반 앨범으로). 다시 넣으려면 설정의 OST 앨범 고르기
+function ostReleaseModal(wk) {
+  const w = ostWork(wk); if (!w) return;
+  openModal(`<h3>OST에서 해제할까요?</h3><p class="dim" style="margin:0">${esc(w.name)}의 앨범 ${w.albums.length}장을 OST에서 빼요. 앨범과 곡은 그대로 남고 일반 앨범으로 보여요. 설정의 「OST 앨범 고르기」에서 다시 넣을 수 있어요.</p>
+    <div class="row-btns"><button class="btn ghost" data-close>취소</button><button class="btn primary" id="ost-rel-ok" style="background:#e06464;color:#fff">해제하기</button></div>`);
+  $("#ost-rel-ok").addEventListener("click", () => {
+    closeModal();
+    // 앨범마다 「뺌」으로 적고 작품에 붙여 둔 것도 푼다 (제목이 맞아도 다시 저절로 들어오지 않게)
+    const patchF = {}, patchJ = {};
+    for (const a of w.albums) { patchF[a.key] = false; patchJ[a.key] = null; }
+    Prefs.set({ ostForce: patchF, ostJoin: patchJ, ostMade: { [wk]: null }, ostLike: { [wk]: null }, ostName: { [wk]: null } });
+    toast(`${w.name}을(를) OST에서 해제했어요`);
+    if (route().name === "ost" && route().arg === wk) location.hash = "#/osts"; else rerender();
+  });
+}
+// 작품 화면 → 앨범 빼기: 체크를 끈 앨범은 이 작품과 OST에서 빠진다. 「뺌」으로 적어 두므로 제목이 맞아도 다시 저절로 들어오지 않는다
+// (창을 닫기 전에 다시 체크하면 원래대로. 다시 넣으려면 「앨범 추가」나 설정의 「OST 앨범 고르기」)
+function ostDropModal(wk) {
+  const w0 = ostWork(wk); if (!w0) return;
+  const albums = w0.albums.slice(), prev = new Map(); // 뺀 앨범의 원래 지정 (되돌리기)
+  openModal(`<h3>${esc(w0.name)}에서 앨범 빼기</h3>
+    <p class="dimmer" style="margin:-8px 0 12px;font-size:13px">체크를 끈 앨범은 이 작품과 OST에서 빠지고, 제목이 맞아도 다시 저절로 들어오지 않아요.</p>
+    <div class="fd-tree ost-pick-list" id="ost-list"></div>
+    <div class="fd-foot"><span id="ost-sum"></span><button class="btn" data-close>닫기</button></div>`, "add-modal ost-pick");
+  const list = $("#ost-list", modal), sum = $("#ost-sum", modal);
+  const draw = () => {
+    list.innerHTML = albums.map((a) => `<div class="fd-row" style="--d:0"><button class="fd-check ${prev.has(a.key) ? "off" : "on"}" data-drop="${esc(a.key)}"><span class="box"></span><b>${esc(a.title)}</b><small>${esc(a.artist)}${a.year ? " · " + a.year : ""}</small></button></div>`).join("");
+    sum.textContent = `앨범 ${albums.length - prev.size}장${prev.size ? ` · 뺌 ${prev.size}` : ""}`;
+    modalOnClose = () => { if (route().name === "ost" && route().arg === wk && !ostWork(wk)) location.hash = "#/osts"; }; // 다 뺐으면 목록으로
+  };
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-drop]"); if (!b) return;
+    const k = b.dataset.drop;
+    if (prev.has(k)) { const p = prev.get(k); prev.delete(k); Prefs.set({ ostJoin: { [k]: p.j || null }, ostForce: { [k]: p.f === undefined ? null : p.f } }); draw(); return; }
+    prev.set(k, { j: ostJoin()[k], f: ostForce()[k] });
+    Prefs.set({ ostJoin: { [k]: null }, ostForce: { [k]: false } }); // 직접 붙인 것도 풀고 「뺌」으로
+    draw();
+  });
+  draw();
+}
+// 작품 이름 바꾸기: 보이는 이름만 바뀐다 (작품 열쇠·묶는 방식은 그대로). 비우면 원래 이름으로. 직접 등록한 작품은 비울 수 없다
+function ostRenameModal(wk) {
+  const w = ostWork(wk); if (!w) return;
+  const cur = w.name.replace(/^『|』$/g, "");
+  openModal(`<h3>작품 이름 바꾸기</h3><p class="dimmer" style="margin:-8px 0 14px;font-size:13px">${w.made ? "새 이름을 적어 주세요." : "비워 두고 저장하면 앨범 제목에서 뽑은 원래 이름으로 돌아가요."}</p>
+    <form id="ost-name-form"><input class="field" name="name" maxlength="60" value="${esc(cur)}" placeholder="작품 이름" autocomplete="off"${w.made ? " required" : ""}>
+    <div class="row-btns"><button type="button" class="btn ghost" data-close>취소</button><button class="btn primary">저장</button></div></form>`);
+  $("#ost-name-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = String(new FormData(e.target).get("name") || "").trim().replace(/^『|』$/g, "").trim();
+    closeModal();
+    if (w.made) { if (name) Prefs.set({ ostMade: { [wk]: { name } } }); }
+    else Prefs.set({ ostName: { [wk]: name || null } });
+    toast(name ? `이름을 『${name}』(으)로 바꿨어요` : "원래 이름으로 돌렸어요");
+    rerender();
+  });
+}
+// 작품 등록: 이름을 적어 빈 작품을 만들고 바로 앨범 추가 창으로. 작품 열쇠는 그 제목 (자동 감지와 같은 열쇠). 앨범을 하나도 안 넣고 닫으면 만들지 않은 것으로 한다
+function ostNewModal() {
+  openModal(`<h3>작품 등록</h3><p class="dimmer" style="margin:-8px 0 14px;font-size:13px">작품 이름을 적으면 이어서 이 작품에 넣을 앨범을 골라요.</p>
+    <form id="ost-new-form"><input class="field" name="name" maxlength="60" placeholder="예: 오늘도 매진했습니다" autocomplete="off" required>
+    <div class="row-btns"><button type="button" class="btn ghost" data-close>취소</button><button class="btn primary">다음</button></div></form>`);
+  $("#ost-new-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = String(new FormData(e.target).get("name") || "").trim().replace(/^『|』$/g, "").trim(); if (!name) return;
+    const nk = Ost.keyOf(name);
+    const same = ostWorks().find((w) => (nk && w.key === "w:" + nk) || Ost.keyOf(w.name.replace(/^『|』$/g, "")) === nk); // 같은 열쇠(원래 제목)거나 같은 이름
+    if (same) { toast(`이미 있는 작품이에요: ${same.name}`); closeModal(); ostJoinModal(same.key); return; }
+    // 작품 열쇠를 등록한 제목으로 만든다 → 나중에 이 제목으로 잡히는 OST 앨범도 저절로 이 작품에 들어온다
+    const k = Ost.keyOf(name), wk = k ? "w:" + k : "m:" + Date.now().toString(36);
+    Prefs.set({ ostMade: { [wk]: { name } } });
+    closeModal(); ostJoinModal(wk, true);
+  });
+}
 function albumMenu(key, x, y) {
   const a = L.albums.get(key); if (!a) return;
   openMenu(x, y, `<div class="mh">${art(a, 100)}<div><b>${esc(a.title)}</b><span>${esc(a.artist)} · ${a.tracks.length}곡</span></div></div>
@@ -154,6 +251,7 @@ const artistIds = (r) => r.tracks.slice().sort(trackCmp(libSort.artistSongs)).ma
 
 const modal = $("#modal");
 function openModal(html, cls) {
+  modalOnClose = null; // 앞 창의 닫힘 처리가 새 창에 남지 않게
   modal.innerHTML = `<div class="modal-box${cls ? " " + cls : ""}">${html}</div>`; modal.hidden = false;
   const f = $("input,textarea", modal);
   if (f) setTimeout(() => { f.focus(); if (f.setSelectionRange && /^(text|search|url|tel|password|)$/.test(f.type || "")) f.setSelectionRange(f.value.length, f.value.length); }, 30); // 체크상자 등은 글자 선택이 없다
@@ -174,7 +272,8 @@ function ostPickModal() {
     const A = (q ? all.filter(hit) : all.filter((a) => isOstAlbum(a.key) || F[a.key] === false))
       .sort((a, b) => isOstAlbum(b.key) - isOstAlbum(a.key) || ko.compare(a.title, b.title)).slice(0, 300);
     list.innerHTML = A.length ? A.map((a) => {
-      const on = isOstAlbum(a.key), how = F[a.key] === true ? " · 직접 넣음" : F[a.key] === false ? " · 직접 뺌" : on ? " · 자동" : "";
+      const j = ostJoin()[a.key], jw = j && ostWork(j.w);
+      const on = isOstAlbum(a.key), how = jw ? ` · ${jw.name}에 붙임` : F[a.key] === true ? " · 직접 넣음" : F[a.key] === false ? " · 직접 뺌" : on ? " · 자동" : "";
       return `<div class="fd-row" style="--d:0"><button class="fd-check ${on ? "on" : "off"}" data-ost-album="${esc(a.key)}"><span class="box"></span><b>${esc(a.title)}</b><small>${esc(a.artist)}${how}</small></button></div>`;
     }).join("") : `<p class="dimmer" style="padding:14px">${q ? "찾는 앨범이 없어요" : "OST 앨범이 없어요. 위에서 찾아 넣어 주세요"}</p>`;
     const n = all.filter((a) => isOstAlbum(a.key)).length, put = Object.values(F).filter((v) => v === true).length, out = Object.values(F).filter((v) => v === false).length;
@@ -186,9 +285,9 @@ function ostPickModal() {
 }
 // OST 작품 화면 → 앨범 추가: 고른 앨범을 이 작품에 직접 붙인다 (원래 앨범들 뒤에 놓인다)
 // 찾기 전에는 이 작품의 앨범을, 찾으면 제목·아티스트가 맞는 모든 앨범을 보여 준다. 규칙으로 들어온 앨범은 여기서 뺄 수 없다
-function ostJoinModal(wk) {
-  const w0 = ostWork(wk); if (!w0) return;
-  openModal(`<h3>${esc(w0.name)}에 앨범 추가</h3>
+function ostJoinModal(wk, fresh) {
+  const w0 = ostWork(wk), mk = ostMade()[wk], title = w0 ? w0.name : mk ? `『${mk.name}』` : ""; if (!title) return;
+  openModal(`<h3>${esc(title)}에 앨범 추가</h3>
     <p class="dimmer" style="margin:-8px 0 12px;font-size:13px">체크한 앨범을 이 작품에 넣어요. 원래 앨범들 뒤에 놓여요.</p>
     <div class="search-box"><i class="ic ic-search"></i><input type="search" id="ost-q" placeholder="앨범 제목·아티스트로 찾기 (초성도)" autocomplete="off" spellcheck="false"></div>
     <div class="fd-tree ost-pick-list" id="ost-list"></div>
@@ -202,10 +301,15 @@ function ostJoinModal(wk) {
     const A = q ? Array.from(L.albums.values()).filter(hit).sort((a, b) => inW.has(b.key) - inW.has(a.key) || ko.compare(a.title, b.title)).slice(0, 300) : (w ? w.albums : []);
     list.innerHTML = A.length ? A.map((a) => {
       const mine = !!(J[a.key] && J[a.key].w === wk), on = inW.has(a.key), other = !on && workOf.get(a.key);
-      const how = mine ? " · 직접 넣음" : on ? " · 원래 앨범" : other ? ` · ${other.name}에 있음` : "";
+      const how = mine ? " · 직접 넣음" : on ? " · 원래 앨범" : other ? ` · ${other.name}에 있음` : ostForce()[a.key] === false ? " · OST에서 뺀 앨범" : "";
       return `<div class="fd-row" style="--d:0"><button class="fd-check ${on ? "on" : "off"}" data-join="${esc(a.key)}"${on && !mine ? " disabled" : ""}><span class="box"></span><b>${esc(a.title)}</b><small>${esc(a.artist)}${esc(how)}</small></button></div>`;
     }).join("") : `<p class="dimmer" style="padding:14px">${q ? "찾는 앨범이 없어요" : "위에서 넣을 앨범을 찾아 주세요"}</p>`;
     const n = Object.values(J).filter((x) => x && x.w === wk).length;
+    modalOnClose = () => { // 직접 등록한 작품에 앨범이 하나도 없으면 지운다. 막 만든 작품은 다 고르면 그 작품 화면으로
+      const has = !!ostWork(wk);
+      if (!has && ostMade()[wk]) { Prefs.set({ ostMade: { [wk]: null }, ostLike: { [wk]: null } }); if (fresh) toast("앨범을 고르지 않아 작품을 만들지 않았어요"); }
+      else if (fresh && has) location.hash = "#/ost/" + encodeURIComponent(wk);
+    };
     sum.textContent = `앨범 ${w ? w.albums.length : 0}장${n ? ` · 직접 넣음 ${n}` : ""}`;
   };
   inp.addEventListener("input", U.debounce(draw, 120));
@@ -218,7 +322,13 @@ function ostJoinModal(wk) {
   });
   draw();
 }
-function closeModal() { const ost = !!$(".ost-pick", modal); modal.hidden = true; modal.innerHTML = ""; if (ost) rerender(); }
+let modalOnClose = null; // 창이 닫힐 때 한 번 (앨범 추가 창의 빈 작품 정리 등)
+function closeModal() {
+  const ost = !!$(".ost-pick", modal), fn = modalOnClose; modalOnClose = null;
+  modal.hidden = true; modal.innerHTML = "";
+  if (fn) fn();
+  if (ost) rerender();
+}
 modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close]")) closeModal(); });
 
 // name: 새로 만들 때 처음 적혀 있을 제목 (이번에만 있는 테이프를 테이프로 만들 때)

@@ -294,7 +294,7 @@ const LIST_FILL = {
     const plain = (list) => libSort.albums === "year" ? yearGroups(list, (a) => a.year, (a) => lpAlbum(a), "lp-grid", "장") : `<div class="lp-grid">${lazyItems(list, (a) => lpAlbum(a))}</div>`;
     if (!A.length) { box.innerHTML = noHit("albums"); return; }
     // OST 모드: 팔로우 아티스트처럼 OST 작품을 따로 묶어 맨 위에 한 줄로 (양옆 화살표로 넘긴다). 늘 최근 발매순
-    const W = ostMode() ? sortWorks(Ost.group(A, ostForce(), ostJoin()), "release") : [];
+    const W = ostMode() ? sortWorks(Ost.group(A, ostForce(), ostJoin(), ostNames()), "release") : [];
     if (!W.length) { box.innerHTML = plain(A); return; }
     const inOst = new Set(); W.forEach((w) => w.albums.forEach((a) => inOst.add(a.key)));
     const N = A.filter((a) => !inOst.has(a.key));
@@ -305,10 +305,11 @@ const LIST_FILL = {
     const box = $("#lib-grid"); if (!box) return;
     const how = ostHow(), raw = listQ.osts, q = U.norm(raw), cho = q && U.isChoQuery(raw.trim());
     let W = sortWorks(ostWorks(), how);
+    if (ostLikeOnly) { const LK = ostLike(); W = W.filter((w) => LK[w.key]); }
     if (q) W = W.filter((w) => { const n = U.norm(w.name + " " + w.albums.map((a) => a.title + " " + a.artist).join(" ")); return (cho ? U.chosung(n) : n).includes(q); });
     // 최근 발매순이면 연도별로 묶는다 (연도 머리줄이 있으니 카드에는 제목만)
     box.innerHTML = W.length ? (how === "release" ? yearGroups(W, workYear, (w) => ostCard(w), "lp-grid", "개") : `<div class="lp-grid">${W.map((w) => ostCard(w)).join("")}</div>`)
-      : q ? noHit("osts") : `<div class="empty"><b>OST 앨범이 없어요</b>앨범 제목에 OST가 들어 있으면 여기에 모여요.</div>`;
+      : q ? noHit("osts") : ostLikeOnly ? `<div class="empty"><b>좋아하는 작품이 없어요</b>작품을 오른쪽 클릭(꾹 누르기)해서 「좋아요」를 눌러 보세요.</div>` : `<div class="empty"><b>OST 앨범이 없어요</b>앨범 제목에 OST가 들어 있으면 여기에 모여요.</div>`;
   },
   artists() {
     const hit = qTest(listQ.artists); let R = sortedArtists(); if (hit) R = R.filter(hit);
@@ -425,7 +426,7 @@ pages.year = (arg) => {
 };
 
 // ───────── 페이지: 앨범·아티스트 ─────────
-const libSort = { albums: "recent", artists: "count", playlists: "recent", boxes: "recent", artistSongs: "old", osts: "name" }; // 폰 DB(Prefs)의 값은 시작할 때 덮어쓴다
+const libSort = { albums: "recent", artists: "count", playlists: "recent", boxes: "recent", artistSongs: "old", osts: "release" }; // 폰 DB(Prefs)의 값은 시작할 때 덮어쓴다
 const saveLibSort = () => Prefs.set({ libSort: Object.assign({}, libSort) });
 function sortedAlbums() {
   const A = Array.from(L.albums.values());
@@ -441,11 +442,18 @@ const xfSec = () => Math.max(1, Math.min(12, +Prefs.get("xfadeSec", 6) || 6));
 const ostForce = () => Prefs.get("ostForce", {}) || {};
 // 작품 화면 메뉴 「앨범 추가」로 작품에 직접 붙인 앨범 { 앨범 열쇠: { w: 작품 열쇠 } }
 const ostJoin = () => Prefs.get("ostJoin", {}) || {};
+// 직접 등록한 작품 { 작품 열쇠(m:…): { name } } · 좋아요한 작품 { 작품 열쇠: true }
+const ostMade = () => Prefs.get("ostMade", {}) || {};
+const ostLike = () => Prefs.get("ostLike", {}) || {};
+// 이름을 바꾼 작품 { 작품 열쇠: 이름 } (자동으로 묶인 작품도). 직접 등록한 작품의 이름은 ostMade에
+const ostRename = () => Prefs.get("ostName", {}) || {};
+const ostNames = () => { const o = {}, R = ostRename(), M = ostMade(); for (const k in R) o[k] = { name: R[k] }; for (const k in M) o[k] = { name: M[k].name, made: true }; return o; };
+let ostLikeOnly = false; // OST 목록: 좋아하는 작품만 (이 화면에서만 쓰는 거르기)
 let ostCache = { albums: null, force: "", works: [], keys: new Set() };
 function ostWorks() { // 라이브러리를 다시 읽거나 직접 지정이 바뀔 때만 새로 묶는다
-  const f = JSON.stringify([ostForce(), ostJoin()]);
+  const f = JSON.stringify([ostForce(), ostJoin(), ostNames()]);
   if (ostCache.albums !== L.albums || ostCache.force !== f) {
-    const works = Ost.group(Array.from(L.albums.values()), ostForce(), ostJoin()), keys = new Set();
+    const works = Ost.group(Array.from(L.albums.values()), ostForce(), ostJoin(), ostNames()), keys = new Set();
     works.forEach((w) => w.albums.forEach((a) => keys.add(a.key)));
     ostCache = { albums: L.albums, force: f, works, keys };
   }
@@ -456,11 +464,12 @@ const isOstAlbum = (key) => (ostWorks(), ostCache.keys.has(key));
 function toggleOstAlbum(key, quiet) {
   const a = L.albums.get(key); if (!a) return;
   const on = !isOstAlbum(key);
-  // 직접 지정 없이 규칙만으로 정해지는 값 (같은 작품 이름 끌어오기까지)과 같으면 지정을 지운다
+  // 넣을 때: 규칙만으로도 OST면 지정 없이, 아니면 「넣음」. 뺄 때: 늘 「뺌」으로 적어 제목이 맞아도 다시 저절로 들어오지 않게
+  // 어느 쪽이든 작품에 붙여 둔 것은 함께 푼다
   const F = Object.assign({}, ostForce()); delete F[key];
-  const J = Object.assign({}, ostJoin()); delete J[key]; // 넣고 빼면 작품에 붙여 둔 것도 함께 푼다
+  const J = Object.assign({}, ostJoin()); delete J[key];
   const auto = Ost.group(Array.from(L.albums.values()), F, J).some((w) => w.albums.some((x) => x.key === key));
-  Prefs.set({ ostForce: { [key]: on === auto ? null : on }, ostJoin: { [key]: null } });
+  Prefs.set({ ostForce: { [key]: on ? (auto ? null : true) : false }, ostJoin: { [key]: null } });
   if (quiet) return;
   toast(on ? `「${a.title}」을(를) OST에 넣었어요` : `「${a.title}」을(를) OST에서 뺐어요`);
   rerender();
@@ -483,12 +492,13 @@ const workYear = (w) => Math.max(0, ...w.albums.map((a) => a.year || 0));
 function ostCard(w, withYear) {
   const T = workTracks(w), y = withYear === true ? workYear(w) : 0;
   const a = { key: w.rep.key, okey: w.key, title: w.name, ini: w.name.replace(/^『/, ""), tracks: T, plays: T.reduce((n, t) => n + t.plays, 0) };
-  return lpAlbum(a, y ? String(y) : "", "#/ost/" + encodeURIComponent(w.key));
+  const html = lpAlbum(a, y ? String(y) : "", "#/ost/" + encodeURIComponent(w.key));
+  return ostLike()[w.key] ? html.replace('<a class="lp ', '<a class="lp ost-liked ') : html;
 }
 // 검색 결과의 OST 작품 카드 (앨범 카드와 같은 모양)
 function ostSearchCard(w) {
   const y = workYear(w);
-  return `<a class="card" href="#/ost/${encodeURIComponent(w.key)}">${art(w.rep, 300)}<b>${esc(w.name)}</b><span>${y || ""}</span></a>`;
+  return `<a class="card" data-ost="${esc(w.key)}" href="#/ost/${encodeURIComponent(w.key)}">${art(w.rep, 300)}<b>${esc(w.name)}</b><span>${y || ""}</span></a>`;
 }
 // 장르 「OST」: 장르 태그가 OST인 곡 + OST 앨범의 곡 (커버 앨범의 곡은 태그가 OST여도 뺀다)
 const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => isOstAlbum(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false)); };
@@ -546,14 +556,14 @@ pages.artists = (arg) => {
 pages.artists.after = () => LIST_FILL.artists();
 // OST 전체 보기: 작품 모두
 const OST_SORTS = [["name", "제목순"], ["release", "최근 발매순"]];
-const ostHow = () => (OST_SORTS.some(([k]) => k === libSort.osts) ? libSort.osts : "name");
+const ostHow = () => (OST_SORTS.some(([k]) => k === libSort.osts) ? libSort.osts : "release");
 // 앨범 목록 화면과 같은 머리줄: 제목 · 검색창 · 정렬 (폰은 검색·정렬 줄이 위에 붙는다)
 pages.osts = () => {
   const W = ostWorks(), how = ostHow();
   $("#topbar-title").textContent = "OST 앨범";
   return `<div class="page">
     <div class="section-head with-tool" style="margin-top:8px"><div><h2 style="font-size:30px;white-space:nowrap">OST 앨범</h2><p>작품 ${U.num(W.length)}개 · 앨범 ${U.num(W.reduce((n, w) => n + w.albums.length, 0))}장</p></div>
-    <div class="head-tools">${headSearch("osts")}<label class="select"><select data-act="lib-sort" data-k="osts">${OST_SORTS.map(([k, n]) => `<option value="${k}"${k === how ? " selected" : ""}>${n}</option>`).join("")}</select></label></div></div>
+    <div class="head-tools"><label class="ost-like-only${ostLikeOnly ? " on" : ""}" title="좋아요한 작품만 보기"><input type="checkbox" data-act="ost-like-only"${ostLikeOnly ? " checked" : ""}><i class="ic ic-heart${ostLikeOnly ? "-fill" : ""}"></i><span>좋아하는 작품만</span></label>${headSearch("osts")}<label class="select"><select data-act="lib-sort" data-k="osts">${OST_SORTS.map(([k, n]) => `<option value="${k}"${k === how ? " selected" : ""}>${n}</option>`).join("")}</select></label><button class="btn head-new" data-act="ost-new" title="작품 등록"><i class="ic ic-plus"></i><span>작품 등록</span></button></div></div>
     <div id="lib-grid"></div></div>`;
 };
 pages.osts.after = () => LIST_FILL.osts();
@@ -568,7 +578,7 @@ pages.ost = (key) => {
   topMore("ost-more", "작품 메뉴");
   return `<div class="page">
     <div class="hero">${art(w.rep, 600)}<div class="hero-text">
-      <div class="hero-kicker">OST</div><h1 class="${w.name.length > 22 ? "long" : ""}">${esc(w.name)}</h1>
+      <div class="hero-kicker">OST${w.made ? " · 직접 등록한 작품" : ""}${ostLike()[w.key] ? " · ♥" : ""}</div><h1 class="${w.name.length > 22 ? "long" : ""}">${esc(w.name)}</h1>
       <div class="hero-meta"><b>앨범 ${w.albums.length}장</b><span class="sep"></span><span>소장 ${T.length}곡, ${U.fmtLong(T.reduce((s, t) => s + t.duration, 0))}</span></div>
     </div></div>
     <div class="actions">

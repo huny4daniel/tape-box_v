@@ -31,11 +31,13 @@
     const sysHidden = () => boxHidden("sys"), histHidden = () => boxHidden("hist");
     // 히스토리 상자: 달마다 그 달에 가장 많이 들은 30곡. 이번 달은 듣는 대로 바뀌고, 다음 달 1일이 되면 그대로 굳는다
     const thisMonth = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+    // 연말 결산은 그해 12월부터 보인다. 12월 동안은 듣는 대로 바뀌고, 해가 넘어가면 그대로 굳는다 (지난해 것은 늘 보인다)
+    const yearOpen = (year) => { const m = thisMonth(), cur = m.slice(0, 4); return String(year) < cur || (String(year) === cur && m.slice(5) === "12"); };
     function histTape(id) {
       if (isYearTape(id)) {
-        const year = String(id).slice(6), y = (L.years || []).find((x) => x.year === year); if (!y || !y.items.length) return null;
+        const year = String(id).slice(6), y = (L.years || []).find((x) => x.year === year); if (!y || !y.items.length || !yearOpen(year)) return null;
         const now = year === thisMonth().slice(0, 4);
-        return { id, name: `${year}년 연말결산`, desc: `${year}년에 가장 많이 들은 ${y.items.length}곡${now ? " · 올해는 듣는 대로 바뀌어요" : ""}`, items: y.items, system: true, history: true, year };
+        return { id, name: `${year}년 연말결산`, desc: `${year}년에 가장 많이 들은 ${y.items.length}곡${now ? " · 12월 동안은 듣는 대로 바뀌고, 해가 넘어가면 확정돼요" : ""}`, items: y.items, system: true, history: true, year };
       }
       const month = String(id).slice(5), h = (L.history || []).find((x) => x.month === month); if (!h) return null;
       const [y, m] = month.split("-"), now = month === thisMonth();
@@ -70,7 +72,7 @@
     }
     // 히스토리 상자: 맨 앞에 연말 결산(해마다 가장 많이 들은 30곡), 그 뒤에 달별 테이프. 둘 다 최근부터
     const isYearTape = (id) => /^hist-y\d{4}$/.test(String(id));
-    const histBox = () => ({ id: "hist", name: "히스토리 상자", items: (L.years || []).filter((y) => y.items.length).map((y) => "hist-y" + y.year).concat((L.history || []).filter((h) => h.items.length).map((h) => "hist-" + h.month)), system: true, history: true, created: 0, updated: 0 });
+    const histBox = () => ({ id: "hist", name: "히스토리 상자", items: (L.years || []).filter((y) => y.items.length && yearOpen(y.year)).map((y) => "hist-y" + y.year).concat((L.history || []).filter((h) => h.items.length).map((h) => "hist-" + h.month)), system: true, history: true, created: 0, updated: 0 });
     const DAY_MS = 86400000;
     let sysCache = { at: 0, map: new Map() }; // 곡 3천 개를 매번 훑지 않게 잠깐(2초) 기억해 둔다
     // 랜덤 테이프: 씨앗이 같으면 같은 30곡 (상세 화면에서 본 목록 그대로 재생되게). 꽂거나 새로 틀 때 씨앗을 바꾼다

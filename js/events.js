@@ -95,7 +95,9 @@ document.addEventListener("click", (e) => {
       }
       case "sel-next": { const ids = SEL.ids.slice(); if (!ids.length) return; selEnd(); P.playNext(ids); toast(`${ids.length}곡을 다음에 재생해요`); return; }
       case "pl-more": { const r = a.getBoundingClientRect(); const p = curPlaylist(), bx = p && boxOf(p.id); openMenu(r.right - 240, r.bottom + 6, `<button data-m="pl-rename"><i class="ic ic-pen"></i>이름·설명 고치기</button>${p && p.rule ? `<button data-m="rule-edit"><i class="ic ic-stack"></i>조건 고치기</button>` : ""}<button data-m="pl-decor"><i class="ic ic-palette"></i>테이프 꾸미기</button><button data-m="pl-queue"><i class="ic ic-queue"></i>대기열에 추가</button>${p ? `<button data-m="tape-box" data-pl="${esc(p.id)}"><i class="ic ic-box"></i>${bx ? "다른 상자로 옮기기…" : "상자에 넣기…"}</button>` : ""}${bx ? `<button data-m="tape-unbox" data-pl="${esc(p.id)}"><i class="ic ic-x"></i>상자에서 꺼내기</button>` : ""}<hr><button data-m="pl-delete" class="danger"><i class="ic ic-trash"></i>테이프 삭제하기</button>`); return; }
-      case "ost-more": { const r = a.getBoundingClientRect(); openMenu(r.right - 240, r.bottom + 6, `<button data-m="ost-join" data-w="${esc(route().arg)}"><i class="ic ic-plus"></i>앨범 추가…</button>`); return; }
+      case "ost-new": ostNewModal(); return;
+      case "ost-like-only": ostLikeOnly = !!a.checked; rerender(); return; // OST 목록: 좋아하는 작품만
+      case "ost-more": { const r = a.getBoundingClientRect(); ostWorkMenu(route().arg, r.right - 240, r.bottom + 6, true); return; } // 작품 화면 ⋯: 우클릭 메뉴와 같은 메뉴
       case "box-more": { const r = a.getBoundingClientRect(); const cb = curBox();
         if (cb && cb.system) { openMenu(r.right - 240, r.bottom + 6, `<button data-m="box-queue"><i class="ic ic-queue"></i>대기열에 추가</button><hr><button data-m="box-hide" data-bx="${esc(cb.id)}"><i class="ic ic-x"></i>상자 숨기기</button>`); return; }
         openMenu(r.right - 240, r.bottom + 6, `<button data-m="box-rename"><i class="ic ic-pen"></i>상자 이름 고치기</button><button data-m="box-queue"><i class="ic ic-queue"></i>대기열에 추가</button><hr><button data-m="box-delete" class="danger"><i class="ic ic-trash"></i>상자 삭제하기</button>`); return; }
@@ -267,6 +269,7 @@ U.onContext(document, ".tape[data-pl], .tape[data-plid]", (el, x, y) => {
 });
 U.onContext(document, "#view [data-sys]", (el, x, y) => sysTapeMenu(el.dataset.sys, x, y));
 U.onContext(document, ".tbox[data-box], .side-box[data-bx]", (el, x, y) => { if (!TD && !el.closest("#fullplayer, #modal, .editing")) boxMenu(el.dataset.box || el.dataset.bx, x, y); });
+U.onContext(document, ".lp[data-ost], .card[data-ost]", (el, x, y) => { if (el.dataset.ost && !el.closest("#fullplayer, #modal")) ostWorkMenu(el.dataset.ost, x, y); });
 U.onContext(document, ".lp[data-album], .card[data-album]", (el, x, y) => { if (!el.closest("#fullplayer, #modal")) albumMenu(el.dataset.album, x, y); });
 U.onContext(document, ".card[data-artist]", (el, x, y) => { if (!el.closest("#fullplayer, #modal")) artistMenu(el.dataset.artist, x, y); });
 

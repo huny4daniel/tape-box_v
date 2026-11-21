@@ -92,23 +92,32 @@ test("히스토리 상자", () => {
 
 test("히스토리 상자: 연말 결산이 달별 테이프보다 앞, 결산 카드 값", () => {
   const w = load();
-  const years = [{ year: "2026", items: ["b", "a"], plays: [["b", 30], ["a", 10], ["gone", 4]], months: { "03": 25, "10": 19 } }, { year: "2025", items: [], plays: [], months: {} }];
+  const years = [{ year: "2024", items: ["b", "a"], plays: [["b", 30], ["a", 10], ["gone", 4]], months: { "03": 25, "10": 19 } }, { year: "2023", items: [], plays: [], months: {} }];
   const M = w.TapeModel(lib({ years }), w.U);
-  eq([...M.histBox().items], ["hist-y2026", "hist-2026-10"], "곡이 없는 해는 빼고, 연말 결산 먼저");
-  assert.equal(M.isYearTape("hist-y2026"), true);
+  eq([...M.histBox().items], ["hist-y2024", "hist-2026-10"], "곡이 없는 해는 빼고, 연말 결산 먼저");
+  assert.equal(M.isYearTape("hist-y2024"), true);
   assert.equal(M.isYearTape("hist-2026-10"), false);
-  const t = M.histTape("hist-y2026");
-  assert.equal(t.name, "2026년 연말결산");
-  assert.equal(t.year, "2026");
-  assert.equal(M.boxOf("hist-y2026").id, "hist");
-  assert.equal(M.canBox("hist-y2026"), false);
-  const R = M.yearRecap("2026");
+  const t = M.histTape("hist-y2024");
+  assert.equal(t.name, "2024년 연말결산");
+  assert.equal(t.year, "2024");
+  assert.equal(M.boxOf("hist-y2024").id, "hist");
+  assert.equal(M.canBox("hist-y2024"), false);
+  const R = M.yearRecap("2024");
   assert.equal(R.plays, 44, "컬렉션에서 빠진 곡도 횟수는 센다");
   assert.equal(R.songCount, 3);
   eq(R.songs.map((x) => x.t.id), ["b", "a"]);
   assert.equal(R.topMonth, 3);
   assert.equal(R.months.length, 12);
   assert.equal(M.yearRecap("1999"), null);
+});
+test("히스토리 상자: 올해 연말 결산은 12월부터 보인다", () => {
+  const w = load();
+  const d = new Date(), cur = String(d.getFullYear()), dec = d.getMonth() === 11;
+  const years = [{ year: cur, items: ["a"], plays: [["a", 3]], months: {} }, { year: String(+cur - 1), items: ["b"], plays: [["b", 2]], months: {} }];
+  const M = w.TapeModel(lib({ years }), w.U);
+  assert.equal(!!M.histTape("hist-y" + cur), dec, "올해 것은 12월에만");
+  assert.equal(M.histBox().items.includes("hist-y" + cur), dec);
+  assert.ok(M.histTape("hist-y" + (+cur - 1)), "지난해 것은 늘 보인다");
 });
 
 test("조건 테이프: 조건을 모두 만족하는 곡, 순서와 곡 수", () => {
@@ -316,6 +325,29 @@ test("OST: 작품에 직접 붙인 앨범은 원래 앨범 뒤, 붙인 것끼리
   assert.deepEqual([...w.albums.map((a) => a.key)], ["p1", "p2", "o", "x1", "x2"]);
   assert.equal(w.rep.key, "p1"); assert.equal(w.name, "『100일의 거짓말』");
   assert.equal(W.length, 1, "붙인 앨범은 원래 작품에서 빠짐 · 직접 뺀 지정보다 붙인 것이 먼저");
+});
+test("OST: 괄호 속에 작품 이름이 든 싱글은 괄호 속 작품으로 묶는다", () => {
+  const { Ost } = load();
+  const A = [["a", "오늘도 매진했습니다 OST Part.1"], ["b", "그리운 날 (오늘도 매진했습니다 OST Part 3)"], ["c", "너와는 [오늘도 매진했습니다 OST Part.2]"], ["d", 'I see you (From "오늘도 매진했습니다" OST)']].map(([key, title]) => ({ key, title }));
+  const W = Ost.group(A);
+  assert.equal(W.length, 1); assert.equal(W[0].name, "『오늘도 매진했습니다』");
+  assert.deepEqual([...W[0].albums.map((a) => a.key)], ["d", "a", "c", "b"], "번호 없는 앨범 → Part 순");
+  // 괄호 밖에 OST 표시가 있거나 괄호 속이 OST 표시뿐이면 예전처럼 괄호 밖이 작품
+  assert.equal(Ost.workName("오늘도 매진했습니다 OST Part.4 (Sold Out on You OST Part.4)"), "오늘도 매진했습니다");
+  assert.equal(Ost.workName("Frozen (Original Motion Picture Soundtrack)"), "Frozen");
+  assert.equal(Ost.workName("Bridgerton Season 3 (Soundtrack from the Netflix Series)"), "Bridgerton Season 3");
+});
+test("OST: 직접 등록·이름을 바꾼 작품은 그 이름으로", () => {
+  const { Ost } = load();
+  const A = [["a", "도깨비 OST Part 1"], ["x", "그냥 앨범"]].map(([key, title]) => ({ key, title }));
+  const W = Ost.group(A, {}, { x: { w: "m:1" } }, { "w:도깨비": { name: "쓸쓸하고 찬란하神" }, "m:1": { name: "내 작품", made: true } });
+  const of = (k) => W.find((w) => w.key === k);
+  assert.equal(of("w:도깨비").name, "『쓸쓸하고 찬란하神』"); assert.equal(!!of("w:도깨비").made, false);
+  assert.equal(of("m:1").name, "『내 작품』"); assert.equal(of("m:1").made, true);
+  // 등록한 제목이 열쇠이므로, 그 제목으로 잡히는 OST 앨범은 저절로 들어온다
+  const B = [["j", "그냥 싱글"], ["n", "새 노래 (내 작품 OST Part 2)"]].map(([key, title]) => ({ key, title }));
+  const W2 = Ost.group(B, {}, { j: { w: "w:" + Ost.keyOf("내 작품") } }, { ["w:" + Ost.keyOf("내 작품")]: { name: "내 작품", made: true } });
+  assert.equal(W2.length, 1); assert.deepEqual([...W2[0].albums.map((a) => a.key)], ["n", "j"]); assert.equal(W2[0].name, "『내 작품』");
 });
 test("OST: 작품 이름과 Part 번호", () => {
   const { Ost } = load();

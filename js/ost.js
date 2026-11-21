@@ -13,6 +13,7 @@
 //  - 직접 지정(force: { 앨범 열쇠: true | false })이 규칙보다 앞선다 (앨범 메뉴의 「OST에 넣기 · OST에서 빼기」)
 //  - 작품에 직접 붙인 앨범(join: { 앨범 열쇠: { w: 작품 열쇠 } })은 규칙·직접 지정보다 앞서 그 작품에 들어간다.
 //    원래 앨범들 뒤에 놓고(붙인 앨범끼리는 같은 정렬 규칙), 대표 앨범으로는 고르지 않는다 (작품 화면 메뉴의 「앨범 추가」)
+//  - 직접 등록한 작품·이름을 바꾼 작품(made: { 작품 열쇠: { name, made } })은 그 이름으로 보인다. 앨범은 join으로 붙인다 (OST 목록의 「작품 등록」)
 //  - 직접 넣은 앨범(OST 표시 없음) 여럿이 제목의 숫자 하나만 다르면 그 숫자를 Part 번호로 보고 한 작품으로 묶는다
 //    (「사랑의 노래 1」·「사랑의 노래 2」 → 『사랑의 노래』 Part 1·2). 숫자가 여러 군데여도 바뀌는 곳이 한 군데일 때만.
 //    하나뿐이면 속편 번호일 수 있어 그대로 둔다
@@ -72,7 +73,23 @@ const Ost = (() => {
   const MARK = "\u0001"; // 빼낸 OST 표시 괄호가 있던 자리
   const CUT = /\u0001|(^|[^a-z0-9])(o\.?s\.?t\.?(?=$|[^a-z0-9])|original\b|sound\s*-?\s*tracks?\b|(?:music|songs|covers?)\s+from\b|from\s+the\b)/i;
   const LEAD = /^\s*(\u0001|o\.?s\.?t\.?|original(\s+(motion\s+picture\s+)?sound\s*-?\s*tracks?)?|sound\s*-?\s*tracks?|(?:music|songs|covers?)\s+from(\s+the)?|from\s+the)/i;
+  // 괄호 속에 「작품 이름 + OST」가 든 싱글: 「그리운 날 (오늘도 매진했습니다 OST Part 3)」 → 괄호 밖은 곡 제목, 작품은 괄호 속.
+  // 괄호 밖에 OST 표시가 없고, 괄호 속 OST·Soundtrack 낱말 앞에 글자(작품 이름)가 있을 때만
+  function innerWork(title) {
+    const s = String(title || "");
+    if (marked(s.replace(BRACKET, " "))) return ""; // 괄호 밖에 이미 OST 표시가 있으면 괄호 밖이 작품
+    let found = "";
+    s.replace(BRACKET, (m, inner) => {
+      if (found || !(OST_WORD.test(inner) || SOUNDTRACK.test(inner))) return m;
+      const c = CUT.exec(inner); if (!c) return m;
+      const head = inner.slice(0, c.index + (c[1] ? c[1].length : 0)).replace(/^\s*from\s+/i, "");
+      if (/\p{L}/u.test(head)) found = workName(inner.replace(/^\s*from\s+/i, "")).replace(/^["'“”‘’「」『』]+|["'“”‘’「」『』]+$/g, "").trim(); // 「From "작품" OST」의 따옴표도 뗀다
+      return m;
+    });
+    return found;
+  }
   function workName(title) {
+    const inner = innerWork(title); if (inner) return inner;
     let s = String(title || "");
     // OST 표시가 든 괄호는 자리 표시만 남기고 뺀다: (Original Motion Picture Soundtrack), (Covers from the Netflix Original Series), [OST] 등
     s = s.replace(BRACKET, (m, inner) => (marked(inner) || /^\s*(original\s+)?(motion\s+picture\s+)?(sound\s*track|o\.?s\.?t\.?)/i.test(inner) ? " " + MARK + " " : m));
@@ -138,7 +155,7 @@ const Ost = (() => {
     return out;
   }
 
-  function group(albums, force, join) {
+  function group(albums, force, join, made) {
     const F = force || {}, J = join || {}, by = new Map(), rest = [], manual = [];
     const add = (k, a) => { let w = by.get(k); if (!w) by.set(k, (w = { key: k, albums: [] })); w.albums.push(a); };
     const pinned = new Set(); // 작품에 직접 붙인 앨범
@@ -177,6 +194,7 @@ const Ost = (() => {
       w.albums = parts.map((x) => x.a);
       w.rep = rep;
       w.name = base ? `『${displayName(base)}』` : rep.title; // 작품 이름은 겹낫표로 (안쪽 공백 없이). 작품 이름을 못 뽑았으면 앨범 제목 그대로
+      const mk = made && made[w.key]; if (mk && mk.name) { w.name = `『${mk.name}』`; if (mk.made) w.made = true; } // 직접 등록했거나 이름을 바꾼 작품
       out.push(w);
     }
     return out;

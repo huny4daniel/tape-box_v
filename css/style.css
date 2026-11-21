@@ -256,6 +256,12 @@ body.no-bar #playerbar { display: none; }
 .section-head.grid-head > .btn { flex: none; margin-right: 6px; }
 /* 나의 테이프: 머리줄 오른쪽에 만들기 버튼 · 검색창 · 정렬 */
 .head-tools .head-new { height: 38px; }
+/* OST 목록: 좋아하는 작품만 */
+.ost-like-only { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--text-3); color: var(--text-2); font-size: 13px; font-weight: 700; cursor: pointer; user-select: none; white-space: nowrap; }
+.ost-like-only input { position: absolute; opacity: 0; pointer-events: none; }
+.ost-like-only.on { border-color: var(--accent); color: var(--accent); }
+.lp.ost-liked { position: relative; }
+.lp.ost-liked::after { content: "♥"; position: absolute; top: 6px; right: 8px; font-size: 15px; line-height: 1; color: #e8607a; text-shadow: 0 1px 4px rgba(0,0,0,.6); pointer-events: none; }
 .head-tools { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }
 .head-tools > .btn, .head-tools > .select { flex: none; white-space: nowrap; }
 .head-search { width: 260px; flex: 0 1 260px; min-width: 120px; }
@@ -273,6 +279,10 @@ body.no-bar #playerbar { display: none; }
   .section-head.grid-head::after { content: ""; order: 2; flex-basis: 100%; height: 0; } /* 줄바꿈 */
   .section-head.grid-head .head-search { order: 3; flex: 1 1 0; min-width: 0; } /* 정렬과 같은 줄에 */
   .section-head.grid-head .select { order: 4; flex: none; }
+  /* OST 목록(폰): 좋아하는 작품만 · 작품 등록은 아이콘만 남겨 한 줄에 */
+  .ost-like-only { width: 38px; padding: 0; justify-content: center; }
+  .ost-like-only span, .head-tools [data-act="ost-new"] span { display: none; }
+  .head-tools [data-act="ost-new"] { width: 38px; padding: 0 !important; justify-content: center; }
 }
 
 .btn {
