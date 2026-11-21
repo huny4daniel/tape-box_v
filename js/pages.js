@@ -250,8 +250,8 @@ function lpAlbum(a, sub, href) {
   </a>`;
 }
 // ── 목록 화면(곡·테이프·앨범·아티스트) 위의 검색창: 제목·이름, 초성으로 걸러 낸다 ──
-const listQ = { collection: "", playlists: "", boxes: "", albums: "", artists: "" };
-const LIST_PH = { collection: "곡 목록에서 찾기", playlists: "테이프·곡 찾기", boxes: "상자 찾기", albums: "앨범 찾기", artists: "아티스트 찾기" };
+const listQ = { collection: "", playlists: "", boxes: "", albums: "", artists: "", osts: "" };
+const LIST_PH = { collection: "곡 목록에서 찾기", playlists: "테이프·곡 찾기", boxes: "상자 찾기", albums: "앨범 찾기", artists: "아티스트 찾기", osts: "OST 찾기" };
 // 머리줄 안에 들어가는 작은 검색창 (나의 테이프의 상자·테이프 갈래마다)
 const headSearch = (k) => `<label class="search-box head-search"><i class="ic ic-search"></i><input type="search" data-act="list-q" data-k="${k}" placeholder="${LIST_PH[k]}" value="${esc(listQ[k])}" autocomplete="off" spellcheck="false"></label>`;
 // lead: 검색창 왼쪽에 붙일 버튼 (곡 목록의 여러 곡 선택 체크상자), tail: 같은 줄 오른쪽 끝 (곡 목록의 정렬)
@@ -261,7 +261,7 @@ function qTest(raw) {
   const cho = U.isChoQuery(raw.trim());
   return (o) => (cho ? o._cho : o._q).includes(q);
 }
-const noHit = (k) => `<div class="empty"><b>「${esc(listQ[k].trim())}」에 맞는 ${{ collection: "곡이", playlists: "테이프가", albums: "앨범이", artists: "아티스트가" }[k]} 없어요</b></div>`;
+const noHit = (k) => `<div class="empty"><b>「${esc(listQ[k].trim())}」에 맞는 ${{ collection: "곡이", playlists: "테이프가", albums: "앨범이", artists: "아티스트가", osts: "OST가" }[k]} 없어요</b></div>`;
 function tapeTest(raw) {
   const q = U.norm(raw); if (!q) return null;
   const cho = U.isChoQuery(raw.trim());
@@ -295,6 +295,14 @@ const LIST_FILL = {
     const N = A.filter((a) => !inOst.has(a.key));
     const head = (title, n, more) => `<div class="era-head"><h3>${title}<small>${n}</small></h3>${more || ""}</div>`;
     box.innerHTML = `<div class="artist-groups">${head("OST 앨범", `작품 ${U.num(W.length)}개`, '<a class="era-more" href="#/osts">전체 보기</a>')}<div class="lp-row ost-row" data-hscroll>${W.map((w) => ostCard(w, true)).join("")}</div>${N.length ? head("일반 앨범", `${U.num(N.length)}장`) + plain(N) : ""}</div>`;
+  },
+  osts() {
+    const box = $("#lib-grid"); if (!box) return;
+    const how = ostHow(), raw = listQ.osts, q = U.norm(raw), cho = q && U.isChoQuery(raw.trim());
+    let W = sortWorks(ostWorks(), how);
+    if (q) W = W.filter((w) => { const n = U.norm(w.name + " " + w.albums.map((a) => a.title + " " + a.artist).join(" ")); return (cho ? U.chosung(n) : n).includes(q); });
+    box.innerHTML = W.length ? `<div class="lp-grid">${W.map((w) => ostCard(w, how === "release")).join("")}</div>`
+      : q ? noHit("osts") : `<div class="empty"><b>OST 앨범이 없어요</b>앨범 제목에 OST가 들어 있으면 여기에 모여요.</div>`;
   },
   artists() {
     const hit = qTest(listQ.artists); let R = sortedArtists(); if (hit) R = R.filter(hit);
@@ -520,17 +528,18 @@ pages.artists = (arg) => {
 };
 pages.artists.after = () => LIST_FILL.artists();
 // OST 전체 보기: 작품 모두
-const OST_SORTS = [["name", "제목순"], ["release", "발매순 (최근부터)"]];
+const OST_SORTS = [["name", "제목순"], ["release", "최근 발매순"]];
+const ostHow = () => (OST_SORTS.some(([k]) => k === libSort.osts) ? libSort.osts : "name");
+// 앨범 목록 화면과 같은 머리줄: 제목 · 검색창 · 정렬 (폰은 검색·정렬 줄이 위에 붙는다)
 pages.osts = () => {
-  const how = OST_SORTS.some(([k]) => k === libSort.osts) ? libSort.osts : "name";
-  const W = sortWorks(ostWorks(), how);
+  const W = ostWorks(), how = ostHow();
   $("#topbar-title").textContent = "OST 앨범";
   return `<div class="page">
-    <div class="section-head with-tool" style="margin-top:8px"><div><h2 style="font-size:30px">OST 앨범</h2><p>작품 ${U.num(W.length)}개 · 앨범 ${U.num(W.reduce((n, w) => n + w.albums.length, 0))}장</p></div>
-    <div class="head-tools"><label class="select"><select data-act="lib-sort" data-k="osts">${OST_SORTS.map(([k, n]) => `<option value="${k}"${k === how ? " selected" : ""}>${n}</option>`).join("")}</select></label></div></div>
-    ${W.length ? `<div class="lp-grid">${W.map((w) => ostCard(w, how === "release")).join("")}</div>` : `<div class="empty"><b>OST 앨범이 없어요</b>앨범 제목에 OST가 들어 있으면 여기에 모여요.</div>`}
-  </div>`;
+    <div class="section-head with-tool" style="margin-top:8px"><div><h2 style="font-size:30px;white-space:nowrap">OST 앨범</h2><p>작품 ${U.num(W.length)}개 · 앨범 ${U.num(W.reduce((n, w) => n + w.albums.length, 0))}장</p></div>
+    <div class="head-tools">${headSearch("osts")}<label class="select"><select data-act="lib-sort" data-k="osts">${OST_SORTS.map(([k, n]) => `<option value="${k}"${k === how ? " selected" : ""}>${n}</option>`).join("")}</select></label></div></div>
+    <div id="lib-grid"></div></div>`;
 };
+pages.osts.after = () => LIST_FILL.osts();
 // OST 작품 하나: Part 1, 2, 3… 앨범을 모두
 pages.ost = (key) => {
   const w = ostWork(key);
@@ -805,7 +814,7 @@ function search(q, opts) {
     : (t) => score(0, t.title);
   const tracks = L.tracks.filter(hit).sort((a, b) => tScore(a) - tScore(b) || b.plays - a.plays).slice(0, o.all ? Infinity : o.limit || 50);
   const artists = Array.from(L.artists.values()).filter(hit).sort((a, b) => score(0, a.name) - score(0, b.name) || b.tracks.length - a.tracks.length).slice(0, o.all ? Infinity : 50);
-  const albums = Array.from(L.albums.values()).filter(hit).sort((a, b) => score(0, a.title) - score(0, b.title) || b.plays - a.plays).slice(0, o.all ? Infinity : 50);
+  const albums = Array.from(L.albums.values()).filter(hit).sort((a, b) => score(0, a.title) - score(0, b.title) || ko.compare(a.title, b.title)) // 같은 단계 안에서는 제목순.slice(0, o.all ? Infinity : 50);
   // 테이프(재생목록)는 이름과 설명으로 찾는다. 목록이 자주 바뀌어 미리 만들어 둔 색인 없이 그때그때 본다
   const nameHit = (pl) => { const n = U.norm(pl.name + " " + (pl.desc || "")); return cho ? U.chosung(n).includes(q) : n.includes(q); };
   const tapes = sortedTapes().filter(nameHit) // 임의 테이프는 검색에 넣지 않는다
