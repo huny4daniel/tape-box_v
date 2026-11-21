@@ -455,8 +455,8 @@ function clampOstRows() {
   if (more) more.hidden = !cut;
 }
 window.addEventListener("resize", U.debounce(clampOstRows, 150));
-// 장르 「OST」: 장르 태그가 OST인 곡 + OST 앨범의 곡
-const ostTracks = () => L.tracks.filter((t) => Ost.isOstGenre(t.genre) || Ost.isOst(t.album));
+// 장르 「OST」: 장르 태그가 OST인 곡 + OST 앨범의 곡 (커버 앨범의 곡은 태그가 OST여도 뺀다)
+const ostTracks = () => L.tracks.filter((t) => !Ost.isCover(t.album) && (Ost.isOstGenre(t.genre) || Ost.isOst(t.album)));
 const genreTracks = (g) => (g === "OST" ? ostTracks() : L.tracks.filter((t) => t.genre === g)).sort((a, b) => b.n - a.n);
 function sortedArtists() {
   const R = Array.from(L.artists.values());

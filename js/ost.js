@@ -1,13 +1,16 @@
 // OST: 앨범 제목으로 OST 앨범을 가려내고, 같은 작품의 여러 앨범(Part 1, 2, 3…)을 작품 하나로 묶는다
 //  - OST 앨범: 제목에 「OST」라는 낱말이 있거나(Ghost처럼 다른 낱말 속의 ost는 아님), original·sound·track이 모두 들어 있음
+//    단, 제목에 「커버」(Cover 낱말)가 있으면 OST를 다시 부른 커버 앨범으로 보고 뺀다 (Discover처럼 다른 낱말 속의 cover는 아님)
 //  - 작품 이름: 제목에서 OST·Original Soundtrack 표시와 그 뒤(Part·Vol 번호 등)를 떼어 낸 앞부분
 //    「호텔 델루나 (Hotel Del Luna) OST Part.2」와 「호텔 델루나 OST Part 1」이 한 작품이 되도록, 묶는 열쇠는 괄호 속 글과 띄어쓰기·기호를 빼고 만든다
 //  - 대표 앨범(앨범아트·이름): Part 1, 없으면 번호가 가장 작은 Part, 그것도 없으면 번호 없는 앨범
 "use strict";
 const Ost = (() => {
   const OST_WORD = /(^|[^a-z0-9])o\.?s\.?t\.?(?=$|[^a-z0-9])/i;
+  const COVER = /커버|(^|[^a-z0-9])covers?(?=$|[^a-z0-9])/i;
   const isOst = (title) => {
     const s = String(title || "");
+    if (COVER.test(s)) return false;
     if (OST_WORD.test(s)) return true;
     const l = s.toLowerCase();
     return l.includes("original") && l.includes("sound") && l.includes("track");
@@ -73,6 +76,7 @@ const Ost = (() => {
     return out;
   }
 
-  return { isOst, isOstGenre, partOf, workName, keyOf, displayName, group };
+  const isCover = (title) => COVER.test(String(title || ""));
+  return { isOst, isCover, isOstGenre, partOf, workName, keyOf, displayName, group };
 })();
 if (typeof window !== "undefined") window.Ost = Ost;

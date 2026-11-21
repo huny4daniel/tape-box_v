@@ -245,7 +245,8 @@ test("시간대 컬렉션: 시각을 시간대로 묶어 많이 들은 순", () 
 test("OST: 제목으로 가려내기", () => {
   const { Ost } = load();
   for (const t of ["100일의 거짓말 OST Part.1", "도깨비OST Pt.3", "Frozen (Original Motion Picture Soundtrack)", "La La Land Original Sound Track", "[OST] 그 해 우리는", "O.S.T"]) assert.equal(Ost.isOst(t), true, t);
-  for (const t of ["Ghost Stories", "Sound of Silence", "Lost Stars", "Postcard", "Original"]) assert.equal(Ost.isOst(t), false, t);
+  for (const t of ["Ghost Stories", "Sound of Silence", "Lost Stars", "Postcard", "Original", "도깨비 OST 커버", "드라마 OST 피아노커버 모음", "Frozen OST (Cover)", "OST Covers Vol.1"]) assert.equal(Ost.isOst(t), false, t);
+  assert.equal(Ost.isOst("Discover OST Part.1"), true, "다른 낱말 속 cover는 커버가 아님");
 });
 test("OST: 작품 이름과 Part 번호", () => {
   const { Ost } = load();
