@@ -393,6 +393,10 @@
   .tape-grid .tape:hover, .tape-row .tape:hover { transform: none; box-shadow: 0 8px 14px rgba(0,0,0,.45); }
   .np-side { backdrop-filter: none; -webkit-backdrop-filter: none; } /* 폰 재생목록 시트: 흐림 효과 대신 불투명 바탕 (가볍게) */
   .tape-row { grid-auto-columns: min(54%, 200px); gap: 10px; margin: 0 -16px; padding: 6px 16px 14px; scroll-padding: 0 16px; scroll-snap-type: x mandatory; }
+  /* 라이브러리의 「나의 테이프 및 상자」 줄: 상자는 조금 작게, 테이프와 바닥을 맞춘다.
+     상자 그림 위쪽은 꽂힌 테이프 자리라 비어 있어서, 줄이 상자로 시작하면 제목 쪽으로 당겨 붙인다 */
+  .lib-shelf > .tbox { width: 94%; justify-self: start; align-self: end; }
+  .lib-shelf.boxes-first { margin-top: -26px; }
   .hero:has(.hero-tape) .hero-text { padding-left: 0; }
 
   #fullplayer { overflow: hidden; overscroll-behavior: none; } /* 재생 화면은 스크롤 없이 한 화면에 고정 */
