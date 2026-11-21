@@ -2,6 +2,8 @@ package io.github.huny4daniel.musiccollection;
 
 import android.app.Application;
 import android.content.Intent;
+import android.database.ContentObserver;
+import android.provider.MediaStore;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -48,6 +50,30 @@ public class App extends Application {
             Log.e("App", "secure server start failed", e);
         }
         if ("1".equals(db.get("remote", "0"))) setRemoteEnabled(true);
+        watchMedia();
+    }
+
+    /** 폰에 곡을 새로 받거나 지우면 MediaStore가 알려 온다. 잠깐 모아서(내려받는 동안 여러 번 온다) 다시 읽고,
+     *  곡 구성이 바뀌었을 때만 화면(폰·PC)에 알린다 */
+    private final Runnable mediaChanged = () -> io.execute(() -> {
+        if (!library.isScanned()) return; // 첫 스캔은 화면이 시작하면서 한다
+        if (library.scan()) afterChange();
+    });
+    private void watchMedia() {
+        try {
+            getContentResolver().registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, new ContentObserver(main) {
+                @Override public void onChange(boolean selfChange) {
+                    main.removeCallbacks(mediaChanged);
+                    main.postDelayed(mediaChanged, 2500);
+                }
+            });
+        } catch (Exception e) { Log.w("App", "media observer", e); }
+    }
+
+    private void afterChange() {
+        PlaylistExport.schedule(this); // 가져온 테이프·곡 경로가 바뀌었을 수 있다
+        emit("{\"type\":\"library\"}");
+        now.libraryChanged(); // PC 화면은 재생 동기화로 알게 된다
     }
 
     public void emit(String json) {
@@ -58,9 +84,8 @@ public class App extends Application {
     /** 라이브러리를 다시 읽고, 끝나면 화면에 알린다 */
     public void rescan(Runnable done) {
         io.execute(() -> {
-            library.scan();
-            PlaylistExport.schedule(this); // 가져온 테이프·곡 경로가 바뀌었을 수 있다
-            emit("{\"type\":\"library\"}");
+            if (library.scan()) afterChange();
+            else emit("{\"type\":\"library\"}"); // 직접 다시 읽기를 눌렀으면 바뀐 게 없어도 화면은 새로 그린다
             if (done != null) main.post(done);
         });
     }

@@ -733,11 +733,21 @@ pages.search = () => {
   const G = Object.keys(genres).sort((a, b) => genres[b].length - genres[a].length).slice(0, 16);
   const LG = langCollections().filter((x) => x.tracks.length); // 장르 태그와 별개로 언어로 묶은 갈래 (한국어 곡·일본어 곡·영어 곡)
   return `<div class="page">
-    <div class="search-box" style="width:min(480px,100%)"><i class="ic ic-search"></i><input id="q" type="search" placeholder="무엇을 듣고 싶으세요? (초성도 돼요)" value="${esc(lastQuery)}" autocomplete="off"></div>
+    <div class="search-box" style="width:min(480px,100%)"><i class="ic ic-search"></i><input id="q" type="search" placeholder="무엇을 듣고 싶으세요? (초성도 돼요)" value="${esc(lastQuery)}" autocomplete="off"><div class="search-hist" id="search-hist" hidden></div></div>
     <div id="search-res"></div>
     <div id="search-browse">${G.length || LG.length ? section("장르로 둘러보기", null, `<div class="genre-grid">${LG.map((x) => `<a class="genre" href="#/lang/${x.key}" style="--g:hsl(${U.hue(x.name)} 45% 36%)">${esc(x.name)}${art(x.tracks[0], 120)}</a>`).join("")}${G.map((g) => `<a class="genre" href="#/genre/${encodeURIComponent(g)}" style="--g:hsl(${U.hue(g)} 45% 36%)">${esc(g)}${art(genres[g][0], 120)}</a>`).join("")}</div>`) : ""}</div>
   </div>`;
 };
+// 최근 검색어: 폰 DB(Prefs)에 두어 폰·PC가 같은 기록을 본다. 새로 찾은 말이 맨 앞, 같은 말은 하나만
+const SEARCH_HIST_MAX = 10;
+const searchHist = () => { const h = Prefs.get("searchHist", []); return Array.isArray(h) ? h.filter((x) => typeof x === "string" && x.trim()) : []; };
+function rememberSearch(q) {
+  q = String(q || "").trim(); if (!q) return;
+  const h = searchHist();
+  if (h[0] === q) return;
+  Prefs.set({ searchHist: [q, ...h.filter((x) => U.norm(x) !== U.norm(q))].slice(0, SEARCH_HIST_MAX) });
+}
+const forgetSearch = (q) => Prefs.set({ searchHist: searchHist().filter((x) => x !== q) });
 pages.search.after = () => {
   const inp = $("#q");
   // 갈래마다 5개까지만 보이고 "모두 보기"로 펼친다. 검색어가 바뀌면 다시 접는다
@@ -774,6 +784,49 @@ pages.search.after = () => {
     if (SEL.on) syncSel();
   };
   inp.addEventListener("input", U.debounce(() => run(), 120));
+  // 검색창을 누르면 아래로 최근 검색어. 글자를 적기 시작하면 접고, 다 지우면 다시 편다
+  const hist = $("#search-hist");
+  let hi = -1; // 키보드(↑↓)로 고른 줄
+  const hideHist = () => { hist.hidden = true; hi = -1; };
+  const showHist = () => {
+    const h = searchHist();
+    if (!h.length || document.activeElement !== inp) { hideHist(); return; }
+    hi = -1;
+    hist.innerHTML = `<div class="sh-head"><span>최근 검색어</span><button type="button" data-sh-clear>모두 지우기</button></div>`
+      + h.map((q) => `<div class="sh-item" data-q="${esc(q)}"><span class="sh-q">${esc(q)}</span><button type="button" class="sh-del" data-sh-del title="이 검색어 지우기"><i class="ic ic-x"></i></button></div>`).join("");
+    hist.hidden = false;
+  };
+  const markHi = () => $$(".sh-item", hist).forEach((el, i) => el.classList.toggle("on", i === hi));
+  const useHist = (q) => {
+    inp.value = q; hideHist(); run(); rememberSearch(q);
+    if (isMobile()) inp.blur(); else inp.focus(); // 폰은 키보드를 내려 결과가 보이게
+  };
+  inp.addEventListener("focus", showHist);
+  inp.addEventListener("click", () => { if (hist.hidden) showHist(); });
+  inp.addEventListener("input", () => { if (!inp.value) showHist(); else hideHist(); });
+  inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp) hideHist(); }, 150));
+  inp.addEventListener("keydown", (e) => {
+    const items = hist.hidden ? [] : $$(".sh-item", hist);
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
+      e.preventDefault();
+      hi = e.key === "ArrowDown" ? (hi + 1) % items.length : (hi <= 0 ? items.length : hi) - 1;
+      markHi();
+    } else if (e.key === "Enter") {
+      if (hi >= 0 && items[hi]) { e.preventDefault(); useHist(items[hi].dataset.q); return; }
+      run(); rememberSearch(inp.value); hideHist();
+      if (isMobile()) inp.blur();
+    } else if (e.key === "Escape" && !hist.hidden) { e.stopPropagation(); hideHist(); }
+  });
+  hist.addEventListener("mousedown", (e) => e.preventDefault()); // 누르는 동안 검색창이 포커스를 잃지 않게
+  hist.addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (e.target.closest("[data-sh-clear]")) { Prefs.set({ searchHist: [] }); hideHist(); return; }
+    const it = e.target.closest(".sh-item"); if (!it) return;
+    if (e.target.closest("[data-sh-del]")) { forgetSearch(it.dataset.q); showHist(); return; }
+    useHist(it.dataset.q);
+  });
+  // 결과를 눌렀으면(재생·이동·모두 보기) 그 검색어를 기록에 남긴다
+  $("#search-res").addEventListener("click", () => rememberSearch(inp.value), true);
   if (lastQuery) run();
   if (!isMobile() || !lastQuery) setTimeout(() => inp.focus(), 50);
 };

@@ -34,6 +34,8 @@ public class Library {
     private volatile Map<String, Track> byId = Collections.emptyMap();
     private volatile Map<String, Track> albumRep = Collections.emptyMap();
     private volatile boolean scanned = false;
+    /** 지난 스캔의 곡 구성 (id·파일·폴더). 같으면 화면을 다시 읽게 할 필요가 없다 */
+    private long signature = 0;
     /** 음악이 든 폴더마다 곡 수 (제외한 폴더도 포함) */
     private volatile Map<String, Integer> folderCounts = Collections.emptyMap();
     private final Map<String, JSONObject> lyricsCache = Collections.synchronizedMap(new LinkedHashMap<String, JSONObject>(64, 0.75f, true) {
@@ -48,7 +50,8 @@ public class Library {
     public Track get(String id) { return id == null ? null : byId.get(id); }
     public Track albumRep(String albumKey) { return albumRep.get(albumKey); }
 
-    public synchronized void scan() {
+    /** 라이브러리를 다시 읽는다. 곡 구성(곡·파일 위치·폴더)이 지난번과 달라졌으면 true */
+    public synchronized boolean scan() {
         long t0 = System.currentTimeMillis();
         List<String> proj = new ArrayList<>(List.of(
                 MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
@@ -113,8 +116,14 @@ public class Library {
 
         Map<String, Track> rep = new HashMap<>();
         for (Track t : list) if (!rep.containsKey(t.albumKey)) rep.put(t.albumKey, t);
+        long sig = 17;
+        for (Track t : list) sig = sig * 31 + (t.id + "" + t.mediaId + "" + t.path).hashCode();
+        for (Map.Entry<String, Integer> e : folders.entrySet()) sig = sig * 31 + (e.getKey() + "" + e.getValue()).hashCode();
+        boolean changed = !scanned || sig != signature;
+        signature = sig;
         tracks = list; byId = ids; albumRep = rep; folderCounts = folders; scanned = true;
-        Log.i(TAG, "scanned " + list.size() + " tracks (" + fresh.size() + " new) in " + (System.currentTimeMillis() - t0) + "ms");
+        Log.i(TAG, "scanned " + list.size() + " tracks (" + fresh.size() + " new) in " + (System.currentTimeMillis() - t0) + "ms" + (changed ? " · changed" : ""));
+        return changed;
     }
 
     private static String nz(String s) { return s == null ? "" : s.trim(); }

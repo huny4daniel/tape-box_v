@@ -21,7 +21,12 @@ async function reloadLibrary() {
   const [lib, pls, bxs] = await Promise.all([API.library(), API.playlists(), loadBoxes(), loadHistory(), loadHours(), Prefs.load()]);
   applyPrefs();
   indexLibrary(lib.tracks || []); L.playlists = pls || []; L.boxes = bxs;
+  // 곡이 새로 들어와 저절로 다시 읽을 때도 적던 검색창은 그대로 (커서 자리까지)
+  const ae = document.activeElement, fid = ae && ae.id && ae.matches("#view input") ? ae.id : null;
+  const caret = fid ? [ae.selectionStart, ae.selectionEnd] : null;
   renderSidebar(); rerender(); renderBar();
+  const again = fid && document.getElementById(fid);
+  if (again && again !== document.activeElement) { again.focus(); try { again.setSelectionRange(caret[0], caret[1]); } catch (e) {} }
 }
 // 개발 (디버그 앱 + PC 개발 서버 pc/dev_proxy.py): 화면 파일이 바뀌면 CSS만일 땐 스타일만 갈아 끼우고(재생·화면 그대로),
 // 그 밖의 파일이면 새로고침한다. 개발 서버가 없으면 조용히 기다렸다가 다시 붙는다

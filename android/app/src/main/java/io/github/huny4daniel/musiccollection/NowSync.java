@@ -29,6 +29,7 @@ public class NowSync {
     private String metaBy = "";
     private long metaVer = 0;
     private long ver = 0, cmdSeq = 0;
+    private long libVer = 0; // 라이브러리 곡 구성이 바뀔 때마다 오른다 (PC 화면이 보고 다시 읽는다)
     private final ArrayDeque<JSONObject> cmds = new ArrayDeque<>(); // PC가 소리를 낼 때 받아 갈 조작
 
     private static long now() { return System.currentTimeMillis(); }
@@ -55,7 +56,7 @@ public class NowSync {
         return new JSONObject().put("ver", ver).put("owner", owner).put("ids", ids).put("index", index).put("pos", posAt(now()))
                 .put("playing", playing).put("dur", dur).put("repeat", repeat)
                 .put("ctx", ctx).put("shuffle", shuffle).put("orig", orig).put("metaBy", metaBy).put("metaVer", metaVer)
-                .put("cmdSeq", cmdSeq).put("cmds", c);
+                .put("cmdSeq", cmdSeq).put("cmds", c).put("libVer", libVer);
     }
 
     /** since보다 새 상태가 생기면 바로, 아니면 ms만큼 기다렸다가 지금 상태를 준다 */
@@ -97,6 +98,9 @@ public class NowSync {
         bump();
         return true;
     }
+
+    /** 폰에서 곡이 늘거나 줄었다: 기다리던 PC 화면이 바로 알게 한다 */
+    public synchronized void libraryChanged() { libVer++; bump(); }
 
     public synchronized boolean isOwner(String dev) { return owner.equals(dev); }
 

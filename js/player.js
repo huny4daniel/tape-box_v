@@ -336,6 +336,11 @@
       if (!s || s.ver == null || s.ver < this._ver) return;
       const first = this._ver < 0;
       this._ver = s.ver;
+      // 폰에 곡이 새로 들어오거나 빠졌다: PC 화면도 라이브러리를 다시 읽는다 (폰 화면은 폰 앱이 직접 알려 준다)
+      if (!this.native && s.libVer != null) {
+        if (this._libVer != null && s.libVer !== this._libVer) this.emit("native", { type: "library" });
+        this._libVer = s.libVer;
+      }
       const wasRemote = this.eng === this.remote;
       this.owner = s.owner || "";
       if (this.owner && this.owner !== this.dev) {

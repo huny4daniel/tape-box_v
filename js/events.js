@@ -352,8 +352,11 @@ U.onContext(document, ".row[data-id], .card[data-id]", (el, x, y, touch) => {
   if (el.closest(".add-finder") || el.closest("#fullplayer")) return;
   const lst = el.closest("[data-list]");
   // 폰에서 목록형 곡 줄을 꾹 누르면 메뉴 대신 그 곡을 고른 채 선택 모드로 (카드형은 메뉴 유지)
+  // 손을 떼지 않고 위·아래로 밀면 지나간 곡들까지 한꺼번에 고른다 (이미 고른 곡에서 시작하면 한꺼번에 푼다)
   if (touch && el.matches(".row") && el.closest("#view")) {
+    const was = SEL.on && SEL.ids.includes(el.dataset.id);
     if (SEL.on) selPick(el); else selStart(el.dataset.id, lst ? lst.dataset.list : "");
+    dsBegin(el, !was);
     return;
   }
   trackMenu(el.dataset.id, x, y, { list: lst ? lst.dataset.list : "", i: +el.dataset.i, sel: !!el.closest("#view") });
@@ -406,6 +409,55 @@ function selPick(el, range) {
   SEL.last = id; if (name) SEL.list = name;
   syncSel();
 }
+// 꾹 눌러 밀어서 고르기: 누른 줄(a)부터 손가락 아래 줄(b)까지를 모두 고르거나(add) 모두 푼다.
+// 범위 밖으로 되돌아간 줄은 밀기 전 상태로 돌려놓는다. 고른 순서는 민 방향 그대로
+let DS = null;
+function dsBegin(el, add) {
+  const box = el.closest("[data-list]"), arr = box && lists[box.dataset.list], i = +el.dataset.i;
+  if (!arr || !(i >= 0) || arr[i] !== el.dataset.id) return;
+  DS = { box, arr, a: i, b: i, add, base: SEL.ids.slice(), x: 0, y: 0, raf: 0, moved: false };
+}
+function dsRowAt(x, y) {
+  const hit = document.elementFromPoint(x, y), r = hit && hit.closest(".row[data-id]");
+  if (r && DS.box.contains(r)) return r;
+  // 줄 사이·목록 머리줄 위·목록 끝 아래로 나가면 가장 가까운 끝 줄로
+  const rows = DS.box.querySelectorAll(".row[data-id]"); if (!rows.length) return null;
+  if (y < rows[0].getBoundingClientRect().top) return rows[0];
+  if (y > rows[rows.length - 1].getBoundingClientRect().bottom) return rows[rows.length - 1];
+  return null;
+}
+function dsMove(x, y) {
+  DS.x = x; DS.y = y;
+  const r = dsRowAt(x, y); if (!r) return;
+  const i = +r.dataset.i; if (!(i >= 0) || i === DS.b) return;
+  DS.b = i;
+  const lo = Math.min(DS.a, DS.b), hi = Math.max(DS.a, DS.b), range = new Set(DS.arr.slice(lo, hi + 1));
+  const ids = DS.base.filter((id) => DS.add || !range.has(id)), have = new Set(ids);
+  if (DS.add) {
+    const step = DS.b > DS.a ? 1 : -1;
+    for (let k = DS.a; k !== DS.b + step; k += step) { const id = DS.arr[k]; if (!have.has(id)) { have.add(id); ids.push(id); } }
+  }
+  SEL.ids = ids; SEL.last = DS.arr[DS.b]; SEL.list = DS.box.dataset.list;
+  syncSel();
+}
+// 화면 위·아래 끝까지 밀면 목록이 따라 움직인다
+function dsAuto() {
+  if (!DS) return;
+  const r = view.getBoundingClientRect(), edge = 70;
+  const v = DS.y < r.top + edge ? -(r.top + edge - DS.y) : DS.y > r.bottom - edge ? DS.y - (r.bottom - edge) : 0;
+  if (v) { view.scrollTop += v * 0.35; dsMove(DS.x, DS.y); }
+  DS.raf = requestAnimationFrame(dsAuto);
+}
+document.addEventListener("touchmove", (e) => {
+  if (!DS) return;
+  if (e.cancelable) e.preventDefault(); // 미는 동안은 화면이 스크롤되지 않게 (끝에 닿으면 dsAuto가 대신 움직인다)
+  const p = e.touches[0];
+  if (!DS.moved) { DS.moved = true; DS.raf = requestAnimationFrame(dsAuto); }
+  dsMove(p.clientX, p.clientY);
+}, { passive: false });
+const dsEnd = () => { if (!DS) return; cancelAnimationFrame(DS.raf); DS = null; };
+document.addEventListener("touchend", dsEnd);
+document.addEventListener("touchcancel", dsEnd);
 // 위쪽 바의 모두 선택(폰): 마지막으로 고른 목록 전체 (스크롤해야 보이는 곡까지). 그 목록이 화면에 없으면 보이는 곡들
 function selScope() {
   if (SEL.list && lists[SEL.list] && $(`#view [data-list="${CSS.escape(SEL.list)}"]`)) return lists[SEL.list];
