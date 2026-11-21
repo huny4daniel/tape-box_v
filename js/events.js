@@ -217,6 +217,7 @@ function ctxFor(name) {
   if (name === "collection") return { type: "collection", id: "collection", name: "곡 목록" };
   if (name === "fresh") return { type: "collection", id: "fresh", name: "새로 들인 곡" };
   if (name === "year") return { type: "collection", id: "year-" + parseInt(r.arg, 10), name: r.arg + "년대" };
+  if (name === "search-all") { const i = r.arg.indexOf("/"); return { type: "collection", name: `「${i < 0 ? "" : r.arg.slice(i + 1)}」 검색 결과` }; }
   if (name === "ost") { const w = ostWork(r.arg); return { type: "collection", name: w ? w.name : "OST" }; }
   if (name === "genre") return { type: "collection", id: "genre-" + r.arg, name: r.arg };
   if (name === "time") { const x = Daypart.INFO[r.arg]; return { type: "collection", id: "time-" + r.arg, name: x ? x.name : r.arg }; }

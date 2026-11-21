@@ -775,7 +775,7 @@ function savePlaylist(p, patch, quiet) {
 // ───────── 페이지: 검색 ─────────
 let lastQuery = "";
 // opts.artistFirst: 곡 순서를 「제목이 똑같은 곡 → 그 가수의 곡 → 나머지」로 (테이프에 곡 추가하기)
-// opts.limit: 곡을 몇 개까지 (기본 50)
+// opts.limit: 곡을 몇 개까지 (기본 50). opts.all: 갈래마다 개수 제한 없이 (검색 결과 모두 보기 화면)
 function search(q, opts) {
   q = U.norm(q); if (!q) return null;
   const o = opts || {};
@@ -790,13 +790,13 @@ function search(q, opts) {
   const tScore = o.artistFirst
     ? (t) => { const s = score(0, t.title); if (s === 0) return 0; const a = byArtist(t); return a === 2 ? 1 : a === 1 ? 2 : s + 2; }
     : (t) => score(0, t.title);
-  const tracks = L.tracks.filter(hit).sort((a, b) => tScore(a) - tScore(b) || b.plays - a.plays).slice(0, o.limit || 50);
-  const artists = Array.from(L.artists.values()).filter(hit).sort((a, b) => score(0, a.name) - score(0, b.name) || b.tracks.length - a.tracks.length).slice(0, 50);
-  const albums = Array.from(L.albums.values()).filter(hit).sort((a, b) => score(0, a.title) - score(0, b.title) || b.plays - a.plays).slice(0, 50);
+  const tracks = L.tracks.filter(hit).sort((a, b) => tScore(a) - tScore(b) || b.plays - a.plays).slice(0, o.all ? Infinity : o.limit || 50);
+  const artists = Array.from(L.artists.values()).filter(hit).sort((a, b) => score(0, a.name) - score(0, b.name) || b.tracks.length - a.tracks.length).slice(0, o.all ? Infinity : 50);
+  const albums = Array.from(L.albums.values()).filter(hit).sort((a, b) => score(0, a.title) - score(0, b.title) || b.plays - a.plays).slice(0, o.all ? Infinity : 50);
   // 테이프(재생목록)는 이름과 설명으로 찾는다. 목록이 자주 바뀌어 미리 만들어 둔 색인 없이 그때그때 본다
   const nameHit = (pl) => { const n = U.norm(pl.name + " " + (pl.desc || "")); return cho ? U.chosung(n).includes(q) : n.includes(q); };
   const tapes = sortedTapes().filter(nameHit) // 임의 테이프는 검색에 넣지 않는다
-    .sort((a, b) => score(0, a.name) - score(0, b.name)).slice(0, 50);
+    .sort((a, b) => score(0, a.name) - score(0, b.name)).slice(0, o.all ? Infinity : 50);
   // 테이프 상자는 이름으로 찾는다 (검색 결과의 「테이프」 갈래에 테이프보다 앞에)
   const boxes = pinSystemBoxes(allBoxes().filter((b) => { const n = U.norm(b.name); return cho ? U.chosung(n).includes(q) : n.includes(q); }))
     .sort((a, b) => score(0, a.name) - score(0, b.name));
@@ -831,16 +831,13 @@ async function rememberSearch(q) {
 const forgetSearch = (q) => Prefs.refresh().then(() => Prefs.set({ searchHist: searchHist().filter((x) => x !== q) }));
 pages.search.after = () => {
   const inp = $("#q");
-  // 갈래마다 5개까지만 보이고 "모두 보기"로 펼친다. 검색어가 바뀌면 다시 접는다
+  // 갈래마다 5개까지만 보이고, 「모두 보기」는 그 갈래의 결과만 모은 화면으로 넘어간다
   const SHOW = 5;
-  let opened = new Set();
   const part = (kind, title, items, body) => {
-    const open = opened.has(kind), list = open ? items : items.slice(0, SHOW);
-    const more = items.length > SHOW && !open ? `<a href="#/search" data-search-all="${kind}">모두 보기</a>` : "";
-    return section(title, null, body(list, open)).replace("</h2></div></div>", `</h2></div>${more}</div>`);
+    const more = items.length > SHOW ? `<a href="${searchAllHref(kind, inp.value)}">모두 보기</a>` : "";
+    return section(title, null, body(items.slice(0, SHOW), false)).replace("</h2></div></div>", `</h2></div>${more}</div>`);
   };
-  const run = (keep) => {
-    if (keep !== true) opened = new Set();
+  const run = () => {
     lastQuery = inp.value;
     const r = search(inp.value);
     $("#search-browse").hidden = !!r;
@@ -859,9 +856,6 @@ pages.search.after = () => {
     if (r.artists.some((a) => U.norm(a.name) === nq)) parts.unshift(parts.splice(3, 1)[0]);
     if (lang) parts.unshift(part("lang", `${lang.name} ${U.num(lang.tracks.length)}곡`, lang.tracks, (l) => trackList("search-lang", l, "collection")));
     box.innerHTML = `<div style="margin-top:26px">${parts.join("")}</div>`;
-    box.querySelectorAll("[data-search-all]").forEach((a) => a.addEventListener("click", (e) => {
-      e.preventDefault(); e.stopPropagation(); opened.add(a.dataset.searchAll); run(true);
-    }));
     if (SEL.on) syncSel();
   };
   inp.addEventListener("input", U.debounce(() => run(), 120));
@@ -912,6 +906,40 @@ pages.search.after = () => {
   $("#search-res").addEventListener("click", () => rememberSearch(inp.value), true);
   if (lastQuery) run();
   if (!isMobile() || !lastQuery) setTimeout(() => inp.focus(), 50);
+};
+// 검색 결과 모두 보기: #/search-all/갈래/검색어 (주소에 검색어가 있어 뒤로 가기·새로고침에도 같은 결과)
+const SEARCH_KINDS = { tracks: "곡", tapes: "테이프", albums: "앨범", artists: "아티스트", lang: "" };
+const searchAllHref = (kind, q) => `#/search-all/${kind}/${encodeURIComponent(q)}`;
+pages["search-all"] = (arg) => {
+  const i = arg.indexOf("/"), kind = i < 0 ? arg : arg.slice(0, i), q = i < 0 ? "" : arg.slice(i + 1);
+  if (!(kind in SEARCH_KINDS)) return notFound();
+  lastQuery = q; // 뒤로 가면 검색 화면에 같은 검색어가 남아 있게
+  const r = search(q, { all: true });
+  const lang = r && r.lang && r.lang.tracks.length ? r.lang : null;
+  const label = kind === "lang" ? (lang ? lang.name : "언어") : SEARCH_KINDS[kind];
+  $("#topbar-title").textContent = `「${q}」 ${label}`;
+  let items = [], body = "";
+  if (r && (kind === "tracks" || kind === "lang")) {
+    items = kind === "lang" ? (lang ? lang.tracks : []) : r.tracks;
+    const at = new Map(items.map((t, n) => [t.id, n]));
+    lists["search-all"] = items.map((t) => t.id);
+    body = items.length ? `<div class="actions"><button class="play-fab" data-act="list-play" data-list="search-all" title="모두 재생"><i class="ic ic-play"></i></button><button class="icon-btn" data-act="list-shuffle" data-list="search-all" title="셔플 재생"><i class="ic ic-shuffle"></i></button>${selBtn("search-all")}</div>
+      <div class="tracklist" data-list="search-all">${tlHead("collection")}${lazyItems(items, (t) => row(t, at.get(t.id), "collection"), 60, 60)}</div>` : "";
+  } else if (r && kind === "tapes") {
+    items = [...r.boxes, ...r.tapes];
+    body = `<div class="tape-grid">${items.map((x) => (r.boxes.includes(x) ? boxItem(x) : tapeItem(x))).join("")}</div>`;
+  } else if (r && kind === "albums") {
+    items = r.albums;
+    body = `<div class="lp-grid">${lazyItems(items, (a) => lpAlbum(a))}</div>`;
+  } else if (r && kind === "artists") {
+    items = r.artists;
+    body = `<div class="shelf artist-grid">${lazyItems(items, artistCard, 45, 45)}</div>`;
+  }
+  const unit = kind === "tracks" || kind === "lang" ? "곡" : kind === "artists" ? "명" : kind === "albums" ? "장" : "개";
+  return `<div class="page">
+    <div class="section-head" style="margin-top:8px"><div><h2 style="font-size:30px">${esc(label)}</h2><p>「${esc(q)}」 검색 결과 ${U.num(items.length)}${unit}</p></div></div>
+    ${items.length ? body : `<div class="empty"><b>「${esc(q)}」에 맞는 ${esc(label)}이(가) 없어요</b></div>`}
+  </div>`;
 };
 pages.genre = (g) => {
   const T = genreTracks(g);
