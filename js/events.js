@@ -322,7 +322,8 @@ window.addEventListener("pointermove", (e) => {
 });
 window.addEventListener("pointerup", (e) => { if (TD && e.pointerType !== "touch") tdEnd(true); });
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && TD) tdEnd(false); });
-view.addEventListener("dragstart", (e) => { if (e.target.closest && e.target.closest(".tape-grid .tape")) e.preventDefault(); }); // 앨범아트 이미지가 끌려 나가지 않게
+// 앨범아트 이미지가 끌려 나가지 않게. 곡 줄의 아티스트·앨범 링크도: 꾹 눌러 밀어 고를 때 브라우저가 링크를 끌기 시작하면 터치가 취소된다
+view.addEventListener("dragstart", (e) => { if (e.target.closest && e.target.closest(".tape-grid .tape, .row[data-id]")) e.preventDefault(); });
 // 터치
 view.addEventListener("touchstart", (e) => {
   if (TD || e.touches.length !== 1) return;

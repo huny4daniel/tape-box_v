@@ -907,6 +907,11 @@ body.no-bar #playerbar { display: none; }
 /* ───────── 여러 곡 선택 ───────── */
 .icon-btn[disabled] { opacity: .35; pointer-events: none; }
 body.selecting .sel-btn { color: var(--accent); }
+/* 폰: 곡 줄을 꾹 누르면 선택 모드(밀어서 여러 곡)가 되므로, 줄 안의 아티스트·앨범 링크가 길게 누르기 메뉴·끌기·글자 선택을 시작하지 않게 */
+@media (pointer: coarse) {
+  #view .row[data-id] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  #view .row[data-id] a, #view .row[data-id] img { -webkit-user-drag: none; -webkit-touch-callout: none; }
+}
 body.selecting #view .row[data-id], body.selecting #view .card[data-id] { cursor: pointer; -webkit-user-select: none; user-select: none; }
 /* 줄: # 왼쪽의 네모 체크박스. 평소엔 줄에 마우스를 올렸을 때만, 선택 중엔 늘 보인다 */
 .ck {

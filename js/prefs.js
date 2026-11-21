@@ -57,5 +57,11 @@
     return API.setPrefs(patch).catch(() => {});
   }
 
-  window.Prefs = { load, get, set, _mergeInto: mergeInto };
+  // 다른 기기가 방금 바꿨을 수 있는 값을 쓰기 직전에: 폰에서 지금 값을 다시 받아 온다 (못 받으면 가진 값 그대로)
+  async function refresh() {
+    try { const d = await API.prefs(); if (isObj(d)) data = d; } catch (e) {}
+    return data;
+  }
+
+  window.Prefs = { load, get, set, refresh, _mergeInto: mergeInto };
 })();

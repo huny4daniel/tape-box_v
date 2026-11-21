@@ -741,13 +741,15 @@ pages.search = () => {
 // 최근 검색어: 폰 DB(Prefs)에 두어 폰·PC가 같은 기록을 본다. 새로 찾은 말이 맨 앞, 같은 말은 하나만
 const SEARCH_HIST_MAX = 10;
 const searchHist = () => { const h = Prefs.get("searchHist", []); return Array.isArray(h) ? h.filter((x) => typeof x === "string" && x.trim()) : []; };
-function rememberSearch(q) {
+// 목록을 통째로 저장하므로, 다른 기기(폰·PC)가 그사이 남긴 검색어를 덮지 않게 폰의 지금 기록에 더한다
+async function rememberSearch(q) {
   q = String(q || "").trim(); if (!q) return;
+  await Prefs.refresh();
   const h = searchHist();
   if (h[0] === q) return;
-  Prefs.set({ searchHist: [q, ...h.filter((x) => U.norm(x) !== U.norm(q))].slice(0, SEARCH_HIST_MAX) });
+  return Prefs.set({ searchHist: [q, ...h.filter((x) => U.norm(x) !== U.norm(q))].slice(0, SEARCH_HIST_MAX) });
 }
-const forgetSearch = (q) => Prefs.set({ searchHist: searchHist().filter((x) => x !== q) });
+const forgetSearch = (q) => Prefs.refresh().then(() => Prefs.set({ searchHist: searchHist().filter((x) => x !== q) }));
 pages.search.after = () => {
   const inp = $("#q");
   // 갈래마다 5개까지만 보이고 "모두 보기"로 펼친다. 검색어가 바뀌면 다시 접는다
@@ -788,7 +790,9 @@ pages.search.after = () => {
   const hist = $("#search-hist");
   let hi = -1; // 키보드(↑↓)로 고른 줄
   const hideHist = () => { hist.hidden = true; hi = -1; };
-  const showHist = () => {
+  // 펼칠 때마다 폰에서 최신 기록을 받아 와 다시 그린다 (다른 기기에서 찾은 말도 보이게)
+  const showHist = (fresh) => {
+    if (fresh !== false) Prefs.refresh().then(() => { if (document.activeElement === inp && (!inp.value || !hist.hidden)) showHist(false); });
     const h = searchHist();
     if (!h.length || document.activeElement !== inp) { hideHist(); return; }
     hi = -1;
@@ -801,7 +805,7 @@ pages.search.after = () => {
     inp.value = q; hideHist(); run(); rememberSearch(q);
     if (isMobile()) inp.blur(); else inp.focus(); // 폰은 키보드를 내려 결과가 보이게
   };
-  inp.addEventListener("focus", showHist);
+  inp.addEventListener("focus", () => showHist());
   inp.addEventListener("click", () => { if (hist.hidden) showHist(); });
   inp.addEventListener("input", () => { if (!inp.value) showHist(); else hideHist(); });
   inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp) hideHist(); }, 150));
@@ -822,7 +826,7 @@ pages.search.after = () => {
     e.preventDefault(); e.stopPropagation();
     if (e.target.closest("[data-sh-clear]")) { Prefs.set({ searchHist: [] }); hideHist(); return; }
     const it = e.target.closest(".sh-item"); if (!it) return;
-    if (e.target.closest("[data-sh-del]")) { forgetSearch(it.dataset.q); showHist(); return; }
+    if (e.target.closest("[data-sh-del]")) { it.remove(); forgetSearch(it.dataset.q).then(() => showHist(false)); return; }
     useHist(it.dataset.q);
   });
   // 결과를 눌렀으면(재생·이동·모두 보기) 그 검색어를 기록에 남긴다
