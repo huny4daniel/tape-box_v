@@ -244,7 +244,7 @@ function lpAlbum(a, sub, href) {
   return `<a class="lp wear-${lv}${now ? " now" + (P.playing ? "" : " paused") : ""}" ${href ? `href="${esc(href)}" data-ost="${esc(a.okey || "")}"` : `href="#/album/${encodeURIComponent(a.key)}" data-album="${esc(a.key)}"`}>
     <div class="lp-stage">
       <div class="lp-disc"><div class="lp-center" style="${ph}">${img}</div></div>
-      <div class="lp-sleeve" style="${ph}" data-ini="${esc(U.initial(a.title))}">${img}</div>
+      <div class="lp-sleeve" style="${ph}" data-ini="${esc(U.initial(a.ini || a.title))}">${img}</div>
     </div>
     <div class="lp-meta"><b>${esc(a.title)}</b><span>${esc(sub != null ? sub : (a.year ? a.year + " · " : "") + a.artist)}</span></div>
   </a>`;
@@ -294,7 +294,7 @@ const LIST_FILL = {
     const inOst = new Set(); W.forEach((w) => w.albums.forEach((a) => inOst.add(a.key)));
     const N = A.filter((a) => !inOst.has(a.key));
     const head = (title, n, more) => `<div class="era-head"><h3>${title}<small>${n}</small></h3>${more || ""}</div>`;
-    box.innerHTML = `<div class="artist-groups">${head("OST 앨범", `작품 ${U.num(W.length)}개`, '<a class="era-more" href="#/osts">전체 보기</a>')}<div class="lp-row ost-row" data-hscroll>${W.map(ostCard).join("")}</div>${N.length ? head("일반 앨범", `${U.num(N.length)}장`) + plain(N) : ""}</div>`;
+    box.innerHTML = `<div class="artist-groups">${head("OST 앨범", `작품 ${U.num(W.length)}개`, '<a class="era-more" href="#/osts">전체 보기</a>')}<div class="lp-row ost-row" data-hscroll>${W.map((w) => ostCard(w, true)).join("")}</div>${N.length ? head("일반 앨범", `${U.num(N.length)}장`) + plain(N) : ""}</div>`;
   },
   artists() {
     const hit = qTest(listQ.artists); let R = sortedArtists(); if (hit) R = R.filter(hit);
@@ -458,11 +458,12 @@ function sortWorks(W, how) {
     : s === "plays" ? (a, b) => sum(b) - sum(a)
     : (a, b) => mx(b, (x) => x.addedAt) - mx(a, (x) => x.addedAt));
 }
-// 작품 카드: 대표 앨범(Part 1)의 앨범아트에 작품 이름
-function ostCard(w) {
-  const T = workTracks(w);
-  const a = { key: w.rep.key, okey: w.key, title: w.name, tracks: T, plays: T.reduce((n, t) => n + t.plays, 0) };
-  return lpAlbum(a, `${w.albums.length > 1 ? `앨범 ${w.albums.length}장 · ` : ""}${T.length}곡`, "#/ost/" + encodeURIComponent(w.key));
+// 작품 카드: 대표 앨범(Part 1)의 앨범아트에 작품 이름만. 발매순으로 늘어놓을 때는 아래에 연도(작품 안 가장 최근 앨범, 정렬 기준과 같게)
+const workYear = (w) => Math.max(0, ...w.albums.map((a) => a.year || 0));
+function ostCard(w, withYear) {
+  const T = workTracks(w), y = withYear === true ? workYear(w) : 0;
+  const a = { key: w.rep.key, okey: w.key, title: w.name, ini: w.name.replace(/^『/, ""), tracks: T, plays: T.reduce((n, t) => n + t.plays, 0) };
+  return lpAlbum(a, y ? String(y) : "", "#/ost/" + encodeURIComponent(w.key));
 }
 // 장르 「OST」: 장르 태그가 OST인 곡 + OST 앨범의 곡 (커버 앨범의 곡은 태그가 OST여도 뺀다)
 const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => isOstAlbum(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false)); };
@@ -527,7 +528,7 @@ pages.osts = () => {
   return `<div class="page">
     <div class="section-head with-tool" style="margin-top:8px"><div><h2 style="font-size:30px">OST 앨범</h2><p>작품 ${U.num(W.length)}개 · 앨범 ${U.num(W.reduce((n, w) => n + w.albums.length, 0))}장</p></div>
     <div class="head-tools"><label class="select"><select data-act="lib-sort" data-k="osts">${OST_SORTS.map(([k, n]) => `<option value="${k}"${k === how ? " selected" : ""}>${n}</option>`).join("")}</select></label></div></div>
-    ${W.length ? `<div class="lp-grid">${W.map(ostCard).join("")}</div>` : `<div class="empty"><b>OST 앨범이 없어요</b>앨범 제목에 OST가 들어 있으면 여기에 모여요.</div>`}
+    ${W.length ? `<div class="lp-grid">${W.map((w) => ostCard(w, how === "release")).join("")}</div>` : `<div class="empty"><b>OST 앨범이 없어요</b>앨범 제목에 OST가 들어 있으면 여기에 모여요.</div>`}
   </div>`;
 };
 // OST 작품 하나: Part 1, 2, 3… 앨범을 모두

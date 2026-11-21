@@ -269,11 +269,11 @@ test("OST: 시즌이 달라도 한 작품, 대표는 첫 시즌", () => {
     "Bridgerton Season Two (Covers from the Netflix Original Series)", "Bridgerton (Music from the Netflix Original Series)", "슬기로운 의사생활 시즌2 OST Part 3", "슬기로운 의사생활 OST Part 1"].map((title, i) => ({ key: "k" + i, title }));
   const W = Ost.group(A);
   assert.equal(W.length, 2);
-  const b = W.find((w) => w.name === "Bridgerton OST");
+  const b = W.find((w) => w.name === "『Bridgerton』");
   assert.equal(b.albums.length, 5);
   assert.equal(b.albums[b.albums.length - 1].title.includes("Season"), true, "시즌 순서");
   assert.equal(Ost.seasonOf(b.rep.title), null, "대표는 시즌 표시 없는 첫 시즌 앨범");
-  const s = W.find((w) => w.name === "슬기로운 의사생활 OST");
+  const s = W.find((w) => w.name === "『슬기로운 의사생활』");
   eq(s.albums.map((a) => a.key), ["k6", "k5"]);
   assert.equal(Ost.seasonOf("Bridgerton Season Two"), 2);
   assert.equal(Ost.seasonOf("슬기로운 의사생활 시즌2"), 2);
@@ -284,26 +284,26 @@ test("OST: 속편 번호는 다른 작품, 표시 없는 앨범도 같은 작품
     "Guardians of the Galaxy Vol. 2 (Original Score)", "Guardians Of The Galaxy Awesome Mix Vol. 2", "Guardians of the Galaxy: Awesome Mix, Vol. 1",
     "Guardians of the Galaxy Vol. 3: Awesome Mix Vol. 3", "Dance Mix", "Frozen (Original Motion Picture Soundtrack) Vol.2", "Frozen (Original Motion Picture Soundtrack)"].map((title, i) => ({ key: "k" + i, title }));
   const W = Ost.group(A), of = (name) => W.find((w) => w.name === name);
-  eq(of("Guardians of the Galaxy OST").albums.map((a) => a.key).sort(), ["k0", "k1", "k4"], "1편: 표시 없는 Awesome Mix Vol. 1도 함께");
-  eq(of("Guardians of the Galaxy Vol. 2 OST").albums.map((a) => a.key).sort(), ["k2", "k3"], "2편: Awesome Mix Vol. 2는 2편 것");
+  eq(of("『Guardians of the Galaxy』").albums.map((a) => a.key).sort(), ["k0", "k1", "k4"], "1편: 표시 없는 Awesome Mix Vol. 1도 함께");
+  eq(of("『Guardians of the Galaxy Vol. 2』").albums.map((a) => a.key).sort(), ["k2", "k3"], "2편: Awesome Mix Vol. 2는 2편 것");
   assert.equal(W.some((w) => w.albums.some((a) => a.key === "k5")), false, "3편은 표시 있는 앨범이 없어 잡히지 않음");
   assert.equal(W.some((w) => w.albums.some((a) => a.key === "k6")), false);
-  eq(of("Frozen OST").albums.map((a) => a.key).sort(), ["k7", "k8"], "OST 표시 뒤의 Vol은 같은 작품의 몇 번째 앨범");
+  eq(of("『Frozen』").albums.map((a) => a.key).sort(), ["k7", "k8"], "OST 표시 뒤의 Vol은 같은 작품의 몇 번째 앨범");
   // 직접 지정: 뺀 앨범은 빠지고, 넣은 앨범은 표시가 없어도 들어간다
   const W2 = Ost.group(A, { k1: false, k6: true, k5: true });
   assert.equal(W2.some((w) => w.albums.some((a) => a.key === "k1")), false);
   assert.equal(W2.some((w) => w.albums.some((a) => a.key === "k6")), true);
-  assert.equal(W2.some((w) => w.name === "Guardians of the Galaxy Vol. 3 OST"), true);
+  assert.equal(W2.some((w) => w.name === "『Guardians of the Galaxy Vol. 3』"), true);
 });
 test("OST: 같은 작품의 Part를 하나로, 대표는 Part 1", () => {
   const { Ost } = load();
   const A = ["호텔 델루나 (Hotel Del Luna) OST Part 2", "호텔 델루나 OST Part 1", "호텔 델루나 OST Part 3", "100일의 거짓말 OST Part.2", "100일의 거짓말 OST Part.3", "보통 앨범", "OST", "O.S.T"]
     .map((title, i) => ({ key: "k" + i, title }));
   const W = Ost.group(A);
-  const hotel = W.find((w) => w.name === "호텔 델루나 OST");
+  const hotel = W.find((w) => w.name === "『호텔 델루나』");
   eq(hotel.albums.map((a) => a.key), ["k1", "k0", "k2"]);
   assert.equal(hotel.rep.key, "k1");
-  const lie = W.find((w) => w.name === "100일의 거짓말 OST");
+  const lie = W.find((w) => w.name === "『100일의 거짓말』");
   assert.equal(lie.rep.key, "k3", "Part 1이 없으면 가장 작은 번호");
   assert.equal(W.length, 4, "작품 이름이 없는 앨범은 따로따로");
   assert.equal(W.some((w) => w.albums.some((a) => a.title === "보통 앨범")), false);

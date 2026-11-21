@@ -4,7 +4,7 @@
 //      · 「Original … Score」 · 「from the … Series/Film/Movie/Motion Picture/Drama」 (Bridgerton (Covers from the Netflix Original Series) 등)
 //    커버 앨범은 뺀다: 제목에 「커버」가 있거나, 「Cover」 낱말이 있는데 작품에 딸렸다는 표시(from the … Series 등)가 없으면
 //    (Discover처럼 다른 낱말 속의 cover는 커버가 아님)
-//  - 작품 이름: 제목에서 OST 표시(괄호째)와 그 뒤(Part·Vol 번호 등)를 떼어 낸 앞부분
+//  - 작품 이름: 제목에서 OST 표시(괄호째)와 그 뒤(Part·Vol 번호 등)를 떼어 낸 앞부분. 화면에는 『작품 이름』으로
 //    묶는 열쇠는 괄호 속 글·시즌 표시·띄어쓰기·기호를 빼고 만든다 → 「호텔 델루나 (Hotel Del Luna) OST Part.2」와 「호텔 델루나 OST Part 1」,
 //    「Bridgerton Season Two (Covers …)」와 「Bridgerton (Covers …)」가 각각 한 작품이 된다
 //  - 대표 앨범(앨범아트·이름): 가장 앞 시즌의 Part 1, 없으면 번호가 가장 작은 Part, 그것도 없으면 번호 없는 앨범
@@ -126,7 +126,7 @@ const Ost = (() => {
       const base = workName(rep.title);
       w.albums = parts.map((x) => x.a);
       w.rep = rep;
-      w.name = (base ? displayName(base) : rep.title) + (base ? " OST" : "");
+      w.name = base ? `『${displayName(base)}』` : rep.title; // 작품 이름은 겹낫표로 (안쪽 공백 없이). 작품 이름을 못 뽑았으면 앨범 제목 그대로
       out.push(w);
     }
     return out;
