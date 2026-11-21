@@ -324,7 +324,8 @@ const LIST_FILL = {
     const AB = allBoxes();
     const B = tapeSorted(hit ? AB.filter((b) => nameHit(b.name) || boxTapes(b).some((pl) => nameHit(pl.name))) : AB, true);
     sub.textContent = hit ? `찾은 상자 ${B.length}개` : AB.length ? `${AB.length}개 · 아래 테이프를 끌어다 상자에 넣을 수 있어요` : "「새 상자」로 만들어 테이프를 나눠 담아 두세요";
-    grid.innerHTML = B.length ? `<div class="tape-grid box-grid">${B.map(boxItem).join("")}</div>` : hit ? `<div class="empty" style="padding:24px"><b>찾는 상자가 없어요</b></div>` : "";
+    // 상자는 옆으로 넘기는 판: PC는 두 줄, 폰은 세 줄 두 칸씩 보이고 양옆 화살표로 넘긴다
+    grid.innerHTML = B.length ? `<div class="tape-grid box-grid box-rows" data-hscroll>${B.map(boxItem).join("")}</div>` : hit ? `<div class="empty" style="padding:24px"><b>찾는 상자가 없어요</b></div>` : "";
   },
 };
 // 검색어를 바꿀 때는 목록 부분만 다시 그린다 (입력칸 포커스가 그대로 남게)

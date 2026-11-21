@@ -4,6 +4,14 @@
 /* ───────── 테이프 ───────── */
 /* PC: 한 줄에 많아야 5개 (창이 좁으면 칸이 220px 밑으로 줄지 않게 4·3개로) */
 .tape-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 64px) / 5)), 1fr)); gap: 20px 16px; padding: 4px 0 12px; }
+/* PC 나의 테이프 및 상자의 상자: 두 줄로 놓고 옆으로 넘긴다 (칸 폭은 위 격자와 같게, 위로 들리는 효과가 잘리지 않게 위 여백) */
+.tape-grid.box-rows { grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-template-columns: none; grid-auto-columns: max(220px, calc((100% - 64px) / 5)); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding-top: 10px; }
+.tape-grid.box-rows::-webkit-scrollbar { display: none; }
+/* 폰: 세 줄 두 칸이 한 판. 손가락으로 밀면 두 칸씩 딱 맞게 멈춘다 */
+@media (max-width: 820px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .tape-grid.box-rows { grid-template-rows: repeat(3, auto); grid-auto-columns: calc((100% - 10px) / 2); scroll-snap-type: x mandatory; }
+  .tape-grid.box-rows > .tbox:nth-child(6n + 1) { scroll-snap-align: start; }
+}
 
 .tape {
   --p: .3; /* 재생 진행도: 왼쪽 릴 → 오른쪽 릴로 테이프가 옮겨 감 */
