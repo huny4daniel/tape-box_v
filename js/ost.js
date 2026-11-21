@@ -1,19 +1,37 @@
-// OST: 앨범 제목으로 OST 앨범을 가려내고, 같은 작품의 여러 앨범(Part 1, 2, 3…)을 작품 하나로 묶는다
-//  - OST 앨범: 제목에 「OST」라는 낱말이 있거나(Ghost처럼 다른 낱말 속의 ost는 아님), original·sound·track이 모두 들어 있음
-//    단, 제목에 「커버」(Cover 낱말)가 있으면 OST를 다시 부른 커버 앨범으로 보고 뺀다 (Discover처럼 다른 낱말 속의 cover는 아님)
-//  - 작품 이름: 제목에서 OST·Original Soundtrack 표시와 그 뒤(Part·Vol 번호 등)를 떼어 낸 앞부분
-//    「호텔 델루나 (Hotel Del Luna) OST Part.2」와 「호텔 델루나 OST Part 1」이 한 작품이 되도록, 묶는 열쇠는 괄호 속 글과 띄어쓰기·기호를 빼고 만든다
-//  - 대표 앨범(앨범아트·이름): Part 1, 없으면 번호가 가장 작은 Part, 그것도 없으면 번호 없는 앨범
+// OST: 앨범 제목으로 드라마·영화 OST 앨범을 가려내고, 같은 작품의 여러 앨범(Part 1, 2, 3…·시즌별)을 작품 하나로 묶는다
+//  - OST 앨범: 제목에 작품에 딸린 음악이라는 표시가 있음
+//      「OST」 낱말(Ghost처럼 다른 낱말 속의 ost는 아님) · original·sound·track이 모두 들어 있음 · 「Soundtrack」 낱말
+//      · 「Original … Score」 · 「from the … Series/Film/Movie/Motion Picture/Drama」 (Bridgerton (Covers from the Netflix Original Series) 등)
+//    커버 앨범은 뺀다: 제목에 「커버」가 있거나, 「Cover」 낱말이 있는데 작품에 딸렸다는 표시(from the … Series 등)가 없으면
+//    (Discover처럼 다른 낱말 속의 cover는 커버가 아님)
+//  - 작품 이름: 제목에서 OST 표시(괄호째)와 그 뒤(Part·Vol 번호 등)를 떼어 낸 앞부분
+//    묶는 열쇠는 괄호 속 글·시즌 표시·띄어쓰기·기호를 빼고 만든다 → 「호텔 델루나 (Hotel Del Luna) OST Part.2」와 「호텔 델루나 OST Part 1」,
+//    「Bridgerton Season Two (Covers …)」와 「Bridgerton (Covers …)」가 각각 한 작품이 된다
+//  - 대표 앨범(앨범아트·이름): 가장 앞 시즌의 Part 1, 없으면 번호가 가장 작은 Part, 그것도 없으면 번호 없는 앨범
 "use strict";
 const Ost = (() => {
   const OST_WORD = /(^|[^a-z0-9])o\.?s\.?t\.?(?=$|[^a-z0-9])/i;
-  const COVER = /커버|(^|[^a-z0-9])covers?(?=$|[^a-z0-9])/i;
-  const isOst = (title) => {
-    const s = String(title || "");
-    if (COVER.test(s)) return false;
-    if (OST_WORD.test(s)) return true;
+  const SOUNDTRACK = /(^|[^a-z0-9])sound\s*-?\s*tracks?(?=$|[^a-z0-9])/i;
+  const SCORE = /original\s+(?:[a-z]+\s+){0,3}score(?=$|[^a-z0-9])/i;
+  // 작품에 딸렸다는 표시: from (the) … Series / Film / Movie / Motion Picture / Drama / TV Show
+  const FROM_WORK = /(^|[^a-z0-9])from\s+(?:the\s+)?(?:[^()\[\]]{0,40}?\s)?(?:series|film|movie|motion\s+picture|drama|tv\s+show)(?=$|[^a-z0-9])/i;
+  const KO_COVER = /커버/;
+  const EN_COVER = /(^|[^a-z0-9])covers?(?=$|[^a-z0-9])/i;
+
+  // 작품 음악이라는 표시가 있는지 (커버 여부는 따로)
+  const marked = (s) => {
+    if (/^\s*sound\s*-?\s*tracks?\s*$/i.test(s)) return false; // 제목이 「Soundtrack」 한 낱말뿐이면 앨범 이름일 뿐
+    if (OST_WORD.test(s) || SOUNDTRACK.test(s) || SCORE.test(s) || FROM_WORK.test(s)) return true;
     const l = s.toLowerCase();
     return l.includes("original") && l.includes("sound") && l.includes("track");
+  };
+  const isCover = (title) => {
+    const s = String(title || "");
+    return KO_COVER.test(s) || (EN_COVER.test(s) && !FROM_WORK.test(s));
+  };
+  const isOst = (title) => {
+    const s = String(title || "");
+    return marked(s) && !isCover(s);
   };
   // 장르 태그가 OST인 곡도 「OST」 장르에 넣는다 (Soundtrack·사운드트랙 등)
   const isOstGenre = (g) => /^(o\.?s\.?t\.?|(original\s*)?(motion\s*picture\s*)?sound\s*tracks?|사운드\s*트랙|영화\s*음악|드라마\s*음악)$/i.test(String(g || "").trim());
@@ -23,14 +41,27 @@ const Ost = (() => {
     const m = String(title || "").match(/(?:part|pt|vol(?:ume)?|파트)\s*\.?\s*(\d+)/i) || String(title || "").match(/o\.?s\.?t\.?\s*(\d+)\s*$/i);
     return m ? +m[1] : null;
   }
+  // 시즌 번호 (없으면 null): Season 2 · Season Two · 시즌2 · S2
+  const NUM_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  const SEASON_SRC = "(^|[^a-z0-9])season\\s*(\\d+|one|two|three|four|five|six|seven|eight|nine|ten)(?=$|[^a-z0-9])|시즌\\s*(\\d+)|(^|[^a-z0-9])s(\\d{1,2})(?=$|[^a-z0-9])";
+  function seasonOf(title) {
+    const m = new RegExp(SEASON_SRC, "i").exec(String(title || ""));
+    if (!m) return null;
+    const v = (m[2] || m[3] || m[5] || "").toLowerCase();
+    return NUM_WORDS[v] || +v || null;
+  }
+  const noSeason = (s) => String(s || "").replace(new RegExp(SEASON_SRC, "gi"), (m, a, b, c, d) => (a || d || "") + " ");
+
+  // 괄호 한 쌍 (여러 모양)
+  const BRACKET = /[\(\[\{（［【〈<]([^\)\]\}）］】〉>]*)[\)\]\}）］】〉>]/g;
 
   // 작품 이름 (화면에 보일 글). 못 뽑으면 빈 글
   function workName(title) {
     let s = String(title || "");
-    // OST 표시만 든 괄호는 통째로 뺀다: (Original Motion Picture Soundtrack), [OST] 등
-    s = s.replace(/[\(\[\{（［【〈<]([^\)\]\}）］】〉>]*)[\)\]\}）］】〉>]/g, (m, inner) => (isOst(inner) || /^\s*(original\s+)?(motion\s+picture\s+)?(sound\s*track|o\.?s\.?t\.?)/i.test(inner) ? " " : m));
-    // OST·Original 앞까지만
-    const cut = s.search(/(^|[^a-z0-9])(o\.?s\.?t\.?(?=$|[^a-z0-9])|original\b|soundtrack\b)/i);
+    // OST 표시가 든 괄호는 통째로 뺀다: (Original Motion Picture Soundtrack), (Covers from the Netflix Original Series), [OST] 등
+    s = s.replace(BRACKET, (m, inner) => (marked(inner) || /^\s*(original\s+)?(motion\s+picture\s+)?(sound\s*track|o\.?s\.?t\.?)/i.test(inner) ? " " : m));
+    // OST·Original·Soundtrack·Music from … 앞까지만
+    const cut = s.search(/(^|[^a-z0-9])(o\.?s\.?t\.?(?=$|[^a-z0-9])|original\b|sound\s*-?\s*tracks?\b|(?:music|songs|covers?)\s+from\b|from\s+the\b)/i);
     if (cut > 0) s = s.slice(0, cut + (/[^a-z0-9]/i.test(s[cut]) ? 1 : 0));
     else if (cut === 0) s = s.replace(/^\s*(o\.?s\.?t\.?|original\s+(motion\s+picture\s+)?sound\s*track)\s*/i, "");
     // 남은 Part 번호·이음표 정리
@@ -40,16 +71,16 @@ const Ost = (() => {
     s = s.replace(/\s*[\(\[\{（［【〈<]\s*$/, "").trim();
     return /\p{L}/u.test(s) ? s : ""; // 숫자·기호만 남았으면(「Original Sound Track 1」) 작품 이름이 없는 것
   }
-  // 묶는 열쇠: 괄호 속 글(영문 병기·방송사 표기 등)과 띄어쓰기·기호를 빼고 소문자로
+  // 묶는 열쇠: 괄호 속 글(영문 병기·방송사 표기 등)·시즌 표시·띄어쓰기·기호를 빼고 소문자로
   function keyOf(name) {
-    const noParen = String(name || "").replace(/[\(\[\{（［【〈<][^\)\]\}）］】〉>]*[\)\]\}）］】〉>]/g, " ");
-    const k = noParen.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    const base = noSeason(String(name || "").replace(BRACKET, " "));
+    const k = base.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
     return k || String(name || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   }
-  // 화면 이름: 괄호 속 글은 빼고 (다 빼면 비면 그대로)
-  const displayName = (name) => String(name || "").replace(/\s*[\(\[\{（［【〈<][^\)\]\}）］】〉>]*[\)\]\}）］】〉>]\s*/g, " ").replace(/\s+/g, " ").trim() || String(name || "").trim();
+  // 화면 이름: 괄호 속 글·시즌 표시는 빼고 (다 빼서 비면 그대로)
+  const displayName = (name) => noSeason(String(name || "").replace(BRACKET, " ")).replace(/[\s\-–—:·,~|/]+$/g, "").replace(/\s+/g, " ").trim() || String(name || "").trim();
 
-  // albums: [{ key, title, ... }] → 작품 목록 [{ key, name, albums(Part 순), rep(대표 앨범) }]
+  // albums: [{ key, title, ... }] → 작품 목록 [{ key, name, albums(시즌·Part 순), rep(대표 앨범) }]
   // 작품 이름을 못 뽑은 앨범(제목이 「OST」뿐 등)은 앨범 하나가 작품 하나
   function group(albums) {
     const by = new Map();
@@ -63,10 +94,11 @@ const Ost = (() => {
     }
     const out = [];
     for (const w of by.values()) {
-      const parts = w.albums.map((a) => ({ a, p: partOf(a.title) }));
-      parts.sort((x, y) => (x.p == null ? 0 : x.p) - (y.p == null ? 0 : y.p) || String(x.a.title).localeCompare(String(y.a.title)));
-      const numbered = parts.filter((x) => x.p != null).sort((x, y) => x.p - y.p);
-      const rep = (parts.find((x) => x.p === 1) || numbered[0] || parts[0]).a;
+      const parts = w.albums.map((a) => ({ a, s: seasonOf(a.title) || 1, p: partOf(a.title) }));
+      parts.sort((x, y) => x.s - y.s || (x.p == null ? 0 : x.p) - (y.p == null ? 0 : y.p) || String(x.a.title).localeCompare(String(y.a.title)));
+      const first = parts.filter((x) => x.s === parts[0].s); // 가장 앞 시즌
+      const numbered = first.filter((x) => x.p != null).sort((x, y) => x.p - y.p);
+      const rep = (first.find((x) => x.p === 1) || numbered[0] || first[0]).a;
       const base = workName(rep.title);
       w.albums = parts.map((x) => x.a);
       w.rep = rep;
@@ -76,7 +108,6 @@ const Ost = (() => {
     return out;
   }
 
-  const isCover = (title) => COVER.test(String(title || ""));
-  return { isOst, isCover, isOstGenre, partOf, workName, keyOf, displayName, group };
+  return { isOst, isCover, isOstGenre, partOf, seasonOf, workName, keyOf, displayName, group };
 })();
 if (typeof window !== "undefined") window.Ost = Ost;

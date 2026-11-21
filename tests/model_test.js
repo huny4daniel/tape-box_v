@@ -247,6 +247,10 @@ test("OST: 제목으로 가려내기", () => {
   for (const t of ["100일의 거짓말 OST Part.1", "도깨비OST Pt.3", "Frozen (Original Motion Picture Soundtrack)", "La La Land Original Sound Track", "[OST] 그 해 우리는", "O.S.T"]) assert.equal(Ost.isOst(t), true, t);
   for (const t of ["Ghost Stories", "Sound of Silence", "Lost Stars", "Postcard", "Original", "도깨비 OST 커버", "드라마 OST 피아노커버 모음", "Frozen OST (Cover)", "OST Covers Vol.1"]) assert.equal(Ost.isOst(t), false, t);
   assert.equal(Ost.isOst("Discover OST Part.1"), true, "다른 낱말 속 cover는 커버가 아님");
+  // 드라마·영화에 딸린 앨범: 커버여도 작품 표시가 있으면 OST
+  for (const t of ["Bridgerton (Covers from the Netflix Original Series)", "Bridgerton (Music from the Netflix Original Series)", "Bridgerton Season 3 (Soundtrack from the Netflix Series)",
+    "Dune (Original Motion Picture Score)", "Interstellar (Original Motion Picture Soundtrack)"]) assert.equal(Ost.isOst(t), true, t);
+  for (const t of ["Music from the Heart", "Soundtrack", "Piano Covers Vol.1"]) assert.equal(Ost.isOst(t), false, t);
 });
 test("OST: 작품 이름과 Part 번호", () => {
   const { Ost } = load();
@@ -258,6 +262,21 @@ test("OST: 작품 이름과 Part 번호", () => {
   assert.equal(Ost.partOf("도깨비 OST Part 10"), 10);
   assert.equal(Ost.partOf("도깨비OST Pt.3"), 3);
   assert.equal(Ost.partOf("눈물의 여왕 OST"), null);
+});
+test("OST: 시즌이 달라도 한 작품, 대표는 첫 시즌", () => {
+  const { Ost } = load();
+  const A = ["Bridgerton Season Three (Covers from the Netflix Original Series)", "Bridgerton (Covers from the Netflix Original Series)", "Bridgerton Season 3 (Soundtrack from the Netflix Series)",
+    "Bridgerton Season Two (Covers from the Netflix Original Series)", "Bridgerton (Music from the Netflix Original Series)", "슬기로운 의사생활 시즌2 OST Part 3", "슬기로운 의사생활 OST Part 1"].map((title, i) => ({ key: "k" + i, title }));
+  const W = Ost.group(A);
+  assert.equal(W.length, 2);
+  const b = W.find((w) => w.name === "Bridgerton OST");
+  assert.equal(b.albums.length, 5);
+  assert.equal(b.albums[b.albums.length - 1].title.includes("Season"), true, "시즌 순서");
+  assert.equal(Ost.seasonOf(b.rep.title), null, "대표는 시즌 표시 없는 첫 시즌 앨범");
+  const s = W.find((w) => w.name === "슬기로운 의사생활 OST");
+  eq(s.albums.map((a) => a.key), ["k6", "k5"]);
+  assert.equal(Ost.seasonOf("Bridgerton Season Two"), 2);
+  assert.equal(Ost.seasonOf("슬기로운 의사생활 시즌2"), 2);
 });
 test("OST: 같은 작품의 Part를 하나로, 대표는 Part 1", () => {
   const { Ost } = load();
