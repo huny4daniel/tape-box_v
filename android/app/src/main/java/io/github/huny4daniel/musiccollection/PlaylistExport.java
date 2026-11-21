@@ -35,6 +35,7 @@ import java.util.concurrent.Executors;
  *  - 다른 하위 폴더로 옮기면 → 그 이름의 상자로 (폴더 바로 아래로 옮기면 상자에서 뺀다) / 상자 폴더 이름을 바꾸면 → 상자 이름
  *  - 새 재생목록 파일을 넣으면 → 새 테이프 (하위 폴더에 넣었으면 그 상자에)
  *  - 파일을 지우면 → 테이프는 지우지 않고 파일을 다시 만든다 (폴더가 잠깐 안 보이는 것만으로 테이프가 사라지지 않게. 테이프는 앱에서 지운다)
+ *  - 앱에서 테이프를 지우면 → 그 파일은 새 테이프로 되살리지 않고 다음 저장 때 지운다
  *  - 앱과 파일이 둘 다 바뀌었으면 → 나중에 바뀐 쪽을 따른다 (테이프 단위)
  *  - 히스토리 상자 파일은 기록에서 만드는 것이라 밖에서 고쳐도 다음 저장 때 되돌아간다
  */
@@ -213,7 +214,10 @@ final class PlaylistExport {
             for (String line : f.text.split("\\r?\\n|\\r")) if (line.startsWith(MARK)) { f.mark = line.substring(MARK.length()).trim(); break; }
             if (f.mark == null) {
                 String known = idByDoc.get(f.doc);
-                if (known != null && !known.startsWith("hist-") && db.playlist(known) != null) f.mark = known;
+                if (known != null && !known.startsWith("hist-")) {
+                    if (db.playlist(known) == null) continue; // 앱에서 지운 테이프의 파일 → 다시 만들지 않는다 (다음 저장 때 파일을 지운다)
+                    f.mark = known;
+                }
             }
             if (f.mark == null || f.mark.startsWith("hist-")) { if (f.mark == null) fresh.add(f); continue; }
             Found had = byMark.get(f.mark);
@@ -229,7 +233,11 @@ final class PlaylistExport {
         for (Map.Entry<String, Found> en : byMark.entrySet()) {
             String id = en.getKey(); Found f = en.getValue();
             JSONObject pl = db.playlist(id);
-            if (pl == null) { fresh.add(f); continue; } // 앱에 없는 테이프의 파일(다른 기기에서 가져온 것 등) → 새 테이프로
+            if (pl == null) {
+                // 이 앱이 쓴 기록이 있는 파일이면 앱에서 지운 테이프 → 되살리지 않는다 (다음 저장 때 파일을 지운다)
+                if (!files.has(id)) fresh.add(f); // 기록이 없으면 앱에 없는 테이프의 파일(다른 기기에서 가져온 것 등) → 새 테이프로
+                continue;
+            }
             JSONObject e = files.optJSONObject(id);
             String h = hash(f.text);
             if (e != null && h.equals(e.optString("hash")) && f.path().equals(e.optString("path"))) continue; // 이 앱이 쓴 그대로
