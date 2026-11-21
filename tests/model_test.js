@@ -85,9 +85,53 @@ test("히스토리 상자", () => {
   const box = M.histBox();
   eq([...box.items], ["hist-2026-10"], "곡이 없는 달은 빼고");
   const t = M.histTape("hist-2026-10");
-  assert.equal(t.name, "2026. 10.");
+  assert.equal(t.name, "2026.10.");
   eq([...t.items], ["a", "b"]);
   assert.equal(M.histTape("hist-2020-01"), null);
+});
+
+test("히스토리 상자: 연말 결산이 달별 테이프보다 앞, 결산 카드 값", () => {
+  const w = load();
+  const years = [{ year: "2026", items: ["b", "a"], plays: [["b", 30], ["a", 10], ["gone", 4]], months: { "03": 25, "10": 19 } }, { year: "2025", items: [], plays: [], months: {} }];
+  const M = w.TapeModel(lib({ years }), w.U);
+  eq([...M.histBox().items], ["hist-y2026", "hist-2026-10"], "곡이 없는 해는 빼고, 연말 결산 먼저");
+  assert.equal(M.isYearTape("hist-y2026"), true);
+  assert.equal(M.isYearTape("hist-2026-10"), false);
+  const t = M.histTape("hist-y2026");
+  assert.equal(t.name, "2026년 연말결산");
+  assert.equal(t.year, "2026");
+  assert.equal(M.boxOf("hist-y2026").id, "hist");
+  assert.equal(M.canBox("hist-y2026"), false);
+  const R = M.yearRecap("2026");
+  assert.equal(R.plays, 44, "컬렉션에서 빠진 곡도 횟수는 센다");
+  assert.equal(R.songCount, 3);
+  eq(R.songs.map((x) => x.t.id), ["b", "a"]);
+  assert.equal(R.topMonth, 3);
+  assert.equal(R.months.length, 12);
+  assert.equal(M.yearRecap("1999"), null);
+});
+
+test("조건 테이프: 조건을 모두 만족하는 곡, 순서와 곡 수", () => {
+  const w = load();
+  const L = lib();
+  L.tracks.forEach((t, i) => { t.title = "곡" + (5 - i); t.artist = i < 2 ? "가수A" : "가수B"; t.genre = i % 2 ? "Rock" : "Ballad"; t.year = 2000 + i; t.lg = i < 3 ? "ko" : "ja"; });
+  L.playlists.push({ id: "r1", name: "조건", items: [], rule: { playsMin: 1 } });
+  const M = w.TapeModel(L, w.U);
+  eq(M.ruleItems({ playsMin: 1 }), ["b", "a", "c"], "기본 순서: 많이 들은 순");
+  eq(M.ruleItems({ playsMin: 1, limit: 2 }), ["b", "a"]);
+  eq(M.ruleItems({ lang: "ja", sort: "no" }), ["d", "e"]);
+  eq(M.ruleItems({ artist: "가수a", genre: "rock" }), ["b"], "글자는 대소문자 없이 포함");
+  eq(M.ruleItems({ yearFrom: 2001, yearTo: 2002, sort: "no" }), ["b", "c"]);
+  eq(M.ruleItems({ fav: true, sort: "title" }), ["b", "a"], "제목순 (곡3 < 곡4… 숫자는 수로)");
+  eq(M.ruleItems({ addedDays: 7, sort: "added" }), ["e", "d"]);
+  eq(M.ruleItems({ idleDays: 90, sort: "no" }), ["c", "d", "e"], "90일 넘게 안 들은 곡 + 한 번도 안 들은 곡");
+  eq(M.ruleItems({ ost: true }, (t) => t.id === "c"), ["c"]);
+  eq(M.ruleItems({ playsMax: 0, sort: "no" }), ["d", "e"]);
+  assert.equal(M.isRuleTape("r1"), true);
+  assert.equal(M.canEditTape("r1"), false, "조건 테이프는 곡을 직접 고치지 않는다");
+  assert.equal(M.canEditTape("p1"), true);
+  eq([...M.ruleSummary({ lang: "ja", playsMin: 5, limit: 30 })], ["일본어", "5번 이상 들은 곡", "많이 들은 순 30곡까지"]);
+  eq([...M.ruleSummary({})], ["모든 곡", "많이 들은 순"]);
 });
 
 test("상자 안의 테이프와 어느 상자에 들었는지", () => {

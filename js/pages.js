@@ -434,6 +434,9 @@ function sortedAlbums() {
 }
 // ── OST: 앨범 제목으로 작품마다 묶는다 (js/ost.js). 설정의 「OST 모드」를 켜면 앨범 목록 맨 위에 따로 ──
 const ostMode = () => !!Prefs.get("ostMode", false);
+// 크로스페이드 (폰·PC 같이 적용): 켜짐 여부와 겹치는 길이(1~12초, 기본 6초). 기본은 꺼짐
+const xfOn = () => !!Prefs.get("xfadeOn", false);
+const xfSec = () => Math.max(1, Math.min(12, +Prefs.get("xfadeSec", 6) || 6));
 // 앨범 메뉴에서 직접 넣고 뺀 것 { 앨범 열쇠: true | false } (폰 DB에 두어 폰·PC 같이)
 const ostForce = () => Prefs.get("ostForce", {}) || {};
 let ostCache = { albums: null, force: "", works: [], keys: new Set() };
@@ -698,6 +701,7 @@ function sysTapePage(id) {
     <div class="actions">
       <button class="play-fab" data-act="list-play" data-list="playlist"><i class="ic ic-play"></i></button>
       <button class="icon-btn" data-act="list-shuffle" data-list="playlist" title="셔플 재생"><i class="ic ic-shuffle"></i></button>
+      ${p.year ? `<button class="btn recap-open" data-act="recap" data-year="${esc(p.year)}">결산 카드 보기</button>` : ""}
       ${T.length ? selBtn("playlist") : ""}
     </div>
     ${T.length ? trackList("playlist", T, "index") : `<div class="empty" style="padding:24px"><b>아직 담긴 곡이 없어요</b>기록이 쌓이면 저절로 채워져요.</div>`}
@@ -709,21 +713,23 @@ pages.playlist = (id) => {
   if (!p) return notFound();
   const T = p.items.map((i) => L.byId.get(i)).filter(Boolean);
   $("#topbar-title").textContent = p.name;
-  topMore("pl-more", "테이프 메뉴", null, T.length ? editBtn("pl-edit", plEdit) : "");
+  const rule = p.rule; if (rule) plEdit = false; // 조건 테이프는 곡을 직접 고치지 않는다
+  topMore("pl-more", "테이프 메뉴", null, T.length && !rule ? editBtn("pl-edit", plEdit) : "");
   if (T[0]) tintFromArt(T[0]); else setTint("30 10% 22%");
   return `<div class="page">
     <div class="hero">${heroTape(p, "playlist")}<div class="hero-text">
-      <div class="hero-kicker">테이프${boxOf(p.id) ? ` · <a href="${boxHref(boxOf(p.id))}" class="kicker-box"><i class="ic ic-box"></i>${esc(boxOf(p.id).name)}</a>` : ""}</div><h1 class="${p.name.length > 20 ? "long" : ""}">${esc(p.name)}</h1>
+      <div class="hero-kicker">${rule ? "조건 테이프" : "테이프"}${boxOf(p.id) ? ` · <a href="${boxHref(boxOf(p.id))}" class="kicker-box"><i class="ic ic-box"></i>${esc(boxOf(p.id).name)}</a>` : ""}</div><h1 class="${p.name.length > 20 ? "long" : ""}">${esc(p.name)}</h1>
       ${p.desc ? `<p class="hero-desc">${esc(p.desc)}</p>` : ""}
       <div class="hero-meta"><b>${T.length}곡</b><span class="sep"></span><span>${U.fmtLong(T.reduce((s, t) => s + t.duration, 0))}</span>${p.created ? `<span class="sep"></span><span>${U.fmtDate(p.created)}에 만듦</span>` : ""}</div>
+      ${rule ? `<div class="rule-chips">${ruleSummary(rule).map((x) => `<span>${esc(x)}</span>`).join("")}<button class="rule-edit" data-act="rule-edit">조건 고치기</button></div>` : ""}
     </div></div>
     <div class="actions">
       <button class="play-fab" data-act="list-play" data-list="playlist"><i class="ic ic-play"></i></button>
       <button class="icon-btn" data-act="list-shuffle" data-list="playlist" title="셔플 재생"><i class="ic ic-shuffle"></i></button>
       ${T.length && !plEdit ? selBtn("playlist") : ""}
     </div>
-    ${T.length ? trackList("playlist", T, plEdit ? "edit" : "index") : `<div class="empty" style="padding:24px"><b>아직 비어 있어요</b>아래 「곡 추가하기」로 담거나, 곡 메뉴의 「테이프에 담기」를 써 보세요.</div>`}
-    ${plEdit || !T.length ? `<div class="tracklist"><button class="row add-row" data-act="pl-add-open"><span class="ck off"></span><span class="no"><i class="ic ic-plus"></i></span><span class="t"><b>곡 추가하기</b></span></button></div>` : ""}
+    ${T.length ? trackList("playlist", T, plEdit ? "edit" : "index") : rule ? `<div class="empty" style="padding:24px"><b>조건에 맞는 곡이 없어요</b>「조건 고치기」로 조건을 바꿔 보세요. 기록이 쌓이면 저절로 채워져요.</div>` : `<div class="empty" style="padding:24px"><b>아직 비어 있어요</b>아래 「곡 추가하기」로 담거나, 곡 메뉴의 「테이프에 담기」를 써 보세요.</div>`}
+    ${!rule && (plEdit || !T.length) ? `<div class="tracklist"><button class="row add-row" data-act="pl-add-open"><span class="ck off"></span><span class="no"><i class="ic ic-plus"></i></span><span class="t"><b>곡 추가하기</b></span></button></div>` : ""}
   </div>`;
 };
 // 상세 화면 맨 위 줄(뒤로 버튼 줄) 오른쪽 끝의 점 세 개 메뉴. pre는 그 왼쪽에 붙는 버튼(편집 등)
@@ -798,6 +804,23 @@ document.addEventListener("pointerdown", (e) => {
   window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
 }, true);
 
+// 조건 테이프의 곡을 지금 기록으로 다시 채운다. 바뀐 테이프만 폰에 쓴다 (폰·PC가 같은 조건으로 같은 값을 낸다)
+function refreshRuleTapes() {
+  if (!L.tracks.length || !L.playlists.some((p) => p.rule)) return false; // 라이브러리를 못 읽었을 때 테이프를 비우지 않게
+  const isOst = ruleOst();
+  let changed = false;
+  for (const p of L.playlists) {
+    if (!p.rule) continue;
+    const items = ruleItems(p.rule, isOst);
+    if (items.length === p.items.length && items.every((id, i) => id === p.items[i])) continue;
+    p.items = items; changed = true;
+    API.updatePlaylist(p.id, { items }).catch(() => {});
+  }
+  if (changed) renderSidebar();
+  return changed;
+}
+// 조건 테이프의 「OST」 조건: 장르 OST와 같은 기준 (OST 앨범 고르기 포함)
+function ruleOst() { const s = new Set(ostTracks().map((x) => x.id)); return (t) => s.has(t.id); }
 function savePlaylist(p, patch, quiet) {
   Object.assign(p, patch, { updated: Date.now() });
   renderSidebar();
@@ -1024,7 +1047,7 @@ pages.library = () => {
   const sub = [loose.length ? `테이프 ${U.num(loose.length)}개` : "", B.length ? `상자 ${U.num(B.length)}개` : ""].filter(Boolean).join(" · ");
   return `<div class="page">
     <div class="section-head" style="margin-top:4px"><h2 style="font-size:26px">라이브러리</h2><button class="icon-btn" data-act="new-playlist" title="새 테이프"><i class="ic ic-plus"></i></button></div>
-    ${section("나의 테이프 및 상자", sub, `<div class="tape-row lib-shelf${loose.length ? "" : " boxes-first"}" data-hscroll>${loose.slice(0, ROW_MAX).map(tapeItem).join("")}${B.map(boxItem).join("")}<button class="tape-new" data-act="new-playlist"><i class="ic ic-plus"></i><span>새 테이프 만들기</span></button></div>`, "#/playlists")}
+    ${section("테이프 & 상자", sub, `<div class="tape-row lib-shelf${loose.length ? "" : " boxes-first"}" data-hscroll>${loose.slice(0, ROW_MAX).map(tapeItem).join("")}${B.map(boxItem).join("")}<button class="tape-new" data-act="new-playlist"><i class="ic ic-plus"></i><span>새 테이프 만들기</span></button></div>`, "#/playlists")}
     ${section("앨범", `${U.num(albums.length)}장`, `<div class="lp-row" data-hscroll>${albums.slice(0, ROW_MAX).map((a) => lpAlbum(a)).join("")}</div>`, "#/albums")}
     ${section("아티스트", `${U.num(artists.length)}명`, `<div class="shelf scroll artist-row" data-hscroll>${artists.slice(0, ROW_MAX).map(artistCard).join("")}</div>`, "#/artists")}
   </div>`;
@@ -1040,12 +1063,12 @@ pages["recent-tapes"] = () => {
 };
 // 나의 테이프 (재생목록 모음)
 pages.playlists = () => {
-  $("#topbar-title").textContent = "나의 테이프 및 상자";
+  $("#topbar-title").textContent = "테이프 & 상자";
   return `<div class="page">
-    <div class="section-head" style="margin-top:8px"><div><h2 style="font-size:30px">나의 테이프 및 상자</h2><p>테이프 ${sortedTapes().length}개${L.boxes.length ? ` · 상자 ${L.boxes.length}개` : ""}</p></div></div>
+    <div class="section-head" style="margin-top:8px"><div><h2 style="font-size:30px">테이프 &amp; 상자</h2><p>테이프 ${sortedTapes().length}개${L.boxes.length ? ` · 상자 ${L.boxes.length}개` : ""}</p></div></div>
     <div class="section-head grid-head"><div><h2>상자</h2><p id="box-sub"></p></div><div class="head-tools"><button class="btn head-new" data-act="new-box"><i class="ic ic-box"></i>새 상자</button>${headSearch("boxes")}${tapeSortSel("boxes")}</div></div>
     <div id="box-grid"></div>
-    <div class="section-head grid-head"><div><h2>테이프</h2><p id="tape-sub"></p></div><div class="head-tools"><button class="btn head-new" data-act="new-playlist"><i class="ic ic-plus"></i>새 테이프</button>${headSearch("playlists")}${tapeSortSel("playlists")}</div></div>
+    <div class="section-head grid-head"><div><h2>테이프</h2><p id="tape-sub"></p></div><div class="head-tools"><button class="btn head-new" data-act="new-playlist"><i class="ic ic-plus"></i>새 테이프</button><button class="btn head-new" data-act="new-rule" title="조건을 걸어 두면 곡이 저절로 채워지는 테이프"><i class="ic ic-stack"></i>조건 테이프</button>${headSearch("playlists")}${tapeSortSel("playlists")}</div></div>
     <div id="tape-grid"></div>
   </div>`;
 };
@@ -1063,20 +1086,29 @@ pages.box = (id) => {
   const dur = ids.reduce((s, i) => s + (L.byId.get(i).duration || 0), 0);
   return `<div class="page">
     <div class="hero"><div class="hero-tape"${b.system ? "" : ` data-unbox="${esc(b.id)}"`}>${tbox(b, { big: true, attrs: `data-act="list-play" data-list="box" title="상자 통째로 재생"` })}</div><div class="hero-text">
-      <div class="hero-kicker">${b.history ? "히스토리 상자 · 달마다 가장 많이 들은 30곡" : b.system ? "시스템 상자 · 기록으로 저절로 채워져요" : "테이프 상자"}</div><h1 class="${b.name.length > 20 ? "long" : ""}">${esc(b.name)}</h1>
+      <div class="hero-kicker">${b.history ? "히스토리 상자 · 해마다·달마다 가장 많이 들은 30곡" : b.system ? "시스템 상자 · 기록으로 저절로 채워져요" : "테이프 상자"}</div><h1 class="${b.name.length > 20 ? "long" : ""}">${esc(b.name)}</h1>
       <div class="hero-meta"><b>테이프 ${T.length}개</b><span class="sep"></span><span>${U.num(ids.length)}곡</span>${dur ? `<span class="sep"></span><span>${U.fmtLong(dur)}</span>` : ""}</div>
     </div></div>
     <div class="actions">
       <button class="play-fab" data-act="list-play" data-list="box" title="상자 통째로 재생"><i class="ic ic-play"></i></button>
       <button class="icon-btn" data-act="list-shuffle" data-list="box" title="셔플 재생"><i class="ic ic-shuffle"></i></button>
     </div>
-    ${b.system ? (T.length ? (boxEdit && b.id === SYS_BOX ? editGrid(b, T, false) : `<div class="tape-grid">${T.map(tapeItem).join("")}</div>`) : `<div class="empty" style="padding:24px"><b>아직 기록이 없어요</b>${b.history ? "이번 달부터 곡을 들을 때마다 기록해서, 그 달에 가장 많이 들은 30곡을 테이프로 남겨요." : ""}</div>`)
+    ${b.system ? (T.length ? (boxEdit && b.id === SYS_BOX ? editGrid(b, T, false) : b.history ? histGroups(T) : `<div class="tape-grid">${T.map(tapeItem).join("")}</div>`) : `<div class="empty" style="padding:24px"><b>아직 기록이 없어요</b>${b.history ? "이번 달부터 곡을 들을 때마다 기록해서, 그 달에 가장 많이 들은 30곡을 테이프로 남겨요." : ""}</div>`)
       : !T.length ? `<div class="empty" style="padding:24px"><b>아직 빈 상자예요</b>아래 「테이프 추가하기」로 골라 넣거나, 테이프를 꾹 눌러(오른쪽 클릭) 「상자에 넣기」를 써 보세요.</div>
       <div class="tape-grid"><button class="tape-new" data-act="box-add-open"><i class="ic ic-plus"></i><span>테이프 추가하기</span></button></div>`
       : boxEdit ? editGrid(b, T, true)
       : `<div class="tape-grid">${T.map(tapeItem).join("")}<button class="tape-new" data-act="box-add-open"><i class="ic ic-plus"></i><span>테이프 추가하기</span></button></div>`}
   </div>`;
 };
+// 히스토리 상자: 「연말 결산」을 위에, 그 아래 「월별」은 해마다 묶는다 (둘 다 최근부터)
+function histGroups(T) {
+  const years = T.filter((p) => isYearTape(p.id)), byYear = new Map();
+  for (const p of T) if (!isYearTape(p.id) && p.month) { const y = p.month.slice(0, 4); if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push(p); }
+  const grid = (list) => `<div class="tape-grid">${list.map(tapeItem).join("")}</div>`;
+  const ys = [...byYear.keys()].sort((a, b) => b.localeCompare(a));
+  return (years.length ? `<section class="hist-group"><h2 class="hist-head">연말 결산</h2>${grid(years)}</section>` : "")
+    + (ys.length ? `<section class="hist-group"><h2 class="hist-head">월별</h2>${ys.map((y) => `<h3 class="hist-sub">${y}년</h3>${grid(byYear.get(y).sort((a, b) => b.month.localeCompare(a.month)))}`).join("")}</section>` : "");
+}
 // 상자 편집 화면: 손잡이로 끌어 순서 바꾸기. 내 상자는 빼기·추가하기도 (시스템 상자는 순서만)
 function editGrid(b, T, full) {
   return `<div class="tape-grid editing" data-box-edit="${esc(b.id)}">${T.map((pl, i) => `<div class="tape-edit" data-i="${i}" data-pl-edit="${esc(pl.id)}">${tapeItem(pl)}<span class="tape-grip" data-handle title="끌어서 순서 바꾸기"><i class="ic ic-drag"></i></span>${full ? `<button class="tape-x" data-act="box-remove" data-pl="${esc(pl.id)}" title="상자에서 빼기"><i class="ic ic-x"></i></button>` : ""}</div>`).join("")}${full ? `<button class="tape-new" data-act="box-add-open"><i class="ic ic-plus"></i><span>테이프 추가하기</span></button>` : ""}</div>`;

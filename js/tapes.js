@@ -32,11 +32,45 @@
     // 히스토리 상자: 달마다 그 달에 가장 많이 들은 30곡. 이번 달은 듣는 대로 바뀌고, 다음 달 1일이 되면 그대로 굳는다
     const thisMonth = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
     function histTape(id) {
+      if (isYearTape(id)) {
+        const year = String(id).slice(6), y = (L.years || []).find((x) => x.year === year); if (!y || !y.items.length) return null;
+        const now = year === thisMonth().slice(0, 4);
+        return { id, name: `${year}년 연말결산`, desc: `${year}년에 가장 많이 들은 ${y.items.length}곡${now ? " · 올해는 듣는 대로 바뀌어요" : ""}`, items: y.items, system: true, history: true, year };
+      }
       const month = String(id).slice(5), h = (L.history || []).find((x) => x.month === month); if (!h) return null;
       const [y, m] = month.split("-"), now = month === thisMonth();
-      return { id, name: `${y}. ${+m}.`, desc: `${y}년 ${+m}월에 가장 많이 들은 ${h.items.length}곡${now ? " · 이번 달은 듣는 대로 바뀌어요" : ""}`, items: h.items, system: true, history: true };
+      return { id, name: `${y}.${+m}.`, desc: `${y}년 ${+m}월에 가장 많이 들은 ${h.items.length}곡${now ? " · 이번 달은 듣는 대로 바뀌어요" : ""}`, items: h.items, system: true, history: true, month };
     }
-    const histBox = () => ({ id: "hist", name: "히스토리 상자", items: (L.history || []).filter((h) => h.items.length).map((h) => "hist-" + h.month), system: true, history: true, created: 0, updated: 0 });
+    // 연말 결산 카드: 그해 들은 기록을 모아 본다. 들은 시간은 들은 횟수 × 곡 길이로 어림한다
+    function yearRecap(year) {
+      const y = (L.years || []).find((x) => x.year === String(year)); if (!y) return null;
+      const byId = new Map(L.tracks.map((t) => [t.id, t]));
+      const from = new Date(+year, 0, 1).getTime(), to = new Date(+year + 1, 0, 1).getTime();
+      let plays = 0, ms = 0; const songs = [], artists = new Map(), albums = new Map();
+      for (const [id, n] of y.plays || []) {
+        plays += n;
+        const t = byId.get(id); if (!t) continue; // 컬렉션에서 빠진 곡은 횟수만 센다
+        ms += n * (t.duration || 0);
+        songs.push({ t, n });
+        for (const a of String(t.artist || "").split(/\s*,\s*/).filter(Boolean)) artists.set(a, (artists.get(a) || 0) + n);
+        const ak = t.albumKey || "none:" + t.album;
+        const al = albums.get(ak) || { key: ak, title: t.album || "앨범 정보 없음", artist: t.albumArtist || t.artist, t, n: 0 };
+        al.n += n; albums.set(ak, al);
+      }
+      const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, n]) => ({ name, n }));
+      const months = Array.from({ length: 12 }, (_, i) => +((y.months || {})[String(i + 1).padStart(2, "0")] || 0));
+      const best = Math.max(...months), topMonth = best > 0 ? months.indexOf(best) + 1 : 0;
+      const met = L.tracks.filter((t) => t.firstPlayed >= from && t.firstPlayed < to); // 그해 처음 들은 곡
+      const added = L.tracks.filter((t) => t.addedAt >= from && t.addedAt < to); // 그해 컬렉션에 들인 곡
+      return {
+        year: String(year), now: String(year) === thisMonth().slice(0, 4), plays, ms, songCount: (y.plays || []).length,
+        songs: songs.slice(0, 5), artists: top(artists), albums: [...albums.values()].sort((a, b) => b.n - a.n).slice(0, 5),
+        months, topMonth, met: met.length, metTop: met.sort((a, b) => b.plays - a.plays).slice(0, 3), added: added.length, items: y.items,
+      };
+    }
+    // 히스토리 상자: 맨 앞에 연말 결산(해마다 가장 많이 들은 30곡), 그 뒤에 달별 테이프. 둘 다 최근부터
+    const isYearTape = (id) => /^hist-y\d{4}$/.test(String(id));
+    const histBox = () => ({ id: "hist", name: "히스토리 상자", items: (L.years || []).filter((y) => y.items.length).map((y) => "hist-y" + y.year).concat((L.history || []).filter((h) => h.items.length).map((h) => "hist-" + h.month)), system: true, history: true, created: 0, updated: 0 });
     const DAY_MS = 86400000;
     let sysCache = { at: 0, map: new Map() }; // 곡 3천 개를 매번 훑지 않게 잠깐(2초) 기억해 둔다
     // 랜덤 테이프: 씨앗이 같으면 같은 30곡 (상세 화면에서 본 목록 그대로 재생되게). 꽂거나 새로 틀 때 씨앗을 바꾼다
@@ -84,14 +118,66 @@
     // 상자 목록: 시스템 상자 → 히스토리 상자를 늘 맨 앞에, 나머지는 받은 순서 그대로
     const pinSystemBoxes = (list) => list.filter((b) => b.id === "sys").concat(list.filter((b) => b.id === "hist"), list.filter((b) => !b.system));
 
+    // ── 조건 테이프: 조건(rule)을 걸어 두면 곡이 저절로 채워지는 내 테이프. 걸어 둔 조건은 모두 만족해야 한다 ──
+    //  rule: { lang, genre, ost, artist, yearFrom, yearTo, playsMin, playsMax, fav, addedDays, idleDays, sort, limit }
+    //  곡 목록은 화면이 조건으로 계산해 폰 DB의 items에 써 넣는다 (파일 저장·상자·재생은 보통 테이프와 똑같이)
+    const RULE_SORTS = [["plays", "많이 들은 순"], ["recent", "최근 들은 순"], ["added", "최근 들인 순"], ["title", "제목순"], ["no", "수집 번호순"]];
+    const num = (v) => (v === "" || v == null || isNaN(+v) ? null : +v);
+    function ruleItems(rule, isOst) {
+      const r = rule || {}, now = Date.now();
+      const genre = U.norm(r.genre || ""), artist = U.norm(r.artist || "");
+      const yFrom = num(r.yearFrom), yTo = num(r.yearTo), pMin = num(r.playsMin), pMax = num(r.playsMax), added = num(r.addedDays), idle = num(r.idleDays);
+      const out = L.tracks.filter((t) => {
+        if (r.lang && t.lg !== r.lang) return false;
+        if (genre && !U.norm(t.genre || "").includes(genre)) return false;
+        if (r.ost && !(isOst && isOst(t))) return false;
+        if (artist && !U.norm(t.artist || "").includes(artist)) return false;
+        if ((yFrom != null || yTo != null) && (!t.year || (yFrom != null && t.year < yFrom) || (yTo != null && t.year > yTo))) return false;
+        if (pMin != null && (t.plays || 0) < pMin) return false;
+        if (pMax != null && (t.plays || 0) > pMax) return false;
+        if (r.fav && !t.fav) return false;
+        if (added != null && !(t.addedAt >= now - added * DAY_MS)) return false;
+        if (idle != null && t.lastPlayed && now - t.lastPlayed <= idle * DAY_MS) return false; // 한 번도 안 들은 곡도 넣는다
+        return true;
+      });
+      const by = {
+        plays: (a, b) => (b.plays || 0) - (a.plays || 0) || (b.lastPlayed || 0) - (a.lastPlayed || 0) || a.n - b.n,
+        recent: (a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0) || a.n - b.n,
+        added: (a, b) => (b.addedAt || 0) - (a.addedAt || 0) || b.n - a.n,
+        title: (a, b) => String(a.title).localeCompare(String(b.title), "ko", { numeric: true }) || a.n - b.n,
+        no: (a, b) => a.n - b.n,
+      };
+      out.sort(by[r.sort] || by.plays);
+      const lim = num(r.limit);
+      return (lim > 0 ? out.slice(0, lim) : out).map((t) => t.id);
+    }
+    // 걸어 둔 조건을 짧은 글로 (테이프 화면에 붙인다)
+    function ruleSummary(rule) {
+      const r = rule || {}, out = [], has = (v) => num(v) != null;
+      const langs = { ko: "한국어", ja: "일본어", en: "영어", etc: "기타 언어" };
+      if (r.lang) out.push(langs[r.lang] || r.lang);
+      if (r.ost) out.push("OST");
+      if (r.genre) out.push(`장르 「${r.genre}」`);
+      if (r.artist) out.push(`아티스트 「${r.artist}」`);
+      if (has(r.yearFrom) || has(r.yearTo)) out.push(has(r.yearFrom) && has(r.yearTo) ? (+r.yearFrom === +r.yearTo ? `${r.yearFrom}년 발매` : `${r.yearFrom}~${r.yearTo}년 발매`) : has(r.yearFrom) ? `${r.yearFrom}년 이후 발매` : `${r.yearTo}년 이전 발매`);
+      if (has(r.playsMin) && has(r.playsMax)) out.push(`${r.playsMin}~${r.playsMax}번 들은 곡`); else if (has(r.playsMin)) out.push(`${r.playsMin}번 이상 들은 곡`); else if (has(r.playsMax)) out.push(`${r.playsMax}번 이하 들은 곡`);
+      if (r.fav) out.push("아끼는 곡");
+      if (has(r.addedDays)) out.push(`최근 ${r.addedDays}일 안에 들인 곡`);
+      if (has(r.idleDays)) out.push(`${r.idleDays}일 넘게 안 들은 곡`);
+      if (!out.length) out.push("모든 곡");
+      const sort = (RULE_SORTS.find((x) => x[0] === r.sort) || RULE_SORTS[0])[1];
+      return out.concat(sort + (num(r.limit) > 0 ? ` ${r.limit}곡까지` : ""));
+    }
+    const isRuleTape = (id) => { const p = L.playlists.find((x) => x.id === id); return !!(p && p.rule); };
+
     // 규칙 (화면 코드는 문자열을 직접 비교하지 말고 이것들을 쓴다)
     const isTempTape = (id) => String(id).startsWith("tmp-"); // 재생 화면에서만 있던 임의 테이프 (메모리에만)
     const isSystemBox = (id) => id === SYS_BOX || id === "hist";
     const canBox = (id) => !isSysTape(id) && !isTempTape(id); // 내 상자에 넣을 수 있는 테이프인가 (= 폰 DB의 테이프)
     const canBoxInto = (boxId) => !isSystemBox(boxId); // 테이프를 넣을 수 있는 상자인가
-    const canEditTape = (id) => canBox(id); // 곡을 넣고 빼고 이름을 고칠 수 있는 테이프인가
+    const canEditTape = (id) => canBox(id) && !isRuleTape(id); // 곡을 직접 넣고 뺄 수 있는 테이프인가 (조건 테이프는 조건이 채운다)
     const tapeHref = (pl) => (pl.id === "liked" ? "#/liked" : "#/playlist/" + encodeURIComponent(pl.id));
 
-    return { setSysOrder, reshuffleTape, isTempTape, isSystemBox, canBox, canBoxInto, canEditTape, tapeHref, likedPl, SYS_BOX, SYS_TAPES, SYS_IDS, isHistTape, isSysTape, boxHidden, setBoxHidden, sysHidden, histHidden, thisMonth, histTape, histBox, systemTape, sysBox, allBoxes, tapeById, boxOf, boxTapes, pinSystemBoxes };
+    return { RULE_SORTS, ruleItems, ruleSummary, isRuleTape, isYearTape, yearRecap, setSysOrder, reshuffleTape, isTempTape, isSystemBox, canBox, canBoxInto, canEditTape, tapeHref, likedPl, SYS_BOX, SYS_TAPES, SYS_IDS, isHistTape, isSysTape, boxHidden, setBoxHidden, sysHidden, histHidden, thisMonth, histTape, histBox, systemTape, sysBox, allBoxes, tapeById, boxOf, boxTapes, pinSystemBoxes };
   };
 })();

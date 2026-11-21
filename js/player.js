@@ -70,27 +70,79 @@
     }
   }
 
+  // 크로스페이드: 설정(폰 DB의 화면 상태)에서 켜면 곡 끝 몇 초를 다음 곡과 겹친다. 꺼져 있으면 0
+  const xfadeMs = () => {
+    const Pf = typeof window !== "undefined" && window.Prefs; if (!Pf || !Pf.get("xfadeOn", false)) return 0;
+    return Math.max(1, Math.min(12, +Pf.get("xfadeSec", 6) || 6)) * 1000;
+  };
+  // 같은 앨범에서 바로 이어지는 곡(라이브·연결된 트랙)은 겹치지 않는다
+  const albumFlow = (a, b) => !!(a && b && a.albumKey && a.albumKey === b.albumKey && (b.disc || 1) === (a.disc || 1) && b.track === (a.track || 0) + 1);
+
   class WebEngine extends QueueEngine {
     constructor(getTrack) {
       super(getTrack);
-      const a = this.audio = new Audio();
-      a.preload = "auto";
-      try { a.volume = parseFloat(localStorage.getItem("mc.vol") || "1"); } catch (e) {}
-      a.addEventListener("play", () => { this.playing = true; this._lisReset(); this._state(); });
-      a.addEventListener("pause", () => { this._tickListen(); this.playing = false; this._state(); });
-      a.addEventListener("timeupdate", () => { this.pos = a.currentTime * 1000; this._tickListen(); this.emit("time", { pos: this.pos, dur: this.dur }); });
-      a.addEventListener("durationchange", () => { if (isFinite(a.duration)) this.dur = a.duration * 1000; this._state(); });
-      a.addEventListener("ended", () => { this._tickListen(); this.next(true); });
-      a.addEventListener("error", () => this._recover());
-      a.addEventListener("playing", () => { this._fails = 0; this.emit("link", { ok: true }); });
+      this._vol = 1;
+      try { this._vol = parseFloat(localStorage.getItem("mc.vol") || "1"); } catch (e) {}
+      if (!(this._vol >= 0 && this._vol <= 1)) this._vol = 1;
+      this.audio = this._make();
+      this.audio.volume = this._vol;
       // 폰 화면이 꺼져 와이파이가 잠들면 오류 없이 멈춰 버릴 때가 있다. 재생 중인데 시간이 안 흐르면 다시 잇는다
       this._want = false; this._fails = 0; this._lastT = -1; this._still = 0;
       setInterval(() => {
+        const a = this.audio;
         if (!this._want || a.paused || a.ended || !a.src) { this._still = 0; return; }
         if (a.currentTime !== this._lastT) { this._lastT = a.currentTime; this._still = 0; return; }
         if (++this._still >= 8) { this._still = 0; this._recover(); }
       }, 1000);
       this._mediaSession();
+    }
+    // <audio> 하나. 크로스페이드 동안에는 둘이 함께 소리를 내므로, 이벤트는 지금 곡(this.audio)의 것만 받는다
+    _make() {
+      const a = new Audio();
+      a.preload = "auto";
+      const on = (ev, f) => a.addEventListener(ev, (e) => { if (a === this.audio) f(e); });
+      on("play", () => { this.playing = true; this._lisReset(); this._state(); });
+      on("pause", () => { this._tickListen(); this.playing = false; this._state(); });
+      on("timeupdate", () => { this.pos = a.currentTime * 1000; this._tickListen(); this.emit("time", { pos: this.pos, dur: this.dur }); this._maybeXfade(); });
+      on("durationchange", () => { if (isFinite(a.duration)) this.dur = a.duration * 1000; this._state(); });
+      on("ended", () => { this._tickListen(); this.next(true); });
+      on("error", () => this._recover());
+      on("playing", () => { this._fails = 0; this.emit("link", { ok: true }); });
+      return a;
+    }
+    // 곡 끝이 가까우면 다음 곡을 새 <audio>로 틀고, 지금 곡은 그대로 두었다가 다음 곡이 소리를 내기 시작하면 서로 엇갈려 줄이고 키운다
+    _maybeXfade() {
+      const ms = xfadeMs(); if (!ms || this._tail || !this.playing || !this._want) return;
+      const left = this.dur - this.pos;
+      if (!(this.dur > ms * 2) || left > ms || left < 400 || this.repeat === "one") return;
+      let i = this.index + 1;
+      if (i >= this.queue.length) { if (this.repeat !== "all" || this.queue.length < 2) return; i = 0; }
+      if (albumFlow(this.getTrack(this.currentId), this.getTrack(this.queue[i]))) return;
+      const old = this.audio;
+      this._tickListen();
+      this._tail = { a: old, from: this._vol };
+      this.audio = this._make();
+      this.audio.volume = 0;
+      this.audio.addEventListener("playing", () => this._fade(Math.min(ms, Math.max(300, (old.duration - old.currentTime) * 1000 || ms))), { once: true });
+      this.jump(i);
+    }
+    _fade(ms) {
+      const t = this._tail; if (!t || t.timer) return;
+      const start = performance.now();
+      t.timer = setInterval(() => {
+        const k = Math.min(1, (performance.now() - start) / ms);
+        try { t.a.volume = this._vol * Math.cos(k * Math.PI / 2); } catch (e) {}
+        try { this.audio.volume = this._vol * Math.sin(k * Math.PI / 2); } catch (e) {}
+        if (k >= 1) this._endFade();
+      }, 50);
+    }
+    // 겹치기를 끝낸다 (다 줄였거나, 멈춤·다른 곡으로 넘김): 앞 곡은 멈추고 지금 곡은 원래 음량으로
+    _endFade() {
+      const t = this._tail; if (!t) return;
+      this._tail = null;
+      if (t.timer) clearInterval(t.timer);
+      try { t.a.pause(); t.a.removeAttribute("src"); t.a.load(); } catch (e) {}
+      this.audio.volume = this._vol;
     }
     // 끊긴 곡은 건너뛰지 않고 폰이 다시 응답할 때까지 기다렸다가 끊긴 자리부터 잇는다.
     // 폰은 응답하는데 이 곡만 계속 실패하면 그때 다음 곡으로 넘어간다
@@ -124,6 +176,7 @@
     _open(pos, autoplay) {
       const id = this.currentId; const t = id && this.getTrack(id);
       if (!t) return;
+      if (this._tail && this._tail.timer) this._endFade(); // 겹치는 중에 다른 곡으로 넘기면 앞 곡은 바로 멈춘다
       this.dur = t.duration || 0; this.pos = pos; this._want = !!autoplay; this._fails = 0;
       this.audio.src = API.streamUrl(id);
       if (pos) this.audio.addEventListener("loadedmetadata", () => { this.audio.currentTime = pos / 1000; }, { once: true });
@@ -137,11 +190,11 @@
       if (this.audio.error) return this._recover();
       this.audio.play().catch(() => {});
     }
-    pause() { this._want = false; this.audio.pause(); }
+    pause() { this._want = false; this._endFade(); this.audio.pause(); }
     toggle() { this.audio.paused ? this.play() : this.pause(); }
     seek(ms) { this.pos = ms; if (this.audio.src) this.audio.currentTime = ms / 1000; this.emit("time", { pos: ms, dur: this.dur }); }
-    get volume() { return this.audio.volume; }
-    set volume(v) { this.audio.volume = v; try { localStorage.setItem("mc.vol", String(v)); } catch (e) {} }
+    get volume() { return this._vol; }
+    set volume(v) { this._vol = v; if (!this._tail) this.audio.volume = v; try { localStorage.setItem("mc.vol", String(v)); } catch (e) {} }
     _meta(t) {
       if (!("mediaSession" in navigator)) return;
       const art = API.artUrl(t.albumKey, 512);

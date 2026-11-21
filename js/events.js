@@ -79,6 +79,8 @@ document.addEventListener("click", (e) => {
       case "album-play": { e.preventDefault(); e.stopPropagation(); const al = L.albums.get(a.closest("[data-album]").dataset.album); P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }); return; }
       case "col-filter": colState.filter = a.dataset.v; saveCol(); if (route().arg) location.hash = "#/collection"; else rerender(); return;
       case "new-playlist": playlistModal(null, null, a.dataset.into); return;
+      case "new-rule": ruleModal(null); return;
+      case "rule-edit": { const p = curPlaylist(); if (p) ruleModal(p); return; }
       case "pl-tape-play": { e.preventDefault(); const name = a.dataset.list; const ctx = ctxFor(name); const pl = name === "liked" ? likedPl() : tapeById(route().arg); if (P.current && nowCtx() && nowCtx().id === ctx.id) P.toggle(); else if (pl && pl.items.length) P.playList(pl.items, 0, ctx); return; }
       case "pl-edit": plEdit = !plEdit; if (SEL.on) selEnd(); rerender(); return;
       case "sel-start": selStart(null, a.dataset.list); return;
@@ -92,7 +94,7 @@ document.addEventListener("click", (e) => {
         return;
       }
       case "sel-next": { const ids = SEL.ids.slice(); if (!ids.length) return; selEnd(); P.playNext(ids); toast(`${ids.length}곡을 다음에 재생해요`); return; }
-      case "pl-more": { const r = a.getBoundingClientRect(); const p = curPlaylist(), bx = p && boxOf(p.id); openMenu(r.right - 240, r.bottom + 6, `<button data-m="pl-rename"><i class="ic ic-pen"></i>이름·설명 고치기</button><button data-m="pl-decor"><i class="ic ic-palette"></i>테이프 꾸미기</button><button data-m="pl-queue"><i class="ic ic-queue"></i>대기열에 추가</button>${p ? `<button data-m="tape-box" data-pl="${esc(p.id)}"><i class="ic ic-box"></i>${bx ? "다른 상자로 옮기기…" : "상자에 넣기…"}</button>` : ""}${bx ? `<button data-m="tape-unbox" data-pl="${esc(p.id)}"><i class="ic ic-x"></i>상자에서 꺼내기</button>` : ""}<hr><button data-m="pl-delete" class="danger"><i class="ic ic-trash"></i>테이프 삭제하기</button>`); return; }
+      case "pl-more": { const r = a.getBoundingClientRect(); const p = curPlaylist(), bx = p && boxOf(p.id); openMenu(r.right - 240, r.bottom + 6, `<button data-m="pl-rename"><i class="ic ic-pen"></i>이름·설명 고치기</button>${p && p.rule ? `<button data-m="rule-edit"><i class="ic ic-stack"></i>조건 고치기</button>` : ""}<button data-m="pl-decor"><i class="ic ic-palette"></i>테이프 꾸미기</button><button data-m="pl-queue"><i class="ic ic-queue"></i>대기열에 추가</button>${p ? `<button data-m="tape-box" data-pl="${esc(p.id)}"><i class="ic ic-box"></i>${bx ? "다른 상자로 옮기기…" : "상자에 넣기…"}</button>` : ""}${bx ? `<button data-m="tape-unbox" data-pl="${esc(p.id)}"><i class="ic ic-x"></i>상자에서 꺼내기</button>` : ""}<hr><button data-m="pl-delete" class="danger"><i class="ic ic-trash"></i>테이프 삭제하기</button>`); return; }
       case "box-more": { const r = a.getBoundingClientRect(); const cb = curBox();
         if (cb && cb.system) { openMenu(r.right - 240, r.bottom + 6, `<button data-m="box-queue"><i class="ic ic-queue"></i>대기열에 추가</button><hr><button data-m="box-hide" data-bx="${esc(cb.id)}"><i class="ic ic-x"></i>상자 숨기기</button>`); return; }
         openMenu(r.right - 240, r.bottom + 6, `<button data-m="box-rename"><i class="ic ic-pen"></i>상자 이름 고치기</button><button data-m="box-queue"><i class="ic ic-queue"></i>대기열에 추가</button><hr><button data-m="box-delete" class="danger"><i class="ic ic-trash"></i>상자 삭제하기</button>`); return; }
@@ -113,6 +115,7 @@ document.addEventListener("click", (e) => {
       case "export-now": try { window.NativeBridge.exportNow(); } catch (err) {} toast("테이프를 파일로 저장하고 있어요"); return;
       case "export-clear": try { window.NativeBridge.clearExportDir(); } catch (err) {} toast("저장 폴더를 해제했어요. 이미 만든 파일은 그대로 있어요"); rerender(); return;
       case "ost-pick": ostPickModal(); return;
+      case "recap": recapModal(a.dataset.year); return;
       case "ost-mode": { // OST 모드 (모든 기기에 같이 적용)
         const on = !a.classList.contains("on");
         Prefs.set({ ostMode: on ? true : null });
@@ -123,6 +126,11 @@ document.addEventListener("click", (e) => {
         Prefs.set({ lyrMadeOff: on ? null : true });
         lyrCache.clear(); $$("[data-lyr]").forEach((b) => mountLyrics(b)); // 열려 있는 가사도 바로 바꾼다
         rerender(); toast(on ? "만든 싱크 가사를 다시 보여 줘요" : "음원 파일의 원래 가사만 보여 줘요"); return;
+      }
+      case "xfade": { // 크로스페이드 (모든 기기에 같이 적용)
+        const on = !a.classList.contains("on");
+        Prefs.set({ xfadeOn: on ? true : null });
+        rerender(); toast(on ? `곡 끝 ${xfSec()}초를 다음 곡과 겹쳐요` : "크로스페이드를 껐어요"); return;
       }
       case "box-show": { const on = !a.classList.contains("on"); setBoxHidden(a.dataset.bx, !on); renderSidebar(); rerender(); toast(on ? "다시 보이게 했어요" : "숨겼어요"); return; }
       case "export-hist": { const on = !a.classList.contains("on"); try { window.NativeBridge.setExportHist(on); } catch (err) {} toast(on ? "히스토리 상자도 저장해요" : "히스토리 상자는 이제 저장하지 않아요. 이미 만든 파일은 그대로 있어요"); rerender(); return; }
@@ -191,6 +199,7 @@ document.addEventListener("change", (e) => {
   const a = e.target.closest("[data-act]"); if (!a) return;
   if (a.dataset.act === "col-sort") { colState.sort = a.value; saveCol(); rerender(); }
   if (a.dataset.act === "lib-sort") { libSort[a.dataset.k] = a.value; saveLibSort(); rerender(); }
+  if (a.dataset.act === "xfade-sec") { Prefs.set({ xfadeSec: Math.max(1, Math.min(12, +a.value || 6)) }); rerender(); }
   if (a.dataset.act === "track-lang") {
     const t = L.byId.get(a.dataset.id); if (!t) return;
     const prev = t.lang;
@@ -205,6 +214,7 @@ document.addEventListener("input", (e) => {
   const a = e.target.closest("[data-act]"); if (!a) return;
   if (a.dataset.act === "memo") { const t = L.byId.get(a.dataset.id); t.memo = a.value; const s = $("#memo-state"); if (s) s.textContent = "저장 중…"; saveMemo(t.id, a.value); }
   if (a.dataset.act === "list-q") { listQ[a.dataset.k] = a.value; refillList(a.dataset.k); }
+  if (a.dataset.act === "xfade-sec") { const l = $("#xf-label"); if (l) l.textContent = a.value + "초"; }
 });
 
 const saveCol = () => Prefs.set({ col: Object.assign({}, colState) });

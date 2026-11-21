@@ -29,7 +29,7 @@ public class Db extends SQLiteOpenHelper {
         public String lang, lyrLang; // 곡 언어: 직접 고른 값 · 가사로 짐작한 값
     }
 
-    public Db(Context c) { super(c, "collection.db", null, 8); }
+    public Db(Context c) { super(c, "collection.db", null, 9); }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.enableWriteAheadLogging(); }
 
@@ -43,7 +43,7 @@ public class Db extends SQLiteOpenHelper {
                 " first_played INTEGER DEFAULT 0, last_played INTEGER DEFAULT 0, listened_ms INTEGER DEFAULT 0," +
                 " fav INTEGER DEFAULT 0, fav_at INTEGER DEFAULT 0, memo TEXT, lang TEXT, lyr_lang TEXT)");
         db.execSQL("CREATE UNIQUE INDEX meta_no ON meta(no)");
-        db.execSQL("CREATE TABLE playlists (id TEXT PRIMARY KEY, name TEXT, descr TEXT, created INTEGER, updated INTEGER, items TEXT, cover TEXT)");
+        db.execSQL("CREATE TABLE playlists (id TEXT PRIMARY KEY, name TEXT, descr TEXT, created INTEGER, updated INTEGER, items TEXT, cover TEXT, rule TEXT)");
         db.execSQL("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT)");
         createLyrics(db);
         createRejected(db);
@@ -69,6 +69,7 @@ public class Db extends SQLiteOpenHelper {
                 }
             }
         }
+        if (o < 9) addColumn(db, "playlists", "rule", "TEXT"); // 조건 테이프: 곡을 고르는 조건 (JSON). 곡 목록은 화면이 조건으로 채워 넣는다
         if (o < 8) { // 시간대 컬렉션: 지금까지는 시각을 따로 남기지 않았으니, 달마다 마지막으로 들은 시각(없으면 마지막으로 들은 때)으로 처음 값을 채운다
             createHourPlays(db);
             if (android.database.DatabaseUtils.queryNumEntries(db, "hour_plays") == 0) {
@@ -134,6 +135,35 @@ public class Db extends SQLiteOpenHelper {
             }
         }
         for (java.util.Map.Entry<String, JSONArray> e : by.entrySet()) out.put(new JSONObject().put("month", e.getKey()).put("items", e.getValue()));
+        return out;
+    }
+
+    /**
+     * 연말 결산: 해마다 곡별로 들은 횟수(달별 기록을 더한 것)와 달마다 들은 횟수 (최근 해부터).
+     * [{year:"2026", items:[가장 많이 들은 곡 키 limit개], plays:[[곡 키, 횟수]…(많이 들은 순)], months:{"01": 횟수…}}]
+     */
+    public synchronized JSONArray yearly(int limit) throws JSONException {
+        java.util.LinkedHashMap<String, JSONObject> by = new java.util.LinkedHashMap<>();
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery("SELECT substr(month, 1, 4) AS y, key, SUM(plays) AS p, MAX(last) AS l FROM month_plays" +
+                " WHERE plays > 0 GROUP BY y, key ORDER BY y DESC, p DESC, l DESC", null)) {
+            while (c.moveToNext()) {
+                JSONObject o = by.get(c.getString(0));
+                if (o == null) { o = new JSONObject().put("year", c.getString(0)).put("items", new JSONArray()).put("plays", new JSONArray()).put("months", new JSONObject()); by.put(c.getString(0), o); }
+                JSONArray items = o.getJSONArray("items");
+                if (items.length() < limit) items.put(c.getString(1));
+                o.getJSONArray("plays").put(new JSONArray().put(c.getString(1)).put(c.getInt(2)));
+            }
+        }
+        try (Cursor c = db.rawQuery("SELECT month, SUM(plays) FROM month_plays GROUP BY month", null)) {
+            while (c.moveToNext()) {
+                String m = c.getString(0); if (m == null || m.length() < 7) continue;
+                JSONObject o = by.get(m.substring(0, 4));
+                if (o != null) o.getJSONObject("months").put(m.substring(5, 7), c.getInt(1));
+            }
+        }
+        JSONArray out = new JSONArray();
+        for (JSONObject o : by.values()) out.put(o);
         return out;
     }
 
@@ -247,19 +277,20 @@ public class Db extends SQLiteOpenHelper {
         o.put("created", c.getLong(3)); o.put("updated", c.getLong(4));
         o.put("items", new JSONArray(c.getString(5) == null ? "[]" : c.getString(5)));
         o.put("cover", c.getString(6) == null ? "" : c.getString(6));
+        if (c.getColumnCount() > 7 && c.getString(7) != null) { try { o.put("rule", new JSONObject(c.getString(7))); } catch (JSONException ignored) {} }
         return o;
     }
 
     public synchronized JSONArray playlists() throws JSONException {
         JSONArray a = new JSONArray();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT id,name,descr,created,updated,items,cover FROM playlists ORDER BY created", null)) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id,name,descr,created,updated,items,cover,rule FROM playlists ORDER BY created", null)) {
             while (c.moveToNext()) a.put(plRow(c));
         }
         return a;
     }
 
     public synchronized JSONObject playlist(String id) throws JSONException {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT id,name,descr,created,updated,items,cover FROM playlists WHERE id = ?", new String[]{id})) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id,name,descr,created,updated,items,cover,rule FROM playlists WHERE id = ?", new String[]{id})) {
             return c.moveToFirst() ? plRow(c) : null;
         }
     }
@@ -280,6 +311,7 @@ public class Db extends SQLiteOpenHelper {
         if (patch.has("desc")) v.put("descr", patch.getString("desc"));
         if (patch.has("items")) v.put("items", patch.getJSONArray("items").toString());
         if (patch.has("cover")) v.put("cover", patch.getString("cover"));
+        if (patch.has("rule")) { if (patch.isNull("rule")) v.putNull("rule"); else v.put("rule", patch.getJSONObject("rule").toString()); } // null이면 보통 테이프로
         v.put("updated", System.currentTimeMillis());
         getWritableDatabase().update("playlists", v, "id = ?", new String[]{id});
         return playlist(id);

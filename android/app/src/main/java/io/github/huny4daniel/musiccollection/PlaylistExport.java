@@ -399,9 +399,17 @@ final class PlaylistExport {
         for (int i = 0; i < hist.length(); i++) {
             JSONObject h = hist.getJSONObject(i);
             String month = h.getString("month"); // "2026-11"
-            String title = month.substring(0, 4) + ". " + Integer.parseInt(month.substring(5)) + ".";
+            String title = month.substring(0, 4) + "." + Integer.parseInt(month.substring(5)) + ".";
             JSONObject pl = new JSONObject().put("id", "hist-" + month).put("name", title).put("items", h.getJSONArray("items"));
             want.put("hist-" + month, new String[]{histFolder, safe(title.substring(0, title.length() - 1)) + ".m3u8", content(app, pl)});
+        }
+        // 연말 결산: 해마다 가장 많이 들은 30곡 (같은 히스토리 상자 폴더에)
+        JSONArray years = saveHist ? app.db.yearly(30) : new JSONArray();
+        for (int i = 0; i < years.length(); i++) {
+            JSONObject y = years.getJSONObject(i);
+            String year = y.getString("year"), id = "hist-y" + year, title = year + "년 연말결산";
+            JSONObject pl = new JSONObject().put("id", id).put("name", title).put("items", y.getJSONArray("items"));
+            want.put(id, new String[]{histFolder, safe(title) + ".m3u8", content(app, pl)});
         }
 
         JSONObject map = new JSONObject(app.db.get(K_MAP, "{}"));

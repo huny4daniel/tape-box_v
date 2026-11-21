@@ -248,6 +248,8 @@ public class WebServer extends NanoHTTPD {
             }
             case "history": // 히스토리 상자: 달마다 가장 많이 들은 30곡
                 return json(Response.Status.OK, app.db.monthlyTop(30).toString());
+            case "years": // 연말 결산: 해마다 곡별·달별로 들은 횟수와 가장 많이 들은 30곡
+                return json(Response.Status.OK, app.db.yearly(30).toString());
             case "hours": // 시간대 컬렉션: 곡별 시각(0~23시)마다 들은 횟수
                 return json(Response.Status.OK, app.db.hourPlays().toString());
             case "sync-files": { // 테이프 저장 폴더에서 밖에서 고친 파일을 지금 반영한다 (화면이 앱으로 돌아왔을 때 등)
@@ -290,6 +292,7 @@ public class WebServer extends NanoHTTPD {
                 if (arg == null && m == Method.POST) {
                     JSONObject b = body(s);
                     JSONObject made = app.db.createPlaylist(b.optString("name", "새 재생목록"), b.optJSONArray("items"));
+                    if (b.optJSONObject("rule") != null) made = app.db.updatePlaylist(made.getString("id"), new JSONObject().put("rule", b.getJSONObject("rule"))); // 조건 테이프
                     PlaylistExport.schedule(app); // 저장 폴더에도
                     return json(Response.Status.OK, made.toString());
                 }

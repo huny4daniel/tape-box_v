@@ -1,6 +1,6 @@
 // 화면의 바탕: 라이브러리 상태(L), 표시 조각, 라우터, 테이프 기록.
 // 화면 코드는 여러 파일로 나뉘어 있고 index.html에 적힌 순서대로 읽힌다:
-//   app.js → pages.js → settings.js → nowplaying.js → modals.js → events.js → boot.js
+//   app.js → pages.js → settings.js → nowplaying.js → modals.js → recap.js → events.js → boot.js
 // 파일마다 맨 위에 선언한 것(const·let·function)은 전역 렉시컬 범위를 함께 쓰므로 다른 파일에서 그대로 부른다.
 // 읽힐 때 바로 실행되는 코드는 앞 파일의 것만 쓸 수 있다 (함수 안에서 부르는 것은 상관없다).
 "use strict";
@@ -323,4 +323,4 @@ function hScroll(row, dx) {
 }
 
 // 테이프·상자 규칙은 js/tapes.js 한곳에 있다
-const { setSysOrder, reshuffleTape, isTempTape, isSystemBox, canBox, canBoxInto, canEditTape, tapeHref, likedPl, SYS_BOX, SYS_TAPES, SYS_IDS, isHistTape, isSysTape, boxHidden, setBoxHidden, sysHidden, histHidden, thisMonth, histTape, histBox, systemTape, sysBox, allBoxes, tapeById, boxOf, boxTapes, pinSystemBoxes } = TapeModel(L, U);
+const { RULE_SORTS, ruleItems, ruleSummary, isRuleTape, isYearTape, yearRecap, setSysOrder, reshuffleTape, isTempTape, isSystemBox, canBox, canBoxInto, canEditTape, tapeHref, likedPl, SYS_BOX, SYS_TAPES, SYS_IDS, isHistTape, isSysTape, boxHidden, setBoxHidden, sysHidden, histHidden, thisMonth, histTape, histBox, systemTape, sysBox, allBoxes, tapeById, boxOf, boxTapes, pinSystemBoxes } = TapeModel(L, U);

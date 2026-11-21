@@ -14,7 +14,7 @@ function closeMenu() { menu.hidden = true; menu.innerHTML = ""; }
 menu.addEventListener("click", (e) => { if (e.target === menu) closeMenu(); });
 function trackMenu(id, x, y, ctx) {
   const t = L.byId.get(id); if (!t) return;
-  const inPl = ctx && ctx.list === "playlist" && !isSysTape(route().arg); // 시스템·히스토리 테이프는 곡을 뺄 수 없다
+  const inPl = ctx && ctx.list === "playlist" && canEditTape(route().arg); // 시스템·히스토리·조건 테이프는 곡을 뺄 수 없다
   const tapeGo = ctx && ctx.np ? nowTapeHref() : null; // 재생 화면: 지금 듣는 테이프로
   openMenu(x, y, `
     <div class="mh">${art(t, 100)}<div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
@@ -41,6 +41,7 @@ menu.addEventListener("click", (e) => {
     case "plremove": { const p = curPlaylist(); if (p) { const items = p.items.slice(); items.splice(+b.dataset.i, 1); savePlaylist(p, { items }); } break; }
     case "go": closeFull(); location.hash = b.dataset.href; break;
     case "pl-rename": playlistModal(curPlaylist()); break;
+    case "rule-edit": { const p = curPlaylist(); if (p) ruleModal(p); break; }
     case "pl-decor": decorModal(curPlaylist()); break;
     case "pl-delete": deletePlaylist(curPlaylist()); break;
     case "pl-queue": { const p = curPlaylist(); if (p) { P.addToQueue(p.items.filter((i) => L.byId.has(i))); toast("대기열에 추가했어요"); } break; }
@@ -227,6 +228,63 @@ function playlistModal(p, thenAdd, intoBox) {
     } catch (err) { toast("만들지 못했어요: " + err.message); }
   });
 }
+// 조건 테이프 만들기·고치기: 걸어 둔 조건을 모두 만족하는 곡이 저절로 채워진다. 고르는 동안 맞는 곡 수를 바로 보여 준다
+function ruleModal(p) {
+  const r = (p && p.rule) || {};
+  const v = (k) => (r[k] == null ? "" : esc(String(r[k])));
+  const genres = [...new Set(L.tracks.map((t) => String(t.genre || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+  const langOpt = [["", "상관없음"], ["ko", "한국어"], ["ja", "일본어"], ["en", "영어"], ["etc", "기타"]];
+  const numIn = (k, ph) => `<input class="field" type="number" inputmode="numeric" min="0" name="${k}" value="${v(k)}" placeholder="${ph}">`;
+  openModal(`<h3>${p ? "조건 고치기" : "조건 테이프"}</h3>
+    <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">걸어 둔 조건을 모두 만족하는 곡이 저절로 채워져요. 비워 둔 칸은 따지지 않아요</p>
+    <form id="rule-form" class="rule-form">
+      <label class="rf-wide"><span>이름</span><input class="field" name="name" value="${esc(p ? p.name : "")}" placeholder="예: 자주 듣는 일본 노래" autocomplete="off"></label>
+      <label><span>언어</span><span class="select"><select name="lang">${langOpt.map(([k, n]) => `<option value="${k}"${(r.lang || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
+      <div class="rf-checks"><label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label><label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label></div>
+      <label><span>장르</span><input class="field" name="genre" value="${v("genre")}" list="rule-genres" placeholder="이 글자가 든 장르" autocomplete="off"><datalist id="rule-genres">${genres.map((g) => `<option value="${esc(g)}">`).join("")}</datalist></label>
+      <label><span>아티스트</span><input class="field" name="artist" value="${v("artist")}" placeholder="이 글자가 든 아티스트" autocomplete="off"></label>
+      <div class="rf-range"><span>발매 연도</span>${numIn("yearFrom", "부터")}<i>~</i>${numIn("yearTo", "까지")}</div>
+      <div class="rf-range"><span>들은 횟수</span>${numIn("playsMin", "이상")}<i>~</i>${numIn("playsMax", "이하")}</div>
+      <div class="rf-range"><span>최근 들인 곡</span>${numIn("addedDays", "며칠")}<i>일 안</i></div>
+      <div class="rf-range"><span>안 들은 지</span>${numIn("idleDays", "며칠")}<i>일 넘게</i></div>
+      <label><span>순서</span><span class="select"><select name="sort">${RULE_SORTS.map(([k, n]) => `<option value="${k}"${(r.sort || "plays") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
+      <label><span>최대 곡 수</span>${numIn("limit", "비우면 제한 없음")}</label>
+      <p class="rf-count rf-wide" id="rule-count"></p>
+      <div class="row-btns rf-wide">${p ? `<button type="button" class="btn ghost" id="rule-off" title="지금 곡은 그대로 두고 조건만 없애요">보통 테이프로 바꾸기</button><span style="flex:1"></span>` : ""}<button type="button" class="btn ghost" data-close>취소</button><button class="btn primary">${p ? "저장" : "만들기"}</button></div>
+    </form>`, "wide rule-modal");
+  const form = $("#rule-form"), isOst = ruleOst();
+  const read = () => {
+    const fd = new FormData(form), out = {};
+    for (const k of ["lang", "genre", "artist", "sort"]) { const x = String(fd.get(k) || "").trim(); if (x) out[k] = x; }
+    for (const k of ["yearFrom", "yearTo", "playsMin", "playsMax", "addedDays", "idleDays", "limit"]) { const x = String(fd.get(k) || "").trim(); if (x !== "" && !isNaN(+x) && +x >= 0) out[k] = Math.floor(+x); }
+    if (fd.get("ost")) out.ost = true;
+    if (fd.get("fav")) out.fav = true;
+    if (out.limit === 0) delete out.limit;
+    return out;
+  };
+  const count = () => { $("#rule-count").textContent = `지금 조건에 맞는 곡: ${U.num(ruleItems(read(), isOst).length)}곡`; };
+  form.addEventListener("input", U.debounce(count, 150));
+  form.addEventListener("change", count);
+  count();
+  const off = $("#rule-off");
+  if (off) off.addEventListener("click", () => { closeModal(); savePlaylist(p, { rule: null }); delete p.rule; rerender(); toast("보통 테이프로 바꿨어요. 이제 곡을 직접 고칠 수 있어요"); });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    let name = String(new FormData(form).get("name") || "").trim();
+    while (U.labelEm(name) > MT_MAX_EM) name = Array.from(name).slice(0, -1).join("");
+    if (!name) { toast("이름을 적어 주세요"); return; }
+    const rule = read(), items = ruleItems(rule, isOst);
+    closeModal();
+    if (p) { savePlaylist(p, { name, rule, items }); toast("조건을 고쳤어요"); return; }
+    try {
+      const np = await API.createPlaylist(name, items, rule);
+      if (!np.rule) np.rule = rule;
+      L.playlists.push(np); renderSidebar();
+      closeFull(); location.hash = "#/playlist/" + encodeURIComponent(np.id);
+      toast(`조건에 맞는 ${items.length}곡으로 채웠어요`);
+    } catch (err) { toast("만들지 못했어요: " + err.message); }
+  });
+}
 // 테이프 꾸미기: 목록·선반에서 보일 대표 배경을 테이프 속 곡의 앨범아트나 색 중에서 고른다
 const DECOR_COLORS = ["#6b5a45", "#8c3b2e", "#b5652b", "#c99a2e", "#5f7a3a", "#2f6b5a", "#2e5a7a", "#3b4a8c", "#6a3f80", "#8c3b62", "#3a3a3a", "#d9cdb4"];
 function decorModal(p) {
@@ -290,7 +348,7 @@ function bindPickSearch(input, grid, list, cell, tail, group, groupLabel, head) 
 // 곡을 테이프에 담기 (곡 메뉴·여러 곡 선택): 상자의 「테이프 추가하기」와 같은 화면. 누르면 바로 담긴다
 function addToPlaylistModal(ids) {
   const one = ids.length === 1;
-  const T = sortedTapes().filter((p) => !isSysTape(p.id)); // 최근에 들은 순 (시스템·히스토리 테이프는 저절로 채워져 담을 수 없다)
+  const T = sortedTapes().filter((p) => canEditTape(p.id)); // 최근에 들은 순 (시스템·히스토리·조건 테이프는 저절로 채워져 담을 수 없다)
   const cell = (p) => `<div class="pick-tape" role="button" tabindex="0" data-pl="${esc(p.id)}" title="「${esc(p.name)}」에 담기">${cassette(p, bandTrack(p), { noHeart: true })}${one && p.items.includes(ids[0]) ? '<span class="already">담겨 있음</span>' : ""}</div>`;
   const tail = `<button class="tape-new" data-pl="__new"><i class="ic ic-plus"></i><span>새 테이프 만들기</span></button>`;
   openModal(`<h3>테이프에 담기</h3><p class="dimmer" style="margin:-8px 0 12px;font-size:13px">${one ? "" : `${ids.length}곡을 `}담을 테이프를 눌러 주세요</p>
@@ -452,7 +510,7 @@ function addTapesModal(b) {
 }
 function deleteBox(b, stay) {
   if (!b) return;
-  openModal(`<h3>상자를 삭제할까요?</h3><p class="dim" style="margin:0">「${esc(b.name)}」 상자만 삭제해요. 안에 있던 테이프 ${b.items.length}개는 나의 테이프 및 상자에 그대로 남아요.</p>
+  openModal(`<h3>상자를 삭제할까요?</h3><p class="dim" style="margin:0">「${esc(b.name)}」 상자만 삭제해요. 안에 있던 테이프 ${b.items.length}개는 「테이프 &amp; 상자」에 그대로 남아요.</p>
     <div class="row-btns"><button class="btn ghost" data-close>취소</button><button class="btn primary" id="box-del-ok" style="background:#e06464;color:#fff">삭제하기</button></div>`);
   $("#box-del-ok").addEventListener("click", () => {
     closeModal();

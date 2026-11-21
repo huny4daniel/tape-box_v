@@ -8,15 +8,17 @@ const loadBoxes = () => API.boxes().then((b) => b || []).catch(() => []);
 // (PC 창이 처음 뜰 때 요청이 몰려 한 번 실패하면 다시 켤 때까지 빈 상자로 남던 문제)
 function loadHistory(retry = 0) {
   if (!API.history) { L.history = []; return Promise.resolve(); }
-  return API.history().then((h) => { L.history = Array.isArray(h) ? h : []; }).catch(() => {
+  const years = API.years ? API.years().catch(() => L.years || []) : Promise.resolve([]); // 연말 결산 (같은 상자)
+  return Promise.all([API.history(), years]).then(([h, y]) => { L.history = Array.isArray(h) ? h : []; L.years = Array.isArray(y) ? y : []; }).catch(() => {
     if (!Array.isArray(L.history)) L.history = [];
+    if (!Array.isArray(L.years)) L.years = [];
     if (retry < 3) setTimeout(() => loadHistory(retry + 1).then(redrawHistory), 3000 * (retry + 1));
   });
 }
 let histDrawn = "";
 // 기록이 달라졌을 때만 사이드바와 지금 화면(상자·테이프 목록)을 다시 그린다
 function redrawHistory() {
-  const k = JSON.stringify(L.history || []);
+  const k = JSON.stringify([L.history || [], (L.years || []).map((y) => y.items)]);
   if (k === histDrawn || !P) return;
   histDrawn = k;
   renderSidebar();
@@ -57,6 +59,7 @@ async function reloadLibrary() {
   const [lib, pls, bxs] = await Promise.all([API.library(), API.playlists(), loadBoxes(), loadHistory(), loadHours(), Prefs.load()]);
   applyPrefs();
   indexLibrary(lib.tracks || []); L.playlists = pls || []; L.boxes = bxs;
+  refreshRuleTapes(); // 조건 테이프: 바뀐 기록·곡으로 다시 채운다
   // 곡이 새로 들어와 저절로 다시 읽을 때도 적던 검색창은 그대로 (커서 자리까지)
   const ae = document.activeElement, fid = ae && ae.id && ae.matches("#view input") ? ae.id : null;
   const caret = fid ? [ae.selectionStart, ae.selectionEnd] : null;
@@ -94,6 +97,7 @@ async function boot() {
     if (!st.authorized) return showGate();
     const [lib, pls, bxs] = await Promise.all([API.library(), API.playlists(), loadBoxes(), loadHistory(), loadHours(), Prefs.load()]);
     indexLibrary(lib.tracks || []); L.playlists = pls || []; L.boxes = bxs; applyPrefs();
+    refreshRuleTapes(); // 조건 테이프 (기간 조건은 날이 바뀌면 달라진다)
     pullFiles();
     plFlushWhenReady(); // PC 프로그램: 폰에 아직 못 보낸 재생목록 파일
   } catch (e) {
@@ -130,6 +134,7 @@ async function boot() {
   });
   P.on("time", updateTime);
   P.on("played", onPlayed);
+  P.on("played", U.debounce(() => { if (refreshRuleTapes() && route().name === "playlist") rerender(); }, 1500)); // 들은 횟수가 조건인 테이프
   P.on("listened", ({ id, ms }) => { const t = L.byId.get(id); if (t) t.listenedMs += ms; });
   P.on("error", () => toast("이 곡을 재생하지 못했어요"));
   let linkLost = false;

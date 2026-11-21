@@ -728,3 +728,10 @@ body.tape-dragging [data-unbox].drop-over::after { border-color: var(--accent); 
 }
 .tbox.is-sysbox .tbox-flap { background: linear-gradient(180deg, #c99566, #a5714a); }
 .tbox.is-sysbox .tbox-back { background: linear-gradient(180deg, #7e4f2e, #55341c); }
+
+/* 히스토리 상자: 「연말 결산」 · 「월별」(해마다 소제목) 묶음 */
+.hist-group { margin-top: 18px; }
+.hist-group + .hist-group { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
+.hist-head { margin: 0 0 10px; font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+.hist-sub { margin: 14px 0 6px; font-size: 15px; font-weight: 700; color: var(--text-2); }
+@media (max-width: 820px) { .hist-head { font-size: 19px; } }

@@ -81,7 +81,7 @@
     setTrack: (id, patch) => { Object.assign(byId.get(id), patch); return ok({ ok: true }); },
     reportPlay: (id, ms, counted) => { const t = byId.get(id); t.listenedMs += ms; if (counted) { t.plays++; t.lastPlayed = Date.now(); t.firstPlayed = t.firstPlayed || Date.now(); } return ok({ ok: true }); },
     playlists: () => ok(playlists),
-    createPlaylist: (name, items) => { const p = { id: "p" + Date.now(), name, desc: "", created: Date.now(), updated: Date.now(), items: items || [] }; playlists.push(p); savePl(); return ok(p); },
+    createPlaylist: (name, items, rule) => { const p = { id: "p" + Date.now(), name, desc: "", created: Date.now(), updated: Date.now(), items: items || [] }; if (rule) p.rule = rule; playlists.push(p); savePl(); return ok(p); },
     // 재생 동기화: 이 기기 하나뿐 (기다리는 요청은 답하지 않는다)
     now: (ver, wait) => (wait ? new Promise(() => {}) : ok({ ver: 0, owner: "", ids: [], index: -1, pos: 0, playing: false, dur: 0, repeat: "off", cmds: [], cmdSeq: 0, metaVer: 0 })),
     nowPublish: () => ok({}),
@@ -90,7 +90,9 @@
     updatePlaylist: (id, patch) => { const p = playlists.find((x) => x.id === id); Object.assign(p, patch, { updated: Date.now() }); savePl(); return ok(p); },
     deletePlaylist: (id) => { playlists = playlists.filter((x) => x.id !== id); savePl(); return ok({ ok: true }); },
     boxes: () => ok(boxes),
-    history: () => ok([{ month: new Date().toISOString().slice(0, 7), items: tracks.slice(0, 30).map((t) => t.id) }]),
+    history: () => { const d = new Date(), m = (y, mo) => `${y}-${String(mo).padStart(2, "0")}`; return ok([{ month: m(d.getFullYear(), d.getMonth() + 1), items: tracks.slice(0, 30).map((t) => t.id) }, { month: m(d.getFullYear() - 1, 12), items: tracks.slice(30, 50).map((t) => t.id) }]); },
+    // 연말 결산: 올해와 지난해
+    years: () => { const y = new Date().getFullYear(), yr = (k, list) => ({ year: String(k), items: list.slice(0, 30).map((t) => t.id), plays: list.map((t, i) => [t.id, 40 - i]), months: { "01": 12, "03": 30, "07": 55, "12": 8 } }); return ok([yr(y, tracks.slice(0, 40)), yr(y - 1, tracks.slice(30, 60))]); },
     // 시간대 컬렉션: 앞쪽 40곡을 시각마다 고루 (곡마다 다른 시각에 몰리게)
     hours: () => ok(Object.fromEntries(tracks.slice(0, 40).map((t, i) => [t.id, Array.from({ length: 24 }, (_, h) => ((h + i) % 6 === 0 ? 1 + (i % 3) : 0))]))),
     resetRecords: () => ok({ ok: true }),

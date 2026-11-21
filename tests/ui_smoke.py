@@ -91,7 +91,7 @@ def main():
 
             ids = pg.evaluate("API.library().then(l => ({ al: l.tracks[0].albumKey, ar: l.tracks[0].artist, t: l.tracks[0].id, yr: Math.floor((l.tracks.find(t => t.year) || {year: 1990}).year / 10) * 10 }))")
             routes = [
-                ("홈", "#/"), ("검색", "#/search"), ("곡 목록", "#/collection"), ("나의 테이프", "#/playlists"),
+                ("홈", "#/"), ("검색", "#/search"), ("곡 목록", "#/collection"), ("테이프 & 상자", "#/playlists"),
                 ("앨범", "#/albums"), ("아티스트", "#/artists"), ("라이브러리", "#/library"), ("설정", "#/settings"),
                 ("아끼는 곡", "#/liked"), ("테이프", "#/playlist/p1"), ("상자", "#/box/b1"), ("시스템 상자", "#/box/sys"),
                 ("히스토리 상자", "#/box/hist"), ("시스템 테이프", "#/playlist/top"), ("최근 들은 테이프", "#/recent-tapes"),
@@ -204,6 +204,40 @@ def main():
             off = pg.evaluate("n => !document.querySelector('#view [data-act=artist-follow]').classList.contains('on') && !Prefs.get('artistFollow', {})[n]", names[0])
             check("아티스트 상세: 팔로우 버튼", off, "눌러도 팔로우가 풀리지 않음")
             pg.evaluate("n => { for (const x of n) Prefs.set({ artistFollow: { [x]: null } }); libSort.artists = 'count'; }", names)
+            # 히스토리 상자: 「연말 결산」이 위, 그 아래 「월별」은 해마다 소제목 (최근부터)
+            pg.evaluate("location.hash = '#/box/hist'"); pg.wait_for_timeout(300)
+            hist = pg.evaluate("""() => ({ heads: [...document.querySelectorAll('.hist-head')].map((h) => h.textContent),
+              subs: [...document.querySelectorAll('.hist-sub')].map((h) => h.textContent),
+              years: [...document.querySelectorAll('.hist-group')][0]?.querySelectorAll('.tape-grid > *').length || 0 })""")
+            yr = pg.evaluate("String(new Date().getFullYear())")
+            check("히스토리 상자: 연말 결산 · 월별 묶음", hist["heads"] == ["연말 결산", "월별"] and hist["subs"] == [f"{yr}년", f"{int(yr) - 1}년"] and hist["years"] == 2, str(hist))
+            pg.evaluate("h => { location.hash = h; }", f"#/playlist/hist-y{yr}"); pg.wait_for_timeout(300)
+            check("연말결산 테이프 이름", pg.inner_text("#view h1") == f"{yr}년 연말결산", pg.inner_text("#view h1"))
+            pg.click('#view [data-act="recap"]'); pg.wait_for_timeout(300)
+            cards = pg.locator("#modal .rc-card").count()
+            check("결산 카드", cards >= 5, f"카드 {cards}장")
+            pg.click('#modal [data-rc-go="1"]'); pg.wait_for_timeout(600)
+            check("결산 카드: 다음 장", pg.evaluate("document.querySelectorAll('#modal [data-rc-dot]')[1]?.classList.contains('on')"), "넘어가지 않음")
+            pg.evaluate("document.querySelector('#modal [data-close]')?.click()"); pg.wait_for_timeout(200)
+            # 조건 테이프: 만들면 조건에 맞는 곡이 채워지고 곡을 직접 고치는 버튼은 없다
+            pg.evaluate("location.hash = '#/playlists'"); pg.wait_for_timeout(300)
+            pg.click('#view [data-act="new-rule"]'); pg.wait_for_timeout(300)
+            pg.fill('#rule-form [name="name"]', "많이 들은 곡")
+            pg.fill('#rule-form [name="playsMin"]', "1"); pg.fill('#rule-form [name="limit"]', "10"); pg.wait_for_timeout(300)
+            cnt = pg.inner_text("#rule-count")
+            pg.click('#rule-form .btn.primary'); pg.wait_for_timeout(500)
+            rule = pg.evaluate("""() => { const p = L.playlists.find((x) => x.name === '많이 들은 곡'); if (!p) return null;
+              const T = p.items.map((i) => L.byId.get(i));
+              return { n: p.items.length, ok: T.every((t) => t.plays >= 1) && T.every((t, i) => !i || T[i - 1].plays >= t.plays), route: location.hash.includes(p.id),
+                       edit: !!document.querySelector('[data-act=pl-edit]'), chips: document.querySelectorAll('.rule-chips span').length }; }""")
+            check("조건 테이프", rule and 0 < rule["n"] <= 10 and rule["ok"] and rule["route"] and not rule["edit"] and rule["chips"] >= 2, f"{rule} {cnt}")
+            # 크로스페이드: 기본 꺼짐, 켜면 길이 고르기가 보인다
+            pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
+            xf0 = pg.evaluate("!document.querySelector('[data-act=xfade]').classList.contains('on') && !document.querySelector('[data-act=xfade-sec]')")
+            pg.click('[data-act="xfade"]'); pg.wait_for_timeout(300)
+            xf1 = pg.evaluate("document.querySelector('[data-act=xfade]').classList.contains('on') && !!document.querySelector('[data-act=xfade-sec]') && Prefs.get('xfadeOn') === true")
+            check("설정: 크로스페이드", xf0 and xf1, f"기본 꺼짐={xf0} 켬={xf1}")
+            pg.click('[data-act="xfade"]'); pg.wait_for_timeout(200)
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
             pg.close()

@@ -42,6 +42,13 @@ public class PlaybackService extends MediaSessionService {
     private long lisMs = 0, lisSince = -1;
     private boolean lisCounted = false;
 
+    // 크로스페이드: 곡 끝 몇 초를 다음 곡과 겹친다 (설정에서 켰을 때만). 앞 곡의 끝은 따로 만든 재생기(tail)가 낸다
+    private ExoPlayer tail;
+    private String tailFor;        // tail이 준비한 곡 (지금 곡이 바뀌면 버린다)
+    private long fadeStart = -1;   // 겹치기 시작한 때 (-1이면 준비만 했거나 안 함)
+    private int fadeMs = 0, xfMs = 0;
+    private long xfReadAt = 0;
+
     @Override public void onCreate() {
         super.onCreate();
         prefs = getSharedPreferences("playback", MODE_PRIVATE);
@@ -68,7 +75,7 @@ public class PlaybackService extends MediaSessionService {
                 .build();
         player.addListener(new Player.Listener() {
             @Override public void onIsPlayingChanged(boolean playing) {
-                if (playing) lisSince = SystemClock.elapsedRealtime();
+                if (playing) { lisSince = SystemClock.elapsedRealtime(); h.removeCallbacks(xfTick); h.post(xfTick); }
                 else { flushSegment(); checkCount(); saveQueue(); }
                 TapeWidget.push(PlaybackService.this, player);
             }
@@ -86,6 +93,7 @@ public class PlaybackService extends MediaSessionService {
         player.addListener(new Player.Listener() {
             @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
                 if (play) App.get().now.claim(NowSync.PHONE, null);
+                else dropTail(); // 멈추면 겹치던 앞 곡도 멈춘다
             }
             @Override public void onEvents(@NonNull Player p, @NonNull Player.Events ev) { publishNow(); }
         });
@@ -192,6 +200,85 @@ public class PlaybackService extends MediaSessionService {
         }
     };
 
+    private final Runnable xfTick = new Runnable() {
+        @Override public void run() {
+            if (player == null) return;
+            stepFade();
+            try { maybeCrossfade(); } catch (Exception e) { dropTail(); }
+            if (player.isPlaying() || fadeStart >= 0) h.postDelayed(this, 100);
+        }
+    };
+
+    /** 설정의 크로스페이드 길이(ms). 꺼져 있으면 0. 화면 상태(폰 DB)를 가끔만 다시 읽는다 */
+    private int xfadeMs() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - xfReadAt > 3000) {
+            xfReadAt = now;
+            JSONObject pr = App.get().db.prefs();
+            xfMs = pr.optBoolean("xfadeOn", false) ? Math.max(1, Math.min(12, pr.optInt("xfadeSec", 6))) * 1000 : 0;
+        }
+        return xfMs;
+    }
+
+    /**
+     * 곡 끝이 다가오면: 끝나기 몇 초 전에 tail에 같은 곡을 겹칠 자리로 준비해 두고(멈춘 채),
+     * 겹칠 때가 되면 tail이 이어 틀고 본 재생기는 다음 곡으로 넘어가 서로 엇갈려 줄이고 키운다.
+     */
+    private void maybeCrossfade() {
+        if (fadeStart >= 0) return;
+        int ms = xfadeMs();
+        MediaItem cur = player.getCurrentMediaItem();
+        long dur = player.getDuration(), pos = player.getCurrentPosition(), left = dur - pos;
+        boolean can = ms > 0 && cur != null && player.isPlaying() && dur != C.TIME_UNSET && dur > ms * 2L
+                && player.getRepeatMode() != Player.REPEAT_MODE_ONE && player.hasNextMediaItem() && !albumFlow();
+        if (!can || left > ms + 2500L) { if (tail != null && (!can || tailFor == null || !tailFor.equals(cur == null ? null : cur.mediaId) || left > ms + 4000L)) dropTail(); return; }
+        if (tail != null && !cur.mediaId.equals(tailFor)) dropTail();
+        if (tail == null) { // 미리 준비 (겹칠 자리에서 멈춘 채)
+            tail = new ExoPlayer.Builder(this)
+                    .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
+                    .build();
+            tail.setMediaItem(cur, Math.max(0, dur - ms));
+            tail.setPlayWhenReady(false);
+            tail.prepare();
+            tailFor = cur.mediaId;
+            return;
+        }
+        if (left > ms || tail.getPlaybackState() != Player.STATE_READY) return;
+        if (left < 300) { dropTail(); return; } // 늦었으면 그냥 넘어가게 둔다
+        tail.setVolume(1f); // 준비해 둔 자리(본 재생기가 지금 있는 곳과 0.1초 안)에서 이어 낸다
+        tail.play();
+        player.setVolume(0f);
+        player.seekToNextMediaItem();
+        fadeMs = (int) Math.max(300, left);
+        fadeStart = SystemClock.elapsedRealtime();
+    }
+
+    private void stepFade() {
+        if (fadeStart < 0) return;
+        float k = Math.min(1f, (SystemClock.elapsedRealtime() - fadeStart) / (float) fadeMs);
+        if (tail != null) tail.setVolume((float) Math.cos(k * Math.PI / 2));
+        player.setVolume((float) Math.sin(k * Math.PI / 2));
+        if (k >= 1f) dropTail();
+    }
+
+    /** 겹치기를 그만두거나 끝낸다: tail을 버리고 본 재생기는 원래 음량으로 */
+    private void dropTail() {
+        if (tail != null) { try { tail.release(); } catch (Exception ignored) {} tail = null; }
+        tailFor = null;
+        fadeStart = -1;
+        if (player != null) player.setVolume(1f);
+    }
+
+    /** 같은 앨범에서 바로 이어지는 곡(라이브·연결된 트랙)은 겹치지 않는다 */
+    private boolean albumFlow() {
+        int ni = player.getNextMediaItemIndex();
+        MediaItem cur = player.getCurrentMediaItem();
+        if (ni == C.INDEX_UNSET || cur == null) return false;
+        Track a = App.get().library.get(cur.mediaId), b = App.get().library.get(player.getMediaItemAt(ni).mediaId);
+        return a != null && b != null && a.albumKey != null && a.albumKey.equals(b.albumKey)
+                && Math.max(1, b.disc) == Math.max(1, a.disc) && b.track == a.track + 1;
+    }
+
     private void flushSegment() {
         if (lisSince >= 0) { lisMs += SystemClock.elapsedRealtime() - lisSince; lisSince = -1; }
     }
@@ -265,6 +352,8 @@ public class PlaybackService extends MediaSessionService {
     @Override public void onDestroy() {
         self = null;
         h.removeCallbacks(tick);
+        h.removeCallbacks(xfTick);
+        dropTail();
         if (player != null) {
             finishListen(); saveQueue(); TapeWidget.push(this, null);
             try { App.get().now.publish(NowSync.PHONE, new JSONObject().put("playing", false).put("pos", player.getCurrentPosition())); } catch (Exception ignored) {}
