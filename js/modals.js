@@ -52,6 +52,8 @@ menu.addEventListener("click", (e) => {
     case "box-del": { const bx = L.boxes.find((x) => x.id === b.dataset.bx); if (bx) deleteBox(bx, true); break; }
     case "tape-play": playTape(b.dataset.pl); break;
     case "sys-play": playSysTape(b.dataset.k); break;
+    case "ost-join": ostJoinModal(b.dataset.w); break;
+    case "temp-save": { const t = sysTape(b.dataset.k); if (t) playlistModal(null, t.pl.items.filter((i) => L.byId.has(i)), null, t.pl.name); break; } // 이번에만 있는 테이프 → 같은 곡·순서로 내 테이프
     case "album-play": case "album-shuffle": { const al = L.albums.get(b.dataset.album); if (al) P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }, { shuffle: b.dataset.m === "album-shuffle", randomStart: b.dataset.m === "album-shuffle" }); break; }
     case "artist-play": case "artist-shuffle": { const r = L.artists.get(b.dataset.artist); if (r) P.playList(artistIds(r), 0, { type: "artist", id: r.name, name: r.name }, { shuffle: b.dataset.m === "artist-shuffle", randomStart: b.dataset.m === "artist-shuffle" }); break; }
     case "artist-queue": { const r = L.artists.get(b.dataset.artist); if (r) { P.addToQueue(artistIds(r)); toast("대기열에 추가했어요"); } break; }
@@ -114,7 +116,7 @@ function nowTapeHref() {
 // 시스템 테이프(앨범·가수·시대·장르·곡 목록·상자) 메뉴: 테이프 상세보기 | 재생하기
 function sysTapeMenu(k, x, y) {
   const t = sysTape(k); if (!t) return;
-  if (t.temp) { openMenu(x, y, `<div class="mh"><div><b>${esc(t.pl.name)}</b><span>${U.num(t.pl.items.length)}곡 · 이번에만 있는 테이프</span></div></div><button data-m="sys-play" data-k="${esc(k)}"><i class="ic ic-play"></i>재생하기</button>`); return; }
+  if (t.temp) { openMenu(x, y, `<div class="mh"><div><b>${esc(t.pl.name)}</b><span>${U.num(t.pl.items.length)}곡 · 이번에만 있는 테이프</span></div></div><button data-m="sys-play" data-k="${esc(k)}"><i class="ic ic-play"></i>재생하기</button><button data-m="temp-save" data-k="${esc(k)}"><i class="ic ic-plus"></i>테이프로 만들기</button>`); return; }
   const href = sysTapeHref(k);
   openMenu(x, y, `<div class="mh"><div><b>${esc(t.pl.name)}</b><span>${U.num(t.pl.items.length)}곡</span></div></div>
     <button data-m="go" data-href="${href}"><i class="ic ic-tape"></i>테이프 상세보기</button>
@@ -182,12 +184,47 @@ function ostPickModal() {
   list.addEventListener("click", (e) => { const b = e.target.closest("[data-ost-album]"); if (!b) return; toggleOstAlbum(b.dataset.ostAlbum, true); draw(); });
   draw();
 }
+// OST 작품 화면 → 앨범 추가: 고른 앨범을 이 작품에 직접 붙인다 (원래 앨범들 뒤에 놓인다)
+// 찾기 전에는 이 작품의 앨범을, 찾으면 제목·아티스트가 맞는 모든 앨범을 보여 준다. 규칙으로 들어온 앨범은 여기서 뺄 수 없다
+function ostJoinModal(wk) {
+  const w0 = ostWork(wk); if (!w0) return;
+  openModal(`<h3>${esc(w0.name)}에 앨범 추가</h3>
+    <p class="dimmer" style="margin:-8px 0 12px;font-size:13px">체크한 앨범을 이 작품에 넣어요. 원래 앨범들 뒤에 놓여요.</p>
+    <div class="search-box"><i class="ic ic-search"></i><input type="search" id="ost-q" placeholder="앨범 제목·아티스트로 찾기 (초성도)" autocomplete="off" spellcheck="false"></div>
+    <div class="fd-tree ost-pick-list" id="ost-list"></div>
+    <div class="fd-foot"><span id="ost-sum"></span><button class="btn" data-close>닫기</button></div>`, "add-modal ost-pick");
+  const inp = $("#ost-q", modal), list = $("#ost-list", modal), sum = $("#ost-sum", modal);
+  const draw = () => {
+    const J = ostJoin(), W = ostWorks(), w = ostWork(wk), q = U.norm(inp.value), cho = q && U.isChoQuery(inp.value.trim());
+    const inW = new Set(w ? w.albums.map((a) => a.key) : []), workOf = new Map();
+    W.forEach((x) => x.albums.forEach((a) => workOf.set(a.key, x)));
+    const hit = (a) => { const n = U.norm(a.title + " " + a.artist); return (cho ? U.chosung(n) : n).includes(q); };
+    const A = q ? Array.from(L.albums.values()).filter(hit).sort((a, b) => inW.has(b.key) - inW.has(a.key) || ko.compare(a.title, b.title)).slice(0, 300) : (w ? w.albums : []);
+    list.innerHTML = A.length ? A.map((a) => {
+      const mine = !!(J[a.key] && J[a.key].w === wk), on = inW.has(a.key), other = !on && workOf.get(a.key);
+      const how = mine ? " · 직접 넣음" : on ? " · 원래 앨범" : other ? ` · ${other.name}에 있음` : "";
+      return `<div class="fd-row" style="--d:0"><button class="fd-check ${on ? "on" : "off"}" data-join="${esc(a.key)}"${on && !mine ? " disabled" : ""}><span class="box"></span><b>${esc(a.title)}</b><small>${esc(a.artist)}${esc(how)}</small></button></div>`;
+    }).join("") : `<p class="dimmer" style="padding:14px">${q ? "찾는 앨범이 없어요" : "위에서 넣을 앨범을 찾아 주세요"}</p>`;
+    const n = Object.values(J).filter((x) => x && x.w === wk).length;
+    sum.textContent = `앨범 ${w ? w.albums.length : 0}장${n ? ` · 직접 넣음 ${n}` : ""}`;
+  };
+  inp.addEventListener("input", U.debounce(draw, 120));
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-join]"); if (!b || b.disabled) return;
+    const k = b.dataset.join, J = ostJoin();
+    if (J[k] && J[k].w === wk) Prefs.set({ ostJoin: { [k]: null } }); // 직접 넣은 것 빼기
+    else Prefs.set({ ostJoin: { [k]: { w: wk } }, ostForce: { [k]: null } });
+    draw();
+  });
+  draw();
+}
 function closeModal() { const ost = !!$(".ost-pick", modal); modal.hidden = true; modal.innerHTML = ""; if (ost) rerender(); }
 modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close]")) closeModal(); });
 
-function playlistModal(p, thenAdd, intoBox) {
+// name: 새로 만들 때 처음 적혀 있을 제목 (이번에만 있는 테이프를 테이프로 만들 때)
+function playlistModal(p, thenAdd, intoBox, name) {
   // 빈 테이프를 꺼내 놓고 마스킹 테이프에 바로 제목을 적는다
-  const pl = p || { id: "new", name: "", items: thenAdd || [] };
+  const pl = p || { id: "new", name: name || "", items: thenAdd || [] };
   const band = p ? bandTrack(p) : thenAdd && thenAdd.length ? L.byId.get(thenAdd[0]) : null;
   // 새로 만들 때는 우상단에서 조건 테이프로 바꿔 만들 수 있다 (곡을 담으며 만들 때는 직접 고른 곡이 있으니 뺀다)
   const ruleBtn = !p && !(thenAdd && thenAdd.length) ? `<button type="button" class="btn ghost modal-head-btn" data-act="new-rule"${intoBox ? ` data-into="${esc(intoBox)}"` : ""} title="조건을 걸어 두면 곡이 저절로 채워지는 테이프"><i class="ic ic-stack"></i>조건 테이프</button>` : "";

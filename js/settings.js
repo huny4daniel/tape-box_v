@@ -15,26 +15,33 @@ pages.settings = () => {
   } else {
     conn = `<div class="set-card"><h3>폰에 연결됨</h3><p>지금 이 화면은 폰에 저장된 컬렉션을 실시간으로 불러오고 있어요. 테이프·메모·아끼는 곡은 폰에 바로 저장돼요.</p></div>`;
   }
-  return `<div class="page"><h2 style="font-size:30px;margin:8px 0 0">설정 · 연결</h2>
-    ${conn}
-    ${L.debug ? `<div class="set-card"><div class="set-row"><div><h3>개발용 · 원래 앱 데이터 가져오기</h3><p>이 폰에 깔린 원래 테이프 박스 앱의 수집 번호·재생 기록·아끼는 곡·메모·테이프·상자를 이 디버그 앱으로 그대로 복사해요. 디버그 앱의 지금 기록은 덮어써요. 원래 앱은 건드리지 않아요.</p></div><button class="btn" data-act="dev-import">가져오기</button></div></div>` : ""}
-    <div class="set-card"><h3>기본 상자</h3><p>앱이 저절로 만들어 두는 상자예요. 숨겨도 기록은 그대로 쌓여요.</p>
-      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">시스템 상자</h3><p>${SYS_TAPES.map((x) => x[1]).join(" · ")}</p></div><button class="switch${sysHidden() ? "" : " on"}" data-act="box-show" data-bx="sys" aria-label="시스템 상자 보이기"></button></div>
-      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">히스토리 상자</h3><p>달마다 그 달에 가장 많이 들은 30곡</p></div><button class="switch${histHidden() ? "" : " on"}" data-act="box-show" data-bx="hist" aria-label="히스토리 상자 보이기"></button></div></div>
-    <div class="set-card"><div class="set-row"><div><h3>OST 모드</h3><p>${ostMode() ? "앨범 목록 맨 위에 OST 앨범을 작품별(Part 1·2·3…을 하나로)로 묶어 보여 줘요" : "꺼져 있어요. 켜면 앨범 목록 맨 위에 OST 앨범을 작품별로 묶어 보여 줘요"}</p></div><button class="switch${ostMode() ? " on" : ""}" data-act="ost-mode" aria-label="OST 모드"></button></div>
-      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">OST 앨범 고르기</h3><p>제목으로 자동으로 잡히지 않은 앨범을 넣거나, 잘못 잡힌 앨범을 빼요. OST 장르에도 같이 적용돼요.</p></div><button class="btn" data-act="ost-pick">고르기</button></div></div>
-    <div class="set-card"><div class="set-row"><div><h3>크로스페이드</h3><p>${xfOn() ? `곡이 끝날 때 마지막 ${xfSec()}초를 다음 곡과 겹쳐 자연스럽게 넘어가요. 같은 앨범에서 바로 이어지는 곡은 겹치지 않아요` : "꺼져 있어요. 켜면 곡이 끝날 때 다음 곡과 겹쳐 자연스럽게 넘어가요"}</p></div><button class="switch${xfOn() ? " on" : ""}" data-act="xfade" aria-label="크로스페이드"></button></div>
+  // 묶음마다 제목을 달고, 안의 카드는 한 덩어리 목록처럼 붙여 보여 준다 (PC 창에서만 채워지는 카드는 비어 있으면 숨는다)
+  const group = (title, desc, body) => `<section class="set-group"><div class="set-group-head"><h2>${title}</h2>${desc ? `<p>${desc}</p>` : ""}</div><div class="set-list">${body}</div></section>`;
+  const stats = `${U.num(L.tracks.length)}곡 · 앨범 ${U.num(L.albums.size)}장 · 아티스트 ${U.num(L.artists.size)}명 · 테이프 ${L.playlists.length}개`;
+  return `<div class="page settings-page"><h2 style="font-size:30px;margin:8px 0 0">설정 · 연결</h2>
+    ${group("연결", "", conn)}
+    ${group("재생 · 가사", "", `
+      <div class="set-card"><div class="set-row"><div><h3>크로스페이드</h3><p>${xfOn() ? `곡이 끝날 때 마지막 ${xfSec()}초를 다음 곡과 겹쳐 자연스럽게 넘어가요. 같은 앨범에서 바로 이어지는 곡은 겹치지 않아요` : "꺼져 있어요. 켜면 곡이 끝날 때 다음 곡과 겹쳐 자연스럽게 넘어가요"}</p></div><button class="switch${xfOn() ? " on" : ""}" data-act="xfade" aria-label="크로스페이드"></button></div>
       ${xfOn() ? `<div class="set-row xf-row" style="margin-top:12px"><div><h3 style="font-size:15px">겹치는 길이</h3><p id="xf-label">${xfSec()}초</p></div><input type="range" min="1" max="12" step="1" value="${xfSec()}" data-act="xfade-sec" aria-label="겹치는 길이(초)"></div>` : ""}</div>
-    <div class="set-card"><div class="set-row"><div><h3>만든 싱크 가사 쓰기</h3><p>${useMadeLyrics() ? "PC의 「싱크 가사 만들기」로 만든 시간 가사를 보여 줘요" : "꺼져 있어요. 음원 파일에 원래 들어 있는 가사만 보여 줘요 (만든 싱크 가사는 지우지 않고 남아 있어요)"}</p></div><button class="switch${useMadeLyrics() ? " on" : ""}" data-act="lyr-made" aria-label="만든 싱크 가사 쓰기"></button></div></div>
-    <div class="set-card"><div class="set-row"><div><h3>기록 초기화</h3><p>들은 횟수, 아끼는 곡 표시, 최근 들은 기록 중 고른 것을 지워요. 수집 번호·메모·테이프·상자는 그대로 남아요.</p></div><button class="btn" data-act="reset-records">초기화…</button></div></div>
-    <div class="set-card"><div class="set-row"><div><h3>라이브러리 다시 읽기</h3><p>폰에 새 곡을 넣었는데 안 보이면 눌러 주세요. 수집 번호와 기록은 그대로 남아요.</p></div><button class="btn" data-act="rescan">다시 읽기</button></div></div>
-    ${N ? exportDirCard(N) : ""}
-    ${N ? playlistDirCard(N) : ""}
-    <div class="set-card" id="folder-card">${folderCard()}</div>
-    ${N ? "" : plFileSlot()}
-    ${N ? "" : lsSlot()}
-    <div class="set-card"><h3>컬렉션</h3><p>${U.num(L.tracks.length)}곡 · ${U.num(L.albums.size)}장의 앨범 · ${U.num(L.artists.size)}명의 아티스트 · 테이프 ${L.playlists.length}개</p></div>
-    <div class="set-card" id="ver-card"><h3>버전</h3><div class="addr"></div></div>${(setTimeout(renderVersionCard), "")}
+      <div class="set-card"><div class="set-row"><div><h3>만든 싱크 가사 쓰기</h3><p>${useMadeLyrics() ? "PC의 「싱크 가사 만들기」로 만든 시간 가사를 보여 줘요" : "꺼져 있어요. 음원 파일에 원래 들어 있는 가사만 보여 줘요 (만든 싱크 가사는 지우지 않고 남아 있어요)"}</p></div><button class="switch${useMadeLyrics() ? " on" : ""}" data-act="lyr-made" aria-label="만든 싱크 가사 쓰기"></button></div></div>
+      ${N ? "" : lsSlot()}`)}
+    ${group("화면", "", `
+      <div class="set-card"><h3>기본 상자</h3><p>앱이 저절로 만들어 두는 상자예요. 숨겨도 기록은 그대로 쌓여요.</p>
+      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">시스템 상자</h3><p>${SYS_TAPES.map((x) => x[1]).join(" · ")}</p></div><button class="switch${sysHidden() ? "" : " on"}" data-act="box-show" data-bx="sys" aria-label="시스템 상자 보이기"></button></div>
+      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">히스토리 상자</h3><p>달마다 가장 많이 들은 30곡과 해마다 연말 결산</p></div><button class="switch${histHidden() ? "" : " on"}" data-act="box-show" data-bx="hist" aria-label="히스토리 상자 보이기"></button></div></div>
+      <div class="set-card"><div class="set-row"><div><h3>OST 모드</h3><p>${ostMode() ? "앨범 목록 맨 위에 OST 앨범을 작품별(Part 1·2·3…을 하나로)로 묶어 보여 줘요" : "꺼져 있어요. 켜면 앨범 목록 맨 위에 OST 앨범을 작품별로 묶어 보여 줘요"}</p></div><button class="switch${ostMode() ? " on" : ""}" data-act="ost-mode" aria-label="OST 모드"></button></div>
+      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">OST 앨범 고르기</h3><p>제목으로 자동으로 잡히지 않은 앨범을 넣거나, 잘못 잡힌 앨범을 빼요. OST 장르에도 같이 적용돼요.</p></div><button class="btn" data-act="ost-pick">고르기</button></div></div>`)}
+    ${group("라이브러리", stats, `
+      <div class="set-card"><div class="set-row"><div><h3>라이브러리 다시 읽기</h3><p>폰에 새 곡을 넣었는데 안 보이면 눌러 주세요. 수집 번호와 기록은 그대로 남아요.</p></div><button class="btn" data-act="rescan">다시 읽기</button></div></div>
+      <div class="set-card" id="folder-card">${folderCard()}</div>`)}
+    ${group("재생목록 파일", "테이프를 .m3u8 파일로 내보내거나, 다른 앱의 재생목록을 테이프로 들여와요", `
+      ${N ? exportDirCard(N) : ""}
+      ${N ? playlistDirCard(N) : ""}
+      ${N ? "" : plFileSlot()}`)}
+    ${group("기록 · 정보", "", `
+      <div class="set-card"><div class="set-row"><div><h3>기록 초기화</h3><p>들은 횟수, 아끼는 곡 표시, 최근 들은 기록 중 고른 것을 지워요. 수집 번호·메모·테이프·상자는 그대로 남아요.</p></div><button class="btn" data-act="reset-records">초기화…</button></div></div>
+      ${L.debug ? `<div class="set-card"><div class="set-row"><div><h3>개발용 · 원래 앱 데이터 가져오기</h3><p>이 폰에 깔린 원래 테이프 박스 앱의 수집 번호·재생 기록·아끼는 곡·메모·테이프·상자를 이 디버그 앱으로 그대로 복사해요. 디버그 앱의 지금 기록은 덮어써요. 원래 앱은 건드리지 않아요.</p></div><button class="btn" data-act="dev-import">가져오기</button></div></div>` : ""}
+      <div class="set-card" id="ver-card"><h3>버전</h3><div class="addr"></div></div>${(setTimeout(renderVersionCard), "")}`)}
   </div>`;
 };
 

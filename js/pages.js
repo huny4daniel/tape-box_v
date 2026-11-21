@@ -294,7 +294,7 @@ const LIST_FILL = {
     const plain = (list) => libSort.albums === "year" ? yearGroups(list, (a) => a.year, (a) => lpAlbum(a), "lp-grid", "장") : `<div class="lp-grid">${lazyItems(list, (a) => lpAlbum(a))}</div>`;
     if (!A.length) { box.innerHTML = noHit("albums"); return; }
     // OST 모드: 팔로우 아티스트처럼 OST 작품을 따로 묶어 맨 위에 한 줄로 (양옆 화살표로 넘긴다). 늘 최근 발매순
-    const W = ostMode() ? sortWorks(Ost.group(A, ostForce()), "release") : [];
+    const W = ostMode() ? sortWorks(Ost.group(A, ostForce(), ostJoin()), "release") : [];
     if (!W.length) { box.innerHTML = plain(A); return; }
     const inOst = new Set(); W.forEach((w) => w.albums.forEach((a) => inOst.add(a.key)));
     const N = A.filter((a) => !inOst.has(a.key));
@@ -439,11 +439,13 @@ const xfOn = () => !!Prefs.get("xfadeOn", false);
 const xfSec = () => Math.max(1, Math.min(12, +Prefs.get("xfadeSec", 6) || 6));
 // 앨범 메뉴에서 직접 넣고 뺀 것 { 앨범 열쇠: true | false } (폰 DB에 두어 폰·PC 같이)
 const ostForce = () => Prefs.get("ostForce", {}) || {};
+// 작품 화면 메뉴 「앨범 추가」로 작품에 직접 붙인 앨범 { 앨범 열쇠: { w: 작품 열쇠 } }
+const ostJoin = () => Prefs.get("ostJoin", {}) || {};
 let ostCache = { albums: null, force: "", works: [], keys: new Set() };
 function ostWorks() { // 라이브러리를 다시 읽거나 직접 지정이 바뀔 때만 새로 묶는다
-  const f = JSON.stringify(ostForce());
+  const f = JSON.stringify([ostForce(), ostJoin()]);
   if (ostCache.albums !== L.albums || ostCache.force !== f) {
-    const works = Ost.group(Array.from(L.albums.values()), ostForce()), keys = new Set();
+    const works = Ost.group(Array.from(L.albums.values()), ostForce(), ostJoin()), keys = new Set();
     works.forEach((w) => w.albums.forEach((a) => keys.add(a.key)));
     ostCache = { albums: L.albums, force: f, works, keys };
   }
@@ -456,8 +458,9 @@ function toggleOstAlbum(key, quiet) {
   const on = !isOstAlbum(key);
   // 직접 지정 없이 규칙만으로 정해지는 값 (같은 작품 이름 끌어오기까지)과 같으면 지정을 지운다
   const F = Object.assign({}, ostForce()); delete F[key];
-  const auto = Ost.group(Array.from(L.albums.values()), F).some((w) => w.albums.some((x) => x.key === key));
-  Prefs.set({ ostForce: { [key]: on === auto ? null : on } });
+  const J = Object.assign({}, ostJoin()); delete J[key]; // 넣고 빼면 작품에 붙여 둔 것도 함께 푼다
+  const auto = Ost.group(Array.from(L.albums.values()), F, J).some((w) => w.albums.some((x) => x.key === key));
+  Prefs.set({ ostForce: { [key]: on === auto ? null : on }, ostJoin: { [key]: null } });
   if (quiet) return;
   toast(on ? `「${a.title}」을(를) OST에 넣었어요` : `「${a.title}」을(를) OST에서 뺐어요`);
   rerender();
@@ -562,6 +565,7 @@ pages.ost = (key) => {
   lists.ost = T.map((t) => t.id);
   tintFromArt(w.rep);
   $("#topbar-title").textContent = w.name;
+  topMore("ost-more", "작품 메뉴");
   return `<div class="page">
     <div class="hero">${art(w.rep, 600)}<div class="hero-text">
       <div class="hero-kicker">OST</div><h1 class="${w.name.length > 22 ? "long" : ""}">${esc(w.name)}</h1>

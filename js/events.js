@@ -95,6 +95,7 @@ document.addEventListener("click", (e) => {
       }
       case "sel-next": { const ids = SEL.ids.slice(); if (!ids.length) return; selEnd(); P.playNext(ids); toast(`${ids.length}곡을 다음에 재생해요`); return; }
       case "pl-more": { const r = a.getBoundingClientRect(); const p = curPlaylist(), bx = p && boxOf(p.id); openMenu(r.right - 240, r.bottom + 6, `<button data-m="pl-rename"><i class="ic ic-pen"></i>이름·설명 고치기</button>${p && p.rule ? `<button data-m="rule-edit"><i class="ic ic-stack"></i>조건 고치기</button>` : ""}<button data-m="pl-decor"><i class="ic ic-palette"></i>테이프 꾸미기</button><button data-m="pl-queue"><i class="ic ic-queue"></i>대기열에 추가</button>${p ? `<button data-m="tape-box" data-pl="${esc(p.id)}"><i class="ic ic-box"></i>${bx ? "다른 상자로 옮기기…" : "상자에 넣기…"}</button>` : ""}${bx ? `<button data-m="tape-unbox" data-pl="${esc(p.id)}"><i class="ic ic-x"></i>상자에서 꺼내기</button>` : ""}<hr><button data-m="pl-delete" class="danger"><i class="ic ic-trash"></i>테이프 삭제하기</button>`); return; }
+      case "ost-more": { const r = a.getBoundingClientRect(); openMenu(r.right - 240, r.bottom + 6, `<button data-m="ost-join" data-w="${esc(route().arg)}"><i class="ic ic-plus"></i>앨범 추가…</button>`); return; }
       case "box-more": { const r = a.getBoundingClientRect(); const cb = curBox();
         if (cb && cb.system) { openMenu(r.right - 240, r.bottom + 6, `<button data-m="box-queue"><i class="ic ic-queue"></i>대기열에 추가</button><hr><button data-m="box-hide" data-bx="${esc(cb.id)}"><i class="ic ic-x"></i>상자 숨기기</button>`); return; }
         openMenu(r.right - 240, r.bottom + 6, `<button data-m="box-rename"><i class="ic ic-pen"></i>상자 이름 고치기</button><button data-m="box-queue"><i class="ic ic-queue"></i>대기열에 추가</button><hr><button data-m="box-delete" class="danger"><i class="ic ic-trash"></i>상자 삭제하기</button>`); return; }
@@ -292,6 +293,20 @@ function tdMove(x, y) {
   const hit = document.elementFromPoint(x, y); let bx = hit && hit.closest(DROP);
   if (bx && bx.dataset.box && !canBoxInto(bx.dataset.box)) bx = null; // 시스템·히스토리 상자에는 넣을 수 없다
   if (bx !== TD.over) { if (TD.over) TD.over.classList.remove("drop-over"); TD.over = bx; if (bx) bx.classList.add("drop-over"); }
+  tdSlot(bx ? null : hit);
+}
+// 내 상자 화면: 같은 상자의 다른 테이프 위에 놓으면 그 앞·뒤로 순서를 바꾼다 (편집 모드가 아니어도)
+const slotBox = () => { const r = route(); return r.name === "box" ? L.boxes.find((b) => b.id === r.arg) : null; };
+function tdSlot(hit) {
+  const b = slotBox(), c = hit && hit.closest(".tape-grid .tape[data-pl]");
+  const ok = b && c && c !== TD.el && view.contains(c) && b.items.includes(TD.id) && b.items.includes(c.dataset.pl);
+  if (!ok) { TD.slot = null; if (TD.bar) TD.bar.hidden = true; return; }
+  const r = c.getBoundingClientRect(), after = TD.x > r.left + r.width / 2;
+  TD.slot = { id: c.dataset.pl, after };
+  if (!TD.bar) { TD.bar = document.createElement("div"); TD.bar.className = "tape-slot-bar"; document.body.appendChild(TD.bar); }
+  const gap = 8; // 테이프 사이 틈의 가운데쯤
+  Object.assign(TD.bar.style, { left: (after ? r.right + gap : r.left - gap) - 2 + "px", top: r.top + "px", height: r.height + "px" });
+  TD.bar.hidden = false;
 }
 // 위·아래 끝으로 끌고 가면 화면이 따라 움직인다 (상자 줄이 위로 지나가 있어도 닿게)
 function tdAuto() {
@@ -305,9 +320,20 @@ function tdEnd(drop) {
   const d = TD; TD = null; if (!d) return;
   clearTimeout(d.timer); cancelAnimationFrame(d.raf);
   d.el.classList.remove("lifted", "drag-src"); document.body.classList.remove("tape-dragging");
+  if (d.bar) d.bar.remove();
   if (!d.on) return;
   U._suppressClick = Date.now(); // 놓은 자리에서 클릭으로 테이프·상자가 열리지 않게
   if (d.over) d.over.classList.remove("drop-over");
+  // 같은 상자의 테이프 사이에 놓으면: 순서만 바꾼다 (화면에 보이는 테이프 기준)
+  const sb = drop && d.slot && slotBox();
+  if (sb) {
+    d.g.remove();
+    const shown = boxTapes(sb).map((pl) => pl.id).filter((id) => id !== d.id);
+    const at = shown.indexOf(d.slot.id); if (at < 0) return;
+    shown.splice(at + (d.slot.after ? 1 : 0), 0, d.id);
+    if (shown.join() !== boxTapes(sb).map((pl) => pl.id).join()) saveBox(sb, { items: shown });
+    return;
+  }
   // 상자 화면 위쪽 점선 자리에 놓으면: 이 상자에서 꺼낸다
   if (drop && d.over && d.over.dataset.unbox) {
     const from = L.boxes.find((b) => b.id === d.over.dataset.unbox), pl = tapeById(d.id);

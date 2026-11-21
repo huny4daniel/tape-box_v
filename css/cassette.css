@@ -152,6 +152,9 @@
 .tape-edit.dragging { opacity: .4; }
 .tape-edit.drop-before { box-shadow: -4px 0 0 -1px var(--accent); }
 .tape-edit.drop-after { box-shadow: 4px 0 0 -1px var(--accent); }
+/* 상자 화면에서 테이프를 끌어 순서를 바꿀 때 놓일 자리 */
+.tape-slot-bar { position: fixed; z-index: 60; width: 4px; border-radius: 2px; background: var(--accent); pointer-events: none; box-shadow: 0 0 10px var(--accent); }
+.tape-slot-bar[hidden] { display: none; }
 
 /* 홈의 테이프 줄: 옆으로 넘겨 가며 고른다 */
 .tape-row {

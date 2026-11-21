@@ -233,6 +233,31 @@ def main():
               return { n: p.items.length, ok: T.every((t) => t.plays >= 1) && T.every((t, i) => !i || T[i - 1].plays >= t.plays), route: location.hash.includes(p.id),
                        edit: !!document.querySelector('[data-act=pl-edit]'), chips: document.querySelectorAll('.rule-chips span').length }; }""")
             check("조건 테이프", rule and 0 < rule["n"] <= 10 and rule["ok"] and rule["route"] and not rule["edit"] and rule["chips"] >= 2, f"{rule} {cnt}")
+            # OST 작품 화면 ⋯ → 앨범 추가: 고른 앨범이 원래 앨범들 뒤에 붙는다
+            pg.evaluate("location.hash = '#/ost/' + encodeURIComponent('w:100일의거짓말')"); pg.wait_for_timeout(400)
+            n0 = pg.locator("#view .lp-grid > *").count()
+            pg.click('#topbar-extra [data-act="ost-more"]'); pg.wait_for_timeout(200)
+            pg.click('#menu [data-m="ost-join"]'); pg.wait_for_timeout(300)
+            pick = pg.evaluate("""() => { const w = ostWork('w:100일의거짓말'), inW = new Set(w.albums.map((a) => a.key));
+              const a = Array.from(L.albums.values()).find((x) => !inW.has(x.key) && !isOstAlbum(x.key)); return a && { key: a.key, title: a.title }; }""")
+            pg.fill("#ost-q", pick["title"]); pg.wait_for_timeout(400)
+            pg.click(f'#ost-list [data-join="{pick["key"]}"]'); pg.wait_for_timeout(200)
+            pg.evaluate("document.querySelector('#modal [data-close]').click()"); pg.wait_for_timeout(400)
+            last = pg.evaluate("() => { const w = ostWork('w:100일의거짓말'); return w.albums[w.albums.length - 1].key; }")
+            n1 = pg.locator("#view .lp-grid > *").count()
+            check("OST 작품: 앨범 추가", last == pick["key"] and n1 == n0 + 1, f"{n0}→{n1} 마지막={last}")
+            pg.evaluate("k => Prefs.set({ ostJoin: { [k]: null } })", pick["key"])
+            # 상자 화면: 편집 모드가 아니어도 테이프를 끌어 다른 테이프 뒤에 놓으면 순서가 바뀐다 (PC 마우스)
+            if label == "PC":
+                pg.evaluate("""async () => { for (const n of ['끌기 가', '끌기 나']) { const np = await API.createPlaylist(n, L.tracks.slice(0, 2).map((t) => t.id)); L.playlists.push(np); L.boxes[0].items.push(np.id); } }""")
+                pg.evaluate("location.hash = '#/box/' + L.boxes[0].id"); pg.wait_for_timeout(500)
+                before = pg.evaluate("boxTapes(L.boxes[0]).map((p) => p.id)")
+                T = pg.locator("#view .tape-grid .tape[data-pl]")
+                s0 = T.nth(0).bounding_box(); t2 = T.nth(len(before) - 1).bounding_box()
+                pg.mouse.move(s0["x"] + s0["width"] / 2, s0["y"] + s0["height"] / 2); pg.mouse.down()
+                pg.mouse.move(t2["x"] + t2["width"] - 8, t2["y"] + t2["height"] / 2, steps=12); pg.mouse.up(); pg.wait_for_timeout(400)
+                after = pg.evaluate("boxTapes(L.boxes[0]).map((p) => p.id)")
+                check("상자: 끌어서 테이프 순서 바꾸기", after == before[1:] + before[:1], f"{before} → {after}")
             # 크로스페이드: 기본 꺼짐, 켜면 길이 고르기가 보인다
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             xf0 = pg.evaluate("!document.querySelector('[data-act=xfade]').classList.contains('on') && !document.querySelector('[data-act=xfade-sec]')")

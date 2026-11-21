@@ -11,6 +11,11 @@
 //  - 표시가 없는 앨범도 작품 이름이 이미 OST로 잡힌 작품과 같으면 그 작품에 넣는다
 //    (「Guardians of the Galaxy: Awesome Mix, Vol. 1」이 「Guardians of the Galaxy (Original Score)」와 한 작품)
 //  - 직접 지정(force: { 앨범 열쇠: true | false })이 규칙보다 앞선다 (앨범 메뉴의 「OST에 넣기 · OST에서 빼기」)
+//  - 작품에 직접 붙인 앨범(join: { 앨범 열쇠: { w: 작품 열쇠 } })은 규칙·직접 지정보다 앞서 그 작품에 들어간다.
+//    원래 앨범들 뒤에 놓고(붙인 앨범끼리는 같은 정렬 규칙), 대표 앨범으로는 고르지 않는다 (작품 화면 메뉴의 「앨범 추가」)
+//  - 직접 넣은 앨범(OST 표시 없음) 여럿이 제목의 숫자 하나만 다르면 그 숫자를 Part 번호로 보고 한 작품으로 묶는다
+//    (「사랑의 노래 1」·「사랑의 노래 2」 → 『사랑의 노래』 Part 1·2). 숫자가 여러 군데여도 바뀌는 곳이 한 군데일 때만.
+//    하나뿐이면 속편 번호일 수 있어 그대로 둔다
 "use strict";
 const Ost = (() => {
   const OST_WORD = /(^|[^a-z0-9])o\.?s\.?t\.?(?=$|[^a-z0-9])/i;
@@ -100,13 +105,55 @@ const Ost = (() => {
 
   // albums: [{ key, title, ... }] → 작품 목록 [{ key, name, albums(시즌·Part 순), rep(대표 앨범) }]
   // 작품 이름을 못 뽑은 앨범(제목이 「OST」뿐 등)은 앨범 하나가 작품 하나
-  function group(albums, force) {
-    const F = force || {}, by = new Map(), rest = [];
+  // 제목에서 idx번째 숫자(와 그 앞의 Part·Vol 같은 말)를 떼어 낸 이름
+  function dropNumber(title, idx) {
+    const re = /\d+/g; let m, n = 0;
+    while ((m = re.exec(title)) && n < idx) n++;
+    if (!m) return title;
+    const head = title.slice(0, m.index).replace(/(?:part|pt|vol(?:ume)?|파트|no|#)\s*\.?\s*$/i, "");
+    return (head + " " + title.slice(m.index + m[0].length))
+      .replace(/[\(\[\{（［【〈<]\s*[\)\]\}）］】〉>]/g, " ") // 숫자만 들었던 괄호
+      .replace(/\s+/g, " ").replace(/[\s\-–—:·,~|/.]+$/g, "").replace(/^[\s\-–—:·,~|/.]+/g, "").trim();
+  }
+  // 직접 넣은 앨범 중 숫자 하나만 다른 것끼리: Map(앨범 → { name, no })
+  function numberedSiblings(manual) {
+    const out = new Map(), buckets = new Map();
+    for (const a of manual) {
+      const t = String(a.title || ""), runs = t.match(/\d+/g) || [];
+      if (!runs.length) continue;
+      const sk = keyOf(t.replace(/\d+/g, " ")) + "#" + runs.length; // 숫자를 뺀 나머지가 같고 숫자 개수도 같아야
+      if (!buckets.has(sk)) buckets.set(sk, []);
+      buckets.get(sk).push({ a, t, runs });
+    }
+    for (const B of buckets.values()) {
+      if (B.length < 2) continue;
+      // 앨범마다 값이 다른 숫자 자리가 딱 한 군데여야 한다 (숫자가 여러 군데 있어도 바뀌는 곳이 하나면 된다)
+      const diff = B[0].runs.map((v, i) => i).filter((i) => B.some((x) => +x.runs[i] !== +B[0].runs[i]));
+      if (diff.length !== 1) continue;
+      const idx = diff[0];
+      const name = dropNumber(B[0].t, idx);
+      if (!/\p{L}/u.test(name)) continue;
+      for (const x of B) out.set(x.a, { name, no: +x.runs[idx] });
+    }
+    return out;
+  }
+
+  function group(albums, force, join) {
+    const F = force || {}, J = join || {}, by = new Map(), rest = [], manual = [];
     const add = (k, a) => { let w = by.get(k); if (!w) by.set(k, (w = { key: k, albums: [] })); w.albums.push(a); };
+    const pinned = new Set(); // 작품에 직접 붙인 앨범
     for (const a of albums) {
+      const j = J[a.key];
+      if (j && j.w) { add(j.w, a); pinned.add(a); continue; }
       if (F[a.key] === false) continue; // 직접 뺀 앨범
       if (F[a.key] !== true && !isOst(a.title)) { if (!isCover(a.title)) rest.push(a); continue; }
+      if (!isOst(a.title)) { manual.push(a); continue; } // 표시 없이 직접 넣은 앨범은 아래에서
       const wn = workName(a.title);
+      add(wn ? "w:" + keyOf(wn) : "a:" + a.key, a);
+    }
+    const sib = numberedSiblings(manual);
+    for (const a of manual) {
+      const s = sib.get(a), wn = s ? s.name : workName(a.title);
       add(wn ? "w:" + keyOf(wn) : "a:" + a.key, a);
     }
     // 표시는 없지만 작품 이름이 이미 OST로 잡힌 작품과 같은 앨범 (대표 앨범으로는 고르지 않는다)
@@ -117,13 +164,16 @@ const Ost = (() => {
     }
     const out = [];
     for (const w of by.values()) {
-      const parts = w.albums.map((a) => ({ a, s: seasonOf(a.title) || 1, p: partOf(a.title) }));
+      const parts = w.albums.map((a) => ({ a, s: seasonOf(a.title) || 1, p: sib.has(a) ? sib.get(a).no : partOf(a.title) }));
       parts.sort((x, y) => x.s - y.s || (x.p == null ? 0 : x.p) - (y.p == null ? 0 : y.p) || String(x.a.title).localeCompare(String(y.a.title), "ko", { numeric: true }));
-      const own = parts.filter((x) => !joined.has(x.a)), pool = own.length ? own : parts;
+      // 직접 붙인 앨범은 원래 앨범들 뒤에 (붙인 앨범끼리는 위와 같은 순서)
+      if (pinned.size) parts.splice(0, parts.length, ...parts.filter((x) => !pinned.has(x.a)), ...parts.filter((x) => pinned.has(x.a)));
+      const base0 = parts.filter((x) => !pinned.has(x.a)), own = base0.filter((x) => !joined.has(x.a));
+      const pool = own.length ? own : base0.length ? base0 : parts;
       const first = pool.filter((x) => x.s === pool[0].s); // 가장 앞 시즌
       const numbered = first.filter((x) => x.p != null).sort((x, y) => x.p - y.p);
       const rep = (first.find((x) => x.p === 1) || numbered[0] || first[0]).a;
-      const base = workName(rep.title);
+      const base = sib.has(rep) ? sib.get(rep).name : workName(rep.title);
       w.albums = parts.map((x) => x.a);
       w.rep = rep;
       w.name = base ? `『${displayName(base)}』` : rep.title; // 작품 이름은 겹낫표로 (안쪽 공백 없이). 작품 이름을 못 뽑았으면 앨범 제목 그대로

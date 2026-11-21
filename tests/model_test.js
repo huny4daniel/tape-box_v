@@ -296,6 +296,27 @@ test("OST: 제목으로 가려내기", () => {
     "Dune (Original Motion Picture Score)", "Interstellar (Original Motion Picture Soundtrack)"]) assert.equal(Ost.isOst(t), true, t);
   for (const t of ["Music from the Heart", "Soundtrack", "Piano Covers Vol.1"]) assert.equal(Ost.isOst(t), false, t);
 });
+test("OST: 직접 넣은 앨범은 숫자 한 군데만 다르면 Part로 묶는다", () => {
+  const { Ost } = load();
+  const A = [["a", "사랑의 노래 1"], ["b", "사랑의 노래 2"], ["c", "사랑의 노래 (3)"], ["d", "Frozen 2"], ["e", "Live 2020 Part 2"], ["f", "Live 2020 Part 1"],
+    ["g", "Tour 2019 No.1"], ["h", "Tour 2020 No.2"], ["i", "그냥 앨범 1"], ["j", "그냥 앨범 2"]].map(([key, title]) => ({ key, title }));
+  const F = {}; for (const a of A) if (!["i", "j"].includes(a.key)) F[a.key] = true;
+  const W = Ost.group(A, F), of = (k) => W.find((w) => w.albums.some((a) => a.key === k));
+  assert.equal(of("a").name, "『사랑의 노래』"); assert.deepEqual([...of("a").albums.map((a) => a.key)], ["a", "b", "c"]);
+  assert.equal(of("d").name, "『Frozen 2』", "하나뿐이면 속편 번호일 수 있어 그대로");
+  assert.equal(of("e").name, "『Live 2020』"); assert.deepEqual([...of("e").albums.map((a) => a.key)], ["f", "e"], "숫자가 두 군데여도 바뀌는 곳이 하나면 묶음 · Part 순");
+  assert.notEqual(of("g"), of("h"), "바뀌는 숫자가 두 군데면 묶지 않음");
+  assert.equal(of("i"), undefined, "직접 넣지 않은 앨범은 그대로 OST가 아님");
+});
+test("OST: 작품에 직접 붙인 앨범은 원래 앨범 뒤, 붙인 것끼리는 같은 규칙으로", () => {
+  const { Ost } = load();
+  const A = [["x2", "내 노래 Vol.2"], ["p2", "100일의 거짓말 OST Part.2"], ["x1", "내 노래 Vol.1"], ["p1", "100일의 거짓말 OST Part.1"], ["o", "다른 드라마 OST"]].map(([key, title]) => ({ key, title }));
+  const J = { x2: { w: "w:100일의거짓말" }, x1: { w: "w:100일의거짓말" }, o: { w: "w:100일의거짓말" } };
+  const W = Ost.group(A, { x1: false }, J), w = W.find((x) => x.key === "w:100일의거짓말");
+  assert.deepEqual([...w.albums.map((a) => a.key)], ["p1", "p2", "o", "x1", "x2"]);
+  assert.equal(w.rep.key, "p1"); assert.equal(w.name, "『100일의 거짓말』");
+  assert.equal(W.length, 1, "붙인 앨범은 원래 작품에서 빠짐 · 직접 뺀 지정보다 붙인 것이 먼저");
+});
 test("OST: 작품 이름과 Part 번호", () => {
   const { Ost } = load();
   assert.equal(Ost.workName("100일의 거짓말 OST Part.1"), "100일의 거짓말");

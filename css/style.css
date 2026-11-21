@@ -718,6 +718,15 @@ body.no-bar #playerbar { display: none; }
 
 /* 설정 */
 .set-card { background: var(--surface-2); border-radius: 12px; padding: 20px; margin-top: 16px; max-width: 640px; }
+/* 설정: 묶음 제목 아래로 카드를 한 덩어리 목록처럼 붙인다 */
+.set-group { max-width: 640px; margin-top: 30px; }
+.set-group-head { padding: 0 4px 10px; }
+.set-group-head h2 { margin: 0; font-size: 13px; font-weight: 800; letter-spacing: .06em; color: var(--text-3); }
+.set-group-head p { margin: 4px 0 0; font-size: 13px; color: var(--text-2); }
+.set-list { border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; gap: 1px; background: var(--bg); }
+.set-list > .set-card { margin: 0; border-radius: 0; max-width: none; }
+.set-list > .set-card[hidden] { display: none; }
+.set-group:not(:has(.set-card:not([hidden]))) { display: none; } /* PC 창에서만 채워지는 카드뿐이면 묶음째 숨긴다 */
 .set-card h3 { margin: 0 0 4px; font-size: 17px; font-weight: 800; }
 .set-card p { margin: 0; color: var(--text-2); font-size: 13.5px; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
