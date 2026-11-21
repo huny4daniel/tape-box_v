@@ -193,8 +193,25 @@ function playlistModal(p, thenAdd, intoBox) {
     <div class="tape-edit-wrap">${cassette(pl, band, { editName: true, noHeart: true })}</div>
     <form id="pl-form"><textarea class="field" name="desc" maxlength="300" placeholder="이 테이프에 대한 메모 (선택)">${esc(p ? p.desc || "" : "")}</textarea>
     <div class="row-btns"><button type="button" class="btn ghost" data-close>취소</button><button class="btn primary">${p ? "저장" : "만들기"}</button></div></form>`, "wide");
+  const nameIn = $(".mtape-input", modal);
+  if (nameIn) {
+    let warned = false;
+    const fit = () => {
+      // 한글을 조합하는 중에는 자르지 않는다 (조합이 끝나면 다시 본다)
+      let v = nameIn.value, cut = false;
+      while (U.labelEm(v) > MT_MAX_EM) { v = Array.from(v).slice(0, -1).join(""); cut = true; }
+      if (cut) { nameIn.value = v; if (!warned) { warned = true; toast("테이프 제목은 여기까지 적을 수 있어요"); } }
+      // 적는 칸은 다 만든 테이프의 라벨보다 조금 좁다(6.2글자폭). 한도까지 적어도 다 보이게 그만큼 더 줄인다
+      const k = Math.min(1, 6.2 / (U.labelEm(nameIn.value) || 1));
+      nameIn.style.fontSize = k < 1 ? (8 * k).toFixed(2) + "cqw" : "";
+    };
+    nameIn.addEventListener("input", (e) => { if (!e.isComposing) fit(); });
+    nameIn.addEventListener("compositionend", fit);
+    fit();
+  }
   $("#pl-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (nameIn) { const v = nameIn.value; while (U.labelEm(nameIn.value) > MT_MAX_EM) nameIn.value = Array.from(nameIn.value).slice(0, -1).join(""); if (v !== nameIn.value) toast("테이프 제목이 길어 뒷부분을 줄였어요"); }
     const fd = new FormData(e.target); const name = String(fd.get("name")).trim(); const desc = String(fd.get("desc")).trim();
     if (!name) return;
     closeModal();

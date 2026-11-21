@@ -104,6 +104,11 @@ function fmtTotal(ms) {
   const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
 }
+// 마스킹 테이프 제목 글자 크기: 보통 8cqw에 6.6글자폭(한글 약 9자)까지 들어간다(라벨 안쪽 폭을 재서 정한 값).
+// 넘치면 65%까지 줄이고, 그래도 넘치면 줄임표
+const MT_FIT = 6.6, MT_MIN = 0.65, MT_MAX_EM = MT_FIT / MT_MIN; // 테이프 제목은 MT_MAX_EM 글자폭(한글 약 14자)까지 적을 수 있다
+const mtapeScale = (name) => Math.max(MT_MIN, Math.min(1, MT_FIT / (U.labelEm(name) || 1)));
+const mtapeStyle = (name) => { const k = mtapeScale(name); return k < 1 ? ` style="font-size:${(8 * k).toFixed(2)}cqw"` : ""; };
 function cassette(pl, t, o) {
   o = o || {};
   const hsh = U.hash(String(pl.id) + pl.name);
@@ -125,7 +130,7 @@ function cassette(pl, t, o) {
       <div class="tape-skin" style="${skinStyle}">${url ? `<img loading="lazy" decoding="async" alt="" src="${esc(url)}" onerror="this.remove()">` : ""}</div>
       <div class="mtape${o.editName ? " editing" : ""}">${o.editName
         ? `<input class="mtape-input" name="name" form="pl-form" maxlength="60" value="${esc(pl.name)}" placeholder="테이프 제목" autocomplete="off" spellcheck="false" required>`
-        : `<span>${esc(pl.name)}</span>`}</div>
+        : `<span${mtapeStyle(pl.name)}>${esc(pl.name)}</span>`}</div>
       ${t && !o.noHeart ? `<button class="tape-heart${t.fav ? " on" : ""}" data-act="fav" data-id="${esc(t.id)}" title="${t.fav ? "아끼는 곡에서 빼기" : "이 곡을 아끼는 곡으로"}">${HEART}</button>` : ""}
       <div class="tape-window"><i class="reel l"></i><i class="tape-mag"></i><i class="reel r"></i></div>
       <div class="tape-band">${t ? `<span class="tb-song">${order > 0 ? `<em class="tb-no">#${order}</em>` : ""}<b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span>` : `<span class="tb-song"><b>빈 테이프</b><small>곡을 담아 주세요</small></span>`}<span class="tb-pos">${time}</span></div>
@@ -301,7 +306,8 @@ const LIST_FILL = {
     const how = ostHow(), raw = listQ.osts, q = U.norm(raw), cho = q && U.isChoQuery(raw.trim());
     let W = sortWorks(ostWorks(), how);
     if (q) W = W.filter((w) => { const n = U.norm(w.name + " " + w.albums.map((a) => a.title + " " + a.artist).join(" ")); return (cho ? U.chosung(n) : n).includes(q); });
-    box.innerHTML = W.length ? `<div class="lp-grid">${W.map((w) => ostCard(w, how === "release")).join("")}</div>`
+    // 최근 발매순이면 연도별로 묶는다 (연도 머리줄이 있으니 카드에는 제목만)
+    box.innerHTML = W.length ? (how === "release" ? yearGroups(W, workYear, (w) => ostCard(w), "lp-grid", "개") : `<div class="lp-grid">${W.map((w) => ostCard(w)).join("")}</div>`)
       : q ? noHit("osts") : `<div class="empty"><b>OST 앨범이 없어요</b>앨범 제목에 OST가 들어 있으면 여기에 모여요.</div>`;
   },
   artists() {

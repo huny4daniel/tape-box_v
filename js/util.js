@@ -59,6 +59,19 @@
     const h = U.hue(seed);
     return `--ph:linear-gradient(135deg,hsl(${h} 38% 34%),hsl(${(h + 40) % 360} 42% 18%))`;
   };
+  // 테이프 제목 글자 폭 어림 (나눔손글씨 펜에서 잰 값, 글자 크기 1 기준). 그려 보지 않고 길이를 가늠할 때 쓴다
+  U.labelEm = (s) => {
+    let w = 0;
+    for (const ch of String(s || "")) {
+      const c = ch.codePointAt(0);
+      w += /\s/.test(ch) ? 0.25
+        : (c >= 0xac00 && c <= 0xd7a3) || (c >= 0x3131 && c <= 0x318e) ? 0.69 // 한글
+        : (c >= 0x3040 && c <= 0x30ff) || (c >= 0x4e00 && c <= 0x9fff) || (c >= 0xff00 && c <= 0xffef) ? 0.95 // 가나·한자·전각
+        : c >= 0x1f000 ? 1 // 그림 글자
+        : /[A-Z]/.test(ch) ? 0.45 : /[a-z]/.test(ch) ? 0.4 : /[0-9]/.test(ch) ? 0.36 : 0.3;
+    }
+    return w;
+  };
   U.initial = (s) => {
     s = String(s || "").replace(/^[\s\(\[]+/, "");
     return s ? Array.from(s)[0].toUpperCase() : "♪";
