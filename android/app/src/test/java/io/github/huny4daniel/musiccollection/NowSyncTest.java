@@ -75,4 +75,20 @@ public class NowSyncTest {
         assertTrue("바뀌면 바로 답한다", System.currentTimeMillis() - t0 < 3000);
         assertTrue(s.getLong("ver") > v);
     }
+
+    @Test public void dataChangeWakesWaitersAndRemembersWho() throws Exception {
+        NowSync n = new NowSync();
+        long v0 = n.snapshot().getLong("ver");
+        n.dataChanged("pc-window");
+        JSONObject s = n.await(v0, 50);
+        assertTrue("기다리던 화면이 바로 깨어난다", s.getLong("ver") > v0);
+        assertEquals(1, s.getLong("dataVer"));
+        JSONArray log = s.getJSONArray("dataLog");
+        assertEquals("pc-window", log.getJSONArray(0).getString(1));
+        for (int i = 0; i < 40; i++) n.dataChanged("x");
+        s = n.snapshot();
+        assertEquals(41, s.getLong("dataVer"));
+        assertEquals("최근 것만 남긴다", 30, s.getJSONArray("dataLog").length());
+        assertEquals(41, s.getJSONArray("dataLog").getJSONArray(29).getLong(0));
+    }
 }

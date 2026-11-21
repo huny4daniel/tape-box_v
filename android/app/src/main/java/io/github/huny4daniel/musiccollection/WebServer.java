@@ -141,12 +141,27 @@ public class WebServer extends NanoHTTPD {
                 return d != null ? d : asset(uri);
             }
             Response r = api(s, uri);
+            // 상자·테이프·곡 정보·화면 상태 등을 바꿨으면 다른 기기(폰·PC) 화면이 바로 다시 읽게 알린다
+            if (s.getMethod() != Method.GET && DATA_HEADS.contains(uri.substring(5).split("/", 2)[0])) {
+                int st = r.getStatus() == null ? 0 : r.getStatus().getRequestStatus();
+                if (st >= 200 && st < 300) app.now.dataChanged(client(s));
+            }
             r.addHeader("Cache-Control", r.getMimeType() != null && r.getMimeType().startsWith("image/") ? "max-age=604800" : "no-store");
             return r;
         } catch (Exception e) {
             Log.e(TAG, "serve", e);
             return json(Response.Status.INTERNAL_ERROR, "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
         }
+    }
+
+    /** 바꾸면 다른 기기 화면도 다시 읽어야 하는 API (재생 동기화·가사·라이브러리 스캔은 따로 알린다) */
+    private static final java.util.Set<String> DATA_HEADS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "prefs", "reset-records", "track", "playlists", "boxes", "dev-import", "import-playlist", "folders"));
+
+    /** 요청을 보낸 화면 (js/api.js가 창마다 하나 만들어 붙인다). 자기가 바꾼 것으로 다시 읽지 않게 쓴다 */
+    private static String client(IHTTPSession s) {
+        String c = s.getHeaders().get("x-client");
+        return c == null ? "" : c;
     }
 
     private Response api(IHTTPSession s, String uri) throws Exception {
@@ -212,7 +227,7 @@ public class WebServer extends NanoHTTPD {
                 String id = b.getString("id");
                 boolean counted = b.optBoolean("counted", false);
                 app.db.recordPlay(id, b.optLong("listenedMs", 0), counted);
-                if (counted) PlaylistExport.schedule(app); // 이번 달 히스토리 테이프가 바뀌었을 수 있다
+                if (counted) { PlaylistExport.schedule(app); app.now.dataChanged(client(s)); } // 이번 달 히스토리 테이프·들은 횟수가 바뀌었다
                 return ok();
             }
             case "now": { // PC·폰 재생 동기화 (NowSync)

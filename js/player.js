@@ -341,6 +341,19 @@
         if (this._libVer != null && s.libVer !== this._libVer) this.emit("native", { type: "library" });
         this._libVer = s.libVer;
       }
+      // 다른 화면(PC·폰)이 상자·테이프·기록 등을 바꿨다: 이 화면도 다시 읽는다 (자기가 바꾼 것은 이미 반영돼 있다)
+      if (s.dataVer != null) {
+        const seen = this._dataVer, me = API.clientId || "";
+        if (seen != null && s.dataVer > seen) {
+          const log = Array.isArray(s.dataLog) ? s.dataLog.filter((x) => x[0] > seen) : [];
+          // 기록이 밀려 사이가 비었거나(오래 끊겼던 경우) 남이 바꾼 것이 있으면
+          const gap = !log.length || log[0][0] > seen + 1;
+          // 폰 재생 서비스가 센 재생(by "phone")은 폰 화면이 이미 「played」 알림으로 반영한다
+          const mine = (x) => x[1] === me || (this.native && x[1] === "phone");
+          if (gap || log.some((x) => !mine(x))) this.emit("native", { type: "data" });
+        }
+        this._dataVer = s.dataVer;
+      }
       const wasRemote = this.eng === this.remote;
       this.owner = s.owner || "";
       if (this.owner && this.owner !== this.dev) {

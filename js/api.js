@@ -4,8 +4,11 @@
 
   class Unauthorized extends Error {}
 
+  // 이 화면(창)의 이름표. 바꾸는 요청에 붙여 보내면, 폰이 「누가 바꿨는지」를 재생 동기화에 실어 다른 화면만 다시 읽게 한다
+  const CLIENT = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
   async function req(method, path, body) {
-    const opt = { method, headers: {}, credentials: "same-origin" };
+    const opt = { method, headers: { "X-Client": CLIENT }, credentials: "same-origin" };
     if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
     const res = await fetch(path, opt);
     if (res.status === 401) throw new Unauthorized("PIN이 필요해요");
@@ -57,4 +60,5 @@
 
   window.API = Object.assign({}, real);
   window.API.Unauthorized = Unauthorized;
+  window.API.clientId = CLIENT;
 })();

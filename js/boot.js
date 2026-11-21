@@ -4,7 +4,24 @@
 // ───────── 시작 ─────────
 // 상자를 모르는 예전 폰 앱이면 상자 없이
 const loadBoxes = () => API.boxes().then((b) => b || []).catch(() => []);
-const loadHistory = () => (API.history ? API.history() : Promise.resolve([])).then((h) => (L.history = Array.isArray(h) ? h : [])).catch(() => (L.history = []));
+// 히스토리 상자(달별 기록). 받지 못했으면 가진 기록을 지우지 않고 잠시 뒤 다시 받는다
+// (PC 창이 처음 뜰 때 요청이 몰려 한 번 실패하면 다시 켤 때까지 빈 상자로 남던 문제)
+function loadHistory(retry = 0) {
+  if (!API.history) { L.history = []; return Promise.resolve(); }
+  return API.history().then((h) => { L.history = Array.isArray(h) ? h : []; }).catch(() => {
+    if (!Array.isArray(L.history)) L.history = [];
+    if (retry < 3) setTimeout(() => loadHistory(retry + 1).then(redrawHistory), 3000 * (retry + 1));
+  });
+}
+let histDrawn = "";
+// 기록이 달라졌을 때만 사이드바와 지금 화면(상자·테이프 목록)을 다시 그린다
+function redrawHistory() {
+  const k = JSON.stringify(L.history || []);
+  if (k === histDrawn || !P) return;
+  histDrawn = k;
+  renderSidebar();
+  if (["box", "playlists", "playlist"].includes(route().name)) rerender();
+}
 // 예전 폰 앱(시간 기록 없음)이면 시간대 컬렉션 없이
 const loadHours = () => (API.hours ? API.hours() : Promise.resolve({})).then((h) => (L.hours = h && typeof h === "object" ? h : {})).catch(() => (L.hours = {}));
 // 폰 DB에 둔 화면 상태(정렬 등)를 화면 변수에 옮긴다
@@ -16,7 +33,15 @@ function pullFiles() {
   pullAt = Date.now();
   API.syncFiles().then((r) => { if (r && r.changed) { reloadLibrary(); toast("저장 폴더에서 고친 테이프를 반영했어요"); } }).catch(() => {});
 }
-window.addEventListener("focus", () => { if (!window.NativeBridge) pullFiles(); });
+// PC 창으로 돌아오면: 폰에서 듣는 동안 바뀐 이번 달 히스토리 테이프도 다시 받는다 (폰 앱은 돌아올 때 라이브러리째 다시 읽는다)
+let histAt = 0;
+window.addEventListener("focus", () => {
+  if (window.NativeBridge) return;
+  pullFiles();
+  if (P && Date.now() - histAt > 5000) { histAt = Date.now(); loadHistory().then(redrawHistory); }
+});
+// 다른 화면이 데이터를 바꿨을 때: 잇달아 바꿔도(테이프 여러 개 담기 등) 한 번만 다시 읽는다
+const reloadSoon = U.debounce(() => reloadLibrary().catch(() => {}), 400);
 async function reloadLibrary() {
   const [lib, pls, bxs] = await Promise.all([API.library(), API.playlists(), loadBoxes(), loadHistory(), loadHours(), Prefs.load()]);
   applyPrefs();
@@ -98,7 +123,7 @@ async function boot() {
     if (!ok && !linkLost) { linkLost = true; toast("폰 연결이 끊겼어요. 다시 연결되면 이어서 재생해요"); }
     else if (ok && linkLost) { linkLost = false; toast("폰과 다시 연결됐어요"); }
   });
-  P.on("native", (m) => { if (m.type === "exportdir") { if (route().name === "settings") rerender(); toast("고른 폴더에 테이프를 저장해요"); } if (m.type === "library") reloadLibrary(); if (m.type === "resume") reloadLibrary().catch(() => {}); });
+  P.on("native", (m) => { if (m.type === "exportdir") { if (route().name === "settings") rerender(); toast("고른 폴더에 테이프를 저장해요"); } if (m.type === "library") reloadLibrary(); if (m.type === "data") reloadSoon(); if (m.type === "resume") reloadLibrary().catch(() => {}); });
   renderSidebar();
   P.resume();
   P.startSync(); // 다른 기기(PC·폰)에서 듣던 곡을 이어 보여 준다

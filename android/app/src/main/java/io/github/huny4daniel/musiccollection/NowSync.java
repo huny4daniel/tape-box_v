@@ -30,6 +30,9 @@ public class NowSync {
     private long metaVer = 0;
     private long ver = 0, cmdSeq = 0;
     private long libVer = 0; // 라이브러리 곡 구성이 바뀔 때마다 오른다 (PC 화면이 보고 다시 읽는다)
+    // 상자·테이프·기록 등 데이터가 바뀔 때마다 오른다. 누가 바꿨는지 최근 것을 남겨 두어 바꾼 화면은 다시 읽지 않는다
+    private long dataVer = 0;
+    private final ArrayDeque<Object[]> dataLog = new ArrayDeque<>();
     private final ArrayDeque<JSONObject> cmds = new ArrayDeque<>(); // PC가 소리를 낼 때 받아 갈 조작
 
     private static long now() { return System.currentTimeMillis(); }
@@ -53,10 +56,12 @@ public class NowSync {
         expire();
         JSONArray c = new JSONArray();
         for (JSONObject x : cmds) c.put(x);
+        JSONArray dl = new JSONArray();
+        for (Object[] x : dataLog) dl.put(new JSONArray().put(x[0]).put(x[1]));
         return new JSONObject().put("ver", ver).put("owner", owner).put("ids", ids).put("index", index).put("pos", posAt(now()))
                 .put("playing", playing).put("dur", dur).put("repeat", repeat)
                 .put("ctx", ctx).put("shuffle", shuffle).put("orig", orig).put("metaBy", metaBy).put("metaVer", metaVer)
-                .put("cmdSeq", cmdSeq).put("cmds", c).put("libVer", libVer);
+                .put("cmdSeq", cmdSeq).put("cmds", c).put("libVer", libVer).put("dataVer", dataVer).put("dataLog", dl);
     }
 
     /** since보다 새 상태가 생기면 바로, 아니면 ms만큼 기다렸다가 지금 상태를 준다 */
@@ -101,6 +106,13 @@ public class NowSync {
 
     /** 폰에서 곡이 늘거나 줄었다: 기다리던 PC 화면이 바로 알게 한다 */
     public synchronized void libraryChanged() { libVer++; bump(); }
+
+    /** 어느 화면(by)이 데이터를 바꿨다: 연결된 다른 화면들이 바로 다시 읽는다 */
+    public synchronized void dataChanged(String by) {
+        dataLog.addLast(new Object[]{++dataVer, by == null ? "" : by});
+        while (dataLog.size() > 30) dataLog.removeFirst();
+        bump();
+    }
 
     public synchronized boolean isOwner(String dev) { return owner.equals(dev); }
 

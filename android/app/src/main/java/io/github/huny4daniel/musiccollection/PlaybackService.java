@@ -205,6 +205,7 @@ public class PlaybackService extends MediaSessionService {
             lisCounted = true;
             App.get().db.recordPlay(lisId, lisMs, true);
             PlaylistExport.schedule(App.get()); // 이번 달 히스토리 테이프가 바뀌었을 수 있다
+            App.get().now.dataChanged(NowSync.PHONE); // PC 화면의 들은 횟수·히스토리 상자도 따라오게
             App.get().emit("{\"type\":\"played\",\"id\":\"" + lisId + "\"}");
             App.get().emit("{\"type\":\"listened\",\"id\":\"" + lisId + "\",\"ms\":" + lisMs + "}");
             lisMs = 0;

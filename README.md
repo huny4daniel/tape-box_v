@@ -27,6 +27,7 @@
   - `Id3Lyrics`: ID3 태그의 SYLT/USLT 가사, USLT 안의 `[mm:ss.xx]` 시간 가사. PC가 만든 시간 가사(Db)가 있으면 그쪽을 먼저 쓴다
   - `ArtCache`: mp3에 든 앨범아트를 크기별 JPEG로 캐시
   - `WebServer`: 내장 서버 둘. 폰 화면(WebView)용 http는 127.0.0.1:8642에만 열어 폰 밖에서 닿지 않는다. PC용은 8644 포트의 https이고, 「PC에서 접속」이 켜져 있고 PIN으로 짝을 맺은 브라우저만 받는다 (디버그 앱은 8643·8645)
+    - 상자·테이프·곡 정보·화면 상태를 바꾸는 요청과 재생 횟수가 오르면 재생 동기화(`NowSync`)의 `dataVer`를 올리고 누가 바꿨는지(`X-Client`, 창마다 하나) 남긴다. 연결된 다른 화면(폰·PC)은 남이 바꾼 것을 보면 바로 다시 읽는다
   - `TlsCert`: PC 접속용 자체 서명 인증서(EC P-256). 처음 한 번 만들어 앱 전용 폴더에 두고 계속 쓴다
   - 글꼴(본문 Pretendard, 손글씨 나눔손글씨 펜·Yomogi)은 `assets/fonts`에 들어 있고 내장 서버가 `/fonts/`로 내준다 (인터넷 없이도 나오게)
   - `PlaybackService`: Media3 재생, 들은 시간·재생 횟수 기록
