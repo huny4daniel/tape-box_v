@@ -390,7 +390,7 @@ function addTapesModal(b) {
 }
 function deleteBox(b) {
   if (!b) return;
-  openModal(`<h3>상자를 삭제할까요?</h3><p class="dim" style="margin:0">「${esc(b.name)}」 상자만 삭제해요. 안에 있던 테이프 ${b.items.length}개는 나의 테이프에 그대로 남아요.</p>
+  openModal(`<h3>상자를 삭제할까요?</h3><p class="dim" style="margin:0">「${esc(b.name)}」 상자만 삭제해요. 안에 있던 테이프 ${b.items.length}개는 나의 테이프 및 상자에 그대로 남아요.</p>
     <div class="row-btns"><button class="btn ghost" data-close>취소</button><button class="btn primary" id="box-del-ok" style="background:#e06464;color:#fff">삭제하기</button></div>`);
   $("#box-del-ok").addEventListener("click", () => {
     closeModal();

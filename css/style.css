@@ -440,6 +440,9 @@ body.no-bar #playerbar { display: none; }
 .card b .follow-mark { width: 13px; height: 13px; margin-right: 5px; vertical-align: -1px; color: var(--love); }
 .artist-groups .era-head { padding-left: 0; padding-right: 0; }
 .artist-groups .era-head:first-child { padding-top: 6px; }
+.era-head .era-more { font-size: 13px; font-weight: 700; color: var(--text-2); white-space: nowrap; }
+.era-head .era-more:hover { color: var(--text); }
+.era-head .era-more[hidden] { display: none; }
 .row .dur { color: var(--text-3); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
 .row .more { visibility: hidden; }
 .row:hover .more { visibility: visible; }

@@ -41,6 +41,14 @@
       });
     }
   }
+  // OST 앨범: 작품 8개에 Part 1~3씩 (앨범 제목만 바꾼다. 무작위 값은 쓰지 않아 다른 곡 데이터는 그대로)
+  const WORKS = ["100일의 거짓말", "호텔 델루나", "여름 정원", "푸른 바다의 전설", "밤의 도서관", "Frozen", "별빛 편의점", "도깨비"];
+  const ostAlbum = new Map();
+  for (let i = 0; i < WORKS.length * 3; i++) {
+    const w = WORKS[Math.floor(i / 3)], p = (i % 3) + 1;
+    ostAlbum.set("a" + (7 + i * 11), w === "Frozen" ? `Frozen (Original Motion Picture Soundtrack)${p > 1 ? " Vol." + p : ""}` : w === "호텔 델루나" && p === 2 ? "호텔 델루나 (Hotel Del Luna) OST Part.2" : `${w} OST Part.${p}`);
+  }
+  tracks.forEach((t) => { if (ostAlbum.has(t.albumKey)) t.album = ostAlbum.get(t.albumKey); });
   tracks.sort((a, b) => a.addedAt - b.addedAt).forEach((t, i) => (t.n = i + 1));
   const byId = new Map(tracks.map((t) => [t.id, t]));
 

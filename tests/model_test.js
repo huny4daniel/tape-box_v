@@ -32,7 +32,7 @@ function load(api) {
   vm.createContext(ctx);
   // Object.keys(localStorage)가 저장된 열쇠를 돌려주도록 (브라우저와 같게)
   ctx.localStorage = new Proxy(ctx.localStorage, { ownKeys: () => Object.keys(store), getOwnPropertyDescriptor: (t, k) => (k in store ? { enumerable: true, configurable: true, value: store[k] } : undefined) });
-  for (const f of ["js/util.js", "js/lang.js", "js/daypart.js", "js/prefs.js", "js/tapes.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: f });
+  for (const f of ["js/util.js", "js/lang.js", "js/ost.js", "js/daypart.js", "js/prefs.js", "js/tapes.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: f });
   ctx.store = store;
   return ctx;
 }
@@ -239,4 +239,35 @@ test("시간대 컬렉션: 시각을 시간대로 묶어 많이 들은 순", () 
   eq(D.tracks(tracks, hours, "dawn").map((t) => t.id), []);
   eq(D.tracks(tracks, undefined, "night"), [], "기록을 못 받았으면 빈 목록");
   eq(D.tracks(tracks, hours, "없음"), []);
+});
+
+// ── OST (js/ost.js) ──
+test("OST: 제목으로 가려내기", () => {
+  const { Ost } = load();
+  for (const t of ["100일의 거짓말 OST Part.1", "도깨비OST Pt.3", "Frozen (Original Motion Picture Soundtrack)", "La La Land Original Sound Track", "[OST] 그 해 우리는", "O.S.T"]) assert.equal(Ost.isOst(t), true, t);
+  for (const t of ["Ghost Stories", "Sound of Silence", "Lost Stars", "Postcard", "Original"]) assert.equal(Ost.isOst(t), false, t);
+});
+test("OST: 작품 이름과 Part 번호", () => {
+  const { Ost } = load();
+  assert.equal(Ost.workName("100일의 거짓말 OST Part.1"), "100일의 거짓말");
+  assert.equal(Ost.workName("나의 아저씨 OST - Part.2"), "나의 아저씨");
+  assert.equal(Ost.workName("Frozen (Original Motion Picture Soundtrack)"), "Frozen");
+  assert.equal(Ost.workName("[OST] 그 해 우리는"), "그 해 우리는");
+  assert.equal(Ost.workName("Original Sound Track 1"), "", "숫자만 남으면 작품 이름 없음");
+  assert.equal(Ost.partOf("도깨비 OST Part 10"), 10);
+  assert.equal(Ost.partOf("도깨비OST Pt.3"), 3);
+  assert.equal(Ost.partOf("눈물의 여왕 OST"), null);
+});
+test("OST: 같은 작품의 Part를 하나로, 대표는 Part 1", () => {
+  const { Ost } = load();
+  const A = ["호텔 델루나 (Hotel Del Luna) OST Part 2", "호텔 델루나 OST Part 1", "호텔 델루나 OST Part 3", "100일의 거짓말 OST Part.2", "100일의 거짓말 OST Part.3", "보통 앨범", "OST", "O.S.T"]
+    .map((title, i) => ({ key: "k" + i, title }));
+  const W = Ost.group(A);
+  const hotel = W.find((w) => w.name === "호텔 델루나 OST");
+  eq(hotel.albums.map((a) => a.key), ["k1", "k0", "k2"]);
+  assert.equal(hotel.rep.key, "k1");
+  const lie = W.find((w) => w.name === "100일의 거짓말 OST");
+  assert.equal(lie.rep.key, "k3", "Part 1이 없으면 가장 작은 번호");
+  assert.equal(W.length, 4, "작품 이름이 없는 앨범은 따로따로");
+  assert.equal(W.some((w) => w.albums.some((a) => a.title === "보통 앨범")), false);
 });

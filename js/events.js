@@ -112,6 +112,11 @@ document.addEventListener("click", (e) => {
       case "export-pick": try { window.NativeBridge.pickExportDir(); } catch (err) {} return;
       case "export-now": try { window.NativeBridge.exportNow(); } catch (err) {} toast("테이프를 파일로 저장하고 있어요"); return;
       case "export-clear": try { window.NativeBridge.clearExportDir(); } catch (err) {} toast("저장 폴더를 해제했어요. 이미 만든 파일은 그대로 있어요"); rerender(); return;
+      case "ost-mode": { // OST 모드 (모든 기기에 같이 적용)
+        const on = !a.classList.contains("on");
+        Prefs.set({ ostMode: on ? true : null });
+        rerender(); toast(on ? "앨범 목록 맨 위에 OST를 작품별로 묶어 보여 줘요" : "OST 모드를 껐어요"); return;
+      }
       case "lyr-made": { // 만든 싱크 가사 쓰기 (모든 기기에 같이 적용)
         const on = !a.classList.contains("on");
         Prefs.set({ lyrMadeOff: on ? null : true });
@@ -212,6 +217,7 @@ function ctxFor(name) {
   if (name === "collection") return { type: "collection", id: "collection", name: "곡 목록" };
   if (name === "fresh") return { type: "collection", id: "fresh", name: "새로 들인 곡" };
   if (name === "year") return { type: "collection", id: "year-" + parseInt(r.arg, 10), name: r.arg + "년대" };
+  if (name === "ost") { const w = ostWork(r.arg); return { type: "collection", name: w ? w.name : "OST" }; }
   if (name === "genre") return { type: "collection", id: "genre-" + r.arg, name: r.arg };
   if (name === "time") { const x = Daypart.INFO[r.arg]; return { type: "collection", id: "time-" + r.arg, name: x ? x.name : r.arg }; }
   if (name === "lang") { const x = Lang.INFO[r.arg]; return { type: "collection", id: "lang-" + r.arg, name: x ? x.name : r.arg }; }

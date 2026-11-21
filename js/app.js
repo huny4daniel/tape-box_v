@@ -199,7 +199,7 @@ const pages = {};
 // 뒤로 버튼: 사이드바(폰은 아래 탭) 메뉴로 여는 첫 화면들이 기준점. 그 안에서 들어간 길을 되짚어 결국 그 화면으로,
 // 그 화면에서 한 번 더 누르면 홈으로. 홈에는 뒤로 버튼이 없다. 주소로 바로 들어왔으면 그 화면이 속한 첫 화면으로
 const NAV_ROOTS = ["home", "search", "collection", "playlists", "albums", "artists", "library", "settings"];
-const NAV_PARENT = { album: "/albums", artist: "/artists", "artist-albums": "/artists", playlist: "/playlists", liked: "/playlists", box: "/playlists", track: "/collection", year: "/", genre: "/search", lang: "/", time: "/", "recent-tapes": "/", fresh: "/" };
+const NAV_PARENT = { osts: "/albums", ost: "/albums", album: "/albums", artist: "/artists", "artist-albums": "/artists", playlist: "/playlists", liked: "/playlists", box: "/playlists", track: "/collection", year: "/", genre: "/search", lang: "/", time: "/", "recent-tapes": "/", fresh: "/" };
 let navStack = [], navBack = false;
 function trackNav(r) {
   if (NAV_ROOTS.includes(r.name)) { navStack = [r.hash]; navBack = false; return; }
@@ -234,8 +234,8 @@ function render(keepScroll) {
   $("#topbar-extra").innerHTML = fn === pages.home ? '<a class="round-btn" href="#/settings" title="설정 · 연결"><i class="ic ic-gear"></i></a>' : "";
   for (const k in LZ) delete LZ[k];
   view.innerHTML = fn(r.arg) || "";
-  const navName = { "recent-tapes": "home", fresh: "home", album: "albums", artist: "artists", "artist-albums": "artists", playlist: "playlists", liked: "playlists", box: "playlists" }[r.name] || r.name;
-  $$("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === r.name || (a.closest("#sidebar") && a.dataset.nav === navName) || (r.name === "home" && a.dataset.nav === "home") || (["albums", "artists", "playlist", "playlists", "liked", "box"].includes(r.name) && a.dataset.nav === "library" )));
+  const navName = { "recent-tapes": "home", fresh: "home", osts: "albums", ost: "albums", album: "albums", artist: "artists", "artist-albums": "artists", playlist: "playlists", liked: "playlists", box: "playlists" }[r.name] || r.name;
+  $$("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === r.name || (a.closest("#sidebar") && a.dataset.nav === navName) || (r.name === "home" && a.dataset.nav === "home") || (["albums", "osts", "ost", "artists", "playlist", "playlists", "liked", "box"].includes(r.name) && a.dataset.nav === "library" )));
   markSideOn();
   if (pages[r.name] && pages[r.name].after) pages[r.name].after(r.arg);
   mountLazy(st);

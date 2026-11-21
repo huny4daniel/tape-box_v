@@ -169,7 +169,7 @@ function sysTape(k) {
   if (k.startsWith("artist:")) { const r = L.artists.get(k.slice(7)); return r && { key: k, pl: { id: r.name, name: r.name, items: T(r.tracks.slice().sort((a, b) => a.n - b.n)) }, ctx: { type: "artist", id: r.name, name: r.name } }; }
   if (k.startsWith("box:")) { const b = allBoxes().find((x) => x.id === k.slice(4)); return b && { key: k, box: b, pl: { id: b.id, name: b.name, items: boxTrackIds(b) }, ctx: boxCtx(b) }; }
   if (k.startsWith("year-")) { const d = parseInt(k.slice(5), 10); const ts = L.tracks.filter((t) => t.year >= d && t.year < d + 10).sort((a, b) => (a.year - b.year) || ko.compare(a.artist, b.artist)); return ts.length && { key: k, pl: { id: k, name: d + "년대", items: T(ts) }, ctx: { type: "collection", id: k, name: d + "년대" } }; }
-  if (k.startsWith("genre-")) { const g = k.slice(6); const ts = L.tracks.filter((t) => t.genre === g).sort((a, b) => b.n - a.n); return ts.length && { key: k, pl: { id: k, name: g, items: T(ts) }, ctx: { type: "collection", id: k, name: g } }; }
+  if (k.startsWith("genre-")) { const g = k.slice(6); const ts = genreTracks(g); return ts.length && { key: k, pl: { id: k, name: g, items: T(ts) }, ctx: { type: "collection", id: k, name: g } }; }
   if (k.startsWith("lang-")) { const x = Lang.INFO[k.slice(5)]; const ts = x ? langTracks(x.key) : []; return ts.length && { key: k, pl: { id: k, name: x.name, items: T(ts) }, ctx: { type: "collection", id: k, name: x.name } }; }
   if (k.startsWith("time-")) { const x = Daypart.INFO[k.slice(5)]; const ts = x ? partTracks(x.key) : []; return ts.length && { key: k, pl: { id: k, name: x.name, items: T(ts) }, ctx: { type: "collection", id: k, name: x.name } }; }
   if (k === "collection") return { key: k, pl: { id: k, name: "곡 목록", items: T(L.tracks.slice().sort((a, b) => b.n - a.n)) }, ctx: { type: "collection", id: k, name: "곡 목록" } };
@@ -234,13 +234,14 @@ const boxItem = (b) => tbox(b, { attrs: `data-box="${esc(b.id)}" role="link" tab
 
 // ── LP 진열대: 앨범 하나 = 재킷 한 장. 그 앨범의 곡을 듣는 중이면 레코드가 빠져나와 돈다 ──
 const albumKeyOf = (t) => t.albumKey || "none:" + t.album;
-function lpAlbum(a, sub) {
-  const now = P && P.current && albumKeyOf(P.current) === a.key;
+// href를 주면(OST 작품 카드) 그 주소로 가고, 앨범 메뉴·재생 중 표시는 붙지 않는다
+function lpAlbum(a, sub, href) {
+  const now = !href && P && P.current && albumKeyOf(P.current) === a.key;
   const lv = wearOf(Math.round(a.plays / Math.max(1, a.tracks.length))); // 곡당 평균 재생으로 손때
   const url = a.key && !a.key.startsWith("none:") ? API.artUrl(a.key, 300) : "";
   const img = url ? `<img loading="lazy" decoding="async" alt="" src="${esc(url)}" onerror="this.remove()">` : "";
   const ph = U.phStyle(a.key + a.title);
-  return `<a class="lp wear-${lv}${now ? " now" + (P.playing ? "" : " paused") : ""}" href="#/album/${encodeURIComponent(a.key)}" data-album="${esc(a.key)}">
+  return `<a class="lp wear-${lv}${now ? " now" + (P.playing ? "" : " paused") : ""}" ${href ? `href="${esc(href)}" data-ost="${esc(a.okey || "")}"` : `href="#/album/${encodeURIComponent(a.key)}" data-album="${esc(a.key)}"`}>
     <div class="lp-stage">
       <div class="lp-disc"><div class="lp-center" style="${ph}">${img}</div></div>
       <div class="lp-sleeve" style="${ph}" data-ini="${esc(U.initial(a.title))}">${img}</div>
@@ -284,9 +285,17 @@ const LIST_FILL = {
   },
   albums() {
     const hit = qTest(listQ.albums); let A = sortedAlbums(); if (hit) A = A.filter(hit);
-    const box = $("#lib-grid"); if (box) box.innerHTML = !A.length ? noHit("albums")
-      : libSort.albums === "year" ? yearGroups(A, (a) => a.year, (a) => lpAlbum(a), "lp-grid", "장")
-      : `<div class="lp-grid">${lazyItems(A, (a) => lpAlbum(a))}</div>`;
+    const box = $("#lib-grid"); if (!box) return;
+    const plain = (list) => libSort.albums === "year" ? yearGroups(list, (a) => a.year, (a) => lpAlbum(a), "lp-grid", "장") : `<div class="lp-grid">${lazyItems(list, (a) => lpAlbum(a))}</div>`;
+    if (!A.length) { box.innerHTML = noHit("albums"); return; }
+    // OST 모드: 팔로우 아티스트처럼 OST 작품을 따로 묶어 맨 위에 (평소엔 두 줄만, 찾을 때는 맞는 것 모두)
+    const W = ostMode() ? sortWorks(Ost.group(A)) : [];
+    if (!W.length) { box.innerHTML = plain(A); return; }
+    const inOst = new Set(); W.forEach((w) => w.albums.forEach((a) => inOst.add(a.key)));
+    const N = A.filter((a) => !inOst.has(a.key));
+    const head = (title, n, more) => `<div class="era-head"><h3>${title}<small>${n}</small></h3>${more || ""}</div>`;
+    box.innerHTML = `<div class="artist-groups">${head("OST", `작품 ${U.num(W.length)}개`, hit ? "" : '<a class="era-more" href="#/osts">전체 보기</a>')}<div class="lp-grid ost-grid${hit ? "" : " two-rows"}">${W.map(ostCard).join("")}</div>${N.length ? head("일반 앨범", `${U.num(N.length)}장`) + plain(N) : ""}</div>`;
+    clampOstRows();
   },
   artists() {
     const hit = qTest(listQ.artists); let R = sortedArtists(); if (hit) R = R.filter(hit);
@@ -409,6 +418,46 @@ function sortedAlbums() {
   const s = libSort.albums;
   return A.sort(s === "name" ? (a, b) => ko.compare(a.title, b.title) : s === "artist" ? (a, b) => ko.compare(a.artist, b.artist) || (a.year || 0) - (b.year || 0) : s === "year" ? (a, b) => (b.year || 0) - (a.year || 0) : s === "plays" ? (a, b) => b.plays - a.plays : (a, b) => b.addedAt - a.addedAt);
 }
+// ── OST: 앨범 제목으로 작품마다 묶는다 (js/ost.js). 설정의 「OST 모드」를 켜면 앨범 목록 맨 위에 따로 ──
+const ostMode = () => !!Prefs.get("ostMode", false);
+let ostCache = { albums: null, works: [] };
+function ostWorks() { // 라이브러리를 다시 읽을 때만 새로 묶는다
+  if (ostCache.albums !== L.albums) ostCache = { albums: L.albums, works: Ost.group(Array.from(L.albums.values())) };
+  return ostCache.works;
+}
+const ostWork = (key) => ostWorks().find((w) => w.key === key);
+const workTracks = (w) => w.albums.flatMap((a) => a.tracks);
+// 작품 정렬은 앨범 정렬을 따른다 (작품 안 앨범 중 가장 최근·높은 값으로)
+function sortWorks(W) {
+  const s = libSort.albums, mx = (w, f) => Math.max(...w.albums.map(f));
+  const sum = (w) => w.albums.reduce((n, a) => n + a.plays, 0);
+  return W.slice().sort(s === "name" || s === "artist" ? (a, b) => ko.compare(a.name, b.name)
+    : s === "year" ? (a, b) => mx(b, (x) => x.year || 0) - mx(a, (x) => x.year || 0)
+    : s === "plays" ? (a, b) => sum(b) - sum(a)
+    : (a, b) => mx(b, (x) => x.addedAt) - mx(a, (x) => x.addedAt));
+}
+// 작품 카드: 대표 앨범(Part 1)의 앨범아트에 작품 이름
+function ostCard(w) {
+  const T = workTracks(w);
+  const a = { key: w.rep.key, okey: w.key, title: w.name, tracks: T, plays: T.reduce((n, t) => n + t.plays, 0) };
+  return lpAlbum(a, `${w.albums.length > 1 ? `앨범 ${w.albums.length}장 · ` : ""}${T.length}곡`, "#/ost/" + encodeURIComponent(w.key));
+}
+// 맨 위 OST 묶음은 두 줄까지만 보이고, 더 있을 때만 「전체 보기」
+function clampOstRows() {
+  const g = $("#view .ost-grid.two-rows"); if (!g) return;
+  const tops = []; let cut = false;
+  for (const el of g.children) {
+    el.style.display = "";
+    const t = el.offsetTop; if (!tops.includes(t)) tops.push(t);
+    if (tops.length > 2) { el.style.display = "none"; cut = true; }
+  }
+  const more = g.previousElementSibling && $(".era-more", g.previousElementSibling);
+  if (more) more.hidden = !cut;
+}
+window.addEventListener("resize", U.debounce(clampOstRows, 150));
+// 장르 「OST」: 장르 태그가 OST인 곡 + OST 앨범의 곡
+const ostTracks = () => L.tracks.filter((t) => Ost.isOstGenre(t.genre) || Ost.isOst(t.album));
+const genreTracks = (g) => (g === "OST" ? ostTracks() : L.tracks.filter((t) => t.genre === g)).sort((a, b) => b.n - a.n);
 function sortedArtists() {
   const R = Array.from(L.artists.values());
   const s = libSort.artists;
@@ -460,6 +509,35 @@ pages.artists = (arg) => {
           <div id="lib-grid"></div></div>`;
 };
 pages.artists.after = () => LIST_FILL.artists();
+// OST 전체 보기: 작품 모두
+pages.osts = () => {
+  const W = sortWorks(ostWorks());
+  $("#topbar-title").textContent = "OST";
+  return `<div class="page">
+    <div class="section-head" style="margin-top:8px"><div><h2 style="font-size:30px">OST</h2><p>작품 ${U.num(W.length)}개 · 앨범 ${U.num(W.reduce((n, w) => n + w.albums.length, 0))}장</p></div></div>
+    ${W.length ? `<div class="lp-grid">${W.map(ostCard).join("")}</div>` : `<div class="empty"><b>OST 앨범이 없어요</b>앨범 제목에 OST가 들어 있으면 여기에 모여요.</div>`}
+  </div>`;
+};
+// OST 작품 하나: Part 1, 2, 3… 앨범을 모두
+pages.ost = (key) => {
+  const w = ostWork(key);
+  if (!w) return notFound();
+  const T = workTracks(w);
+  lists.ost = T.map((t) => t.id);
+  tintFromArt(w.rep);
+  $("#topbar-title").textContent = w.name;
+  return `<div class="page">
+    <div class="hero">${art(w.rep, 600)}<div class="hero-text">
+      <div class="hero-kicker">OST</div><h1 class="${w.name.length > 22 ? "long" : ""}">${esc(w.name)}</h1>
+      <div class="hero-meta"><b>앨범 ${w.albums.length}장</b><span class="sep"></span><span>소장 ${T.length}곡, ${U.fmtLong(T.reduce((s, t) => s + t.duration, 0))}</span></div>
+    </div></div>
+    <div class="actions">
+      <button class="play-fab" data-act="list-play" data-list="ost" title="작품 OST 모두 재생"><i class="ic ic-play"></i></button>
+      <button class="icon-btn" data-act="list-shuffle" data-list="ost" title="셔플 재생"><i class="ic ic-shuffle"></i></button>
+    </div>
+    ${section("앨범", `${w.albums.length}장`, `<div class="lp-grid">${w.albums.map((a) => lpAlbum(a, (a.year ? a.year + " · " : "") + a.artist)).join("")}</div>`)}
+  </div>`;
+};
 pages.album = (key) => {
   const a = L.albums.get(key);
   if (!a) return notFound();
@@ -729,7 +807,8 @@ function search(q, opts) {
 }
 pages.search = () => {
   $("#topbar-title").textContent = "검색";
-  const genres = {}; L.tracks.forEach((t) => { if (t.genre) (genres[t.genre] = genres[t.genre] || []).push(t); });
+  const genres = {}; L.tracks.forEach((t) => { if (t.genre && !Ost.isOstGenre(t.genre)) (genres[t.genre] = genres[t.genre] || []).push(t); });
+  const OT = ostTracks(); if (OT.length) genres.OST = OT; // OST는 장르 태그 + 제목이 OST인 앨범의 곡
   const G = Object.keys(genres).sort((a, b) => genres[b].length - genres[a].length).slice(0, 16);
   const LG = langCollections().filter((x) => x.tracks.length); // 장르 태그와 별개로 언어로 묶은 갈래 (한국어 곡·일본어 곡·영어 곡)
   return `<div class="page">
@@ -835,7 +914,7 @@ pages.search.after = () => {
   if (!isMobile() || !lastQuery) setTimeout(() => inp.focus(), 50);
 };
 pages.genre = (g) => {
-  const T = L.tracks.filter((t) => t.genre === g).sort((a, b) => b.n - a.n);
+  const T = genreTracks(g);
   $("#topbar-title").textContent = g;
   setTint(U.hue(g) + " 40% 30%");
   return `<div class="page"><div class="hero">${collectionTape("genre-" + g, g, T, "genre")}<div class="hero-text"><div class="hero-kicker">장르</div><h1>${esc(g)}</h1><div class="hero-meta"><b>${T.length}곡</b></div></div></div>
@@ -870,7 +949,7 @@ pages.library = () => {
   const tapes = sortedTapes(), albums = sortedAlbums(), artists = sortedArtists();
   return `<div class="page">
     <div class="section-head" style="margin-top:4px"><h2 style="font-size:26px">라이브러리</h2><button class="icon-btn" data-act="new-playlist" title="새 테이프"><i class="ic ic-plus"></i></button></div>
-    ${section("나의 테이프", `${U.num(tapes.length)}개`, `<div class="tape-row" data-hscroll>${tapes.slice(0, ROW_MAX).map(tapeItem).join("")}<button class="tape-new" data-act="new-playlist"><i class="ic ic-plus"></i><span>새 테이프 만들기</span></button></div>`, "#/playlists")}
+    ${section("나의 테이프 및 상자", `${U.num(tapes.length)}개`, `<div class="tape-row" data-hscroll>${tapes.slice(0, ROW_MAX).map(tapeItem).join("")}<button class="tape-new" data-act="new-playlist"><i class="ic ic-plus"></i><span>새 테이프 만들기</span></button></div>`, "#/playlists")}
     ${section("앨범", `${U.num(albums.length)}장`, `<div class="lp-row" data-hscroll>${albums.slice(0, ROW_MAX).map((a) => lpAlbum(a)).join("")}</div>`, "#/albums")}
     ${section("아티스트", `${U.num(artists.length)}명`, `<div class="shelf scroll artist-row" data-hscroll>${artists.slice(0, ROW_MAX).map(artistCard).join("")}</div>`, "#/artists")}
   </div>`;
@@ -886,9 +965,9 @@ pages["recent-tapes"] = () => {
 };
 // 나의 테이프 (재생목록 모음)
 pages.playlists = () => {
-  $("#topbar-title").textContent = "나의 테이프";
+  $("#topbar-title").textContent = "나의 테이프 및 상자";
   return `<div class="page">
-    <div class="section-head" style="margin-top:8px"><div><h2 style="font-size:30px">나의 테이프</h2><p>테이프 ${sortedTapes().length}개${L.boxes.length ? ` · 상자 ${L.boxes.length}개` : ""}</p></div></div>
+    <div class="section-head" style="margin-top:8px"><div><h2 style="font-size:30px">나의 테이프 및 상자</h2><p>테이프 ${sortedTapes().length}개${L.boxes.length ? ` · 상자 ${L.boxes.length}개` : ""}</p></div></div>
     <div class="section-head grid-head"><div><h2>상자</h2><p id="box-sub"></p></div><div class="head-tools"><button class="btn head-new" data-act="new-box"><i class="ic ic-box"></i>새 상자</button>${headSearch("boxes")}${tapeSortSel("boxes")}</div></div>
     <div id="box-grid"></div>
     <div class="section-head grid-head"><div><h2>테이프</h2><p id="tape-sub"></p></div><div class="head-tools"><button class="btn head-new" data-act="new-playlist"><i class="ic ic-plus"></i>새 테이프</button>${headSearch("playlists")}${tapeSortSel("playlists")}</div></div>

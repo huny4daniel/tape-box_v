@@ -97,6 +97,7 @@ def main():
                 ("히스토리 상자", "#/box/hist"), ("시스템 테이프", "#/playlist/top"), ("최근 들은 테이프", "#/recent-tapes"),
                 ("앨범 상세", "#/album/" + ids["al"]), ("아티스트 상세", "#/artist/" + ids["ar"]), ("아티스트 앨범", "#/artist-albums/" + ids["ar"]),
                 ("곡 상세", "#/track/" + ids["t"]), ("시대별", f"#/year/{ids['yr']}"), ("언어 컬렉션", "#/lang/ko"), ("시간대 컬렉션", "#/time/night"),
+                ("OST 장르", "#/genre/OST"), ("OST 전체", "#/osts"), ("OST 작품", "#/ost/w:100일의거짓말"),
             ]
             for name, hsh in routes:
                 pg.evaluate("h => { location.hash = h.replace(/^(#\\/[^/]+\\/)(.+)$/, (m, a, b) => a + encodeURIComponent(b)); }", hsh)
