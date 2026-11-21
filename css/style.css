@@ -671,6 +671,7 @@ body.no-bar #playerbar { display: none; }
 /* ───────── 메뉴·모달·토스트 ───────── */
 #menu { position: fixed; inset: 0; z-index: 50; }
 .menu-box { position: absolute; min-width: 220px; max-width: 300px; background: var(--surface-3); border-radius: 8px; padding: 4px; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
+.menu-box button.danger, .menu-box button.danger .ic { color: #e06464; }
 .menu-box .mh { padding: 10px 12px 8px; border-bottom: 1px solid rgba(255,255,255,.08); margin-bottom: 4px; display: flex; gap: 10px; align-items: center; }
 .menu-box .mh .art { width: 40px; --s: 40px; }
 .menu-box .mh div { min-width: 0; }

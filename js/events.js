@@ -255,6 +255,7 @@ U.onContext(document, ".tape[data-pl], .tape[data-plid]", (el, x, y) => {
   const id = el.dataset.pl || el.dataset.plid; if (tempTape(id)) sysTapeMenu(id, x, y); else if (tapeById(id)) tapeMenu(id, x, y);
 });
 U.onContext(document, "#view [data-sys]", (el, x, y) => sysTapeMenu(el.dataset.sys, x, y));
+U.onContext(document, ".tbox[data-box], .side-box[data-bx]", (el, x, y) => { if (!TD && !el.closest("#fullplayer, #modal, .editing")) boxMenu(el.dataset.box || el.dataset.bx, x, y); });
 U.onContext(document, ".lp[data-album], .card[data-album]", (el, x, y) => { if (!el.closest("#fullplayer, #modal")) albumMenu(el.dataset.album, x, y); });
 U.onContext(document, ".card[data-artist]", (el, x, y) => { if (!el.closest("#fullplayer, #modal")) artistMenu(el.dataset.artist, x, y); });
 

@@ -45,6 +45,10 @@ menu.addEventListener("click", (e) => {
     case "pl-delete": deletePlaylist(curPlaylist()); break;
     case "pl-queue": { const p = curPlaylist(); if (p) { P.addToQueue(p.items.filter((i) => L.byId.has(i))); toast("대기열에 추가했어요"); } break; }
     case "tape-open": location.hash = tapeHref({ id: b.dataset.pl }); break;
+    case "tape-delete": { const p = L.playlists.find((x) => x.id === b.dataset.pl); if (p) deletePlaylist(p, true); break; }
+    case "box-open": location.hash = "#/box/" + encodeURIComponent(b.dataset.bx); break;
+    case "box-play": { const bx = allBoxes().find((x) => x.id === b.dataset.bx), ids = bx ? boxTrackIds(bx) : []; if (ids.length) P.playList(ids, 0, boxCtx(bx)); else toast("빈 상자예요"); break; }
+    case "box-del": { const bx = L.boxes.find((x) => x.id === b.dataset.bx); if (bx) deleteBox(bx, true); break; }
     case "tape-play": playTape(b.dataset.pl); break;
     case "sys-play": playSysTape(b.dataset.k); break;
     case "album-play": case "album-shuffle": { const al = L.albums.get(b.dataset.album); if (al) P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }, { shuffle: b.dataset.m === "album-shuffle", randomStart: b.dataset.m === "album-shuffle" }); break; }
@@ -80,7 +84,18 @@ function tapeMenu(plId, x, y) {
     <button data-m="tape-play" data-pl="${esc(plId)}"><i class="ic ic-play"></i>재생하기</button>
     <hr>
     <button data-m="tape-box" data-pl="${esc(plId)}"><i class="ic ic-box"></i>${bx ? "다른 상자로 옮기기…" : "상자에 넣기…"}</button>
-    ${bx ? `<button data-m="tape-unbox" data-pl="${esc(plId)}"><i class="ic ic-x"></i>상자에서 꺼내기</button>` : ""}`);
+    ${bx ? `<button data-m="tape-unbox" data-pl="${esc(plId)}"><i class="ic ic-x"></i>상자에서 꺼내기</button>` : ""}
+    <hr>
+    <button class="danger" data-m="tape-delete" data-pl="${esc(plId)}"><i class="ic ic-trash"></i>삭제하기</button>`);
+}
+// 상자 메뉴: 상자 열기 | 통째로 재생하기 | 삭제하기 (시스템·히스토리 상자는 지울 수 없다)
+function boxMenu(bxId, x, y) {
+  const b = allBoxes().find((x) => x.id === bxId); if (!b) return;
+  openMenu(x, y, `<div class="mh"><div><b>${esc(b.name)}</b><span>상자 · 테이프 ${boxTapes(b).length}개</span></div></div>
+    <button data-m="box-open" data-bx="${esc(b.id)}"><i class="ic ic-box"></i>상자 열기</button>
+    <hr>
+    <button data-m="box-play" data-bx="${esc(b.id)}"><i class="ic ic-play"></i>통째로 재생하기</button>
+    ${b.system ? "" : `<hr><button class="danger" data-m="box-del" data-bx="${esc(b.id)}"><i class="ic ic-trash"></i>삭제하기</button>`}`);
 }
 
 // 시스템 테이프 키(album:… · artist:… · box:… · year-… · genre-… · collection) → 상세 화면 주소
@@ -302,7 +317,8 @@ function resetRecordsModal() {
     }).catch((err) => toast("초기화하지 못했어요: " + err.message));
   });
 }
-function deletePlaylist(p) {
+// stay: 메뉴에서 지웠을 때 — 지금 화면에 머물고 다시 그린다 (지운 테이프 화면을 보고 있었으면 밖으로)
+function deletePlaylist(p, stay) {
   if (!p) return;
   openModal(`<h3>테이프를 삭제할까요?</h3><p class="dim" style="margin:0">「${esc(p.name)}」을(를) 삭제해요. 곡 자체는 컬렉션에 그대로 남아요.</p>
     <div class="row-btns"><button class="btn ghost" data-close>취소</button><button class="btn primary" id="pl-del-ok" style="background:#e06464;color:#fff">삭제하기</button></div>`);
@@ -311,7 +327,8 @@ function deletePlaylist(p) {
     L.playlists = L.playlists.filter((x) => x !== p); renderSidebar();
     if (boxOf(p.id)) moveTapes([p.id], null, true);
     API.deletePlaylist(p.id).catch((e) => toast("삭제하지 못했어요: " + e.message));
-    location.hash = "#/";
+    const here = route().name === "playlist" && route().arg === p.id;
+    if (!stay || here) location.hash = stay ? "#/playlists" : "#/"; else { rerender(); toast(`「${p.name}」 테이프를 삭제했어요`); }
   });
 }
 
@@ -416,7 +433,7 @@ function addTapesModal(b) {
     if (add.length) { moveTapes(add, b); toast(`테이프 ${add.length}개를 넣었어요`); }
   });
 }
-function deleteBox(b) {
+function deleteBox(b, stay) {
   if (!b) return;
   openModal(`<h3>상자를 삭제할까요?</h3><p class="dim" style="margin:0">「${esc(b.name)}」 상자만 삭제해요. 안에 있던 테이프 ${b.items.length}개는 나의 테이프 및 상자에 그대로 남아요.</p>
     <div class="row-btns"><button class="btn ghost" data-close>취소</button><button class="btn primary" id="box-del-ok" style="background:#e06464;color:#fff">삭제하기</button></div>`);
@@ -424,7 +441,8 @@ function deleteBox(b) {
     closeModal();
     L.boxes = L.boxes.filter((x) => x !== b);
     API.deleteBox(b.id).catch((e) => toast("삭제하지 못했어요: " + e.message));
-    location.hash = "#/playlists";
+    const here = route().name === "box" && route().arg === b.id;
+    if (!stay || here) location.hash = "#/playlists"; else { renderSidebar(); rerender(); toast(`「${b.name}」 상자를 삭제했어요`); }
   });
 }
 
