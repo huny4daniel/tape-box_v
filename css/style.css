@@ -687,6 +687,9 @@ body.no-bar #playerbar { display: none; }
 #modal { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); display: grid; place-items: center; padding: 16px; }
 .modal-box { width: min(420px, 100%); max-height: 80vh; display: flex; flex-direction: column; background: var(--surface-2); border-radius: 12px; padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
 .modal-box h3 { margin: 0 0 14px; font-size: 20px; font-weight: 800; }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.modal-head > h3 { min-width: 0; }
+.modal-head-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; font-size: 13px; margin-top: -2px; }
 .modal-box .field { width: 100%; height: 44px; background: var(--surface-3); border: 1px solid transparent; border-radius: 6px; padding: 0 12px; outline: none; font-size: 15px; }
 .modal-box textarea.field { height: 90px; padding: 10px 12px; resize: none; }
 .modal-box .field:focus { border-color: var(--text-3); }

@@ -189,7 +189,9 @@ function playlistModal(p, thenAdd, intoBox) {
   // 빈 테이프를 꺼내 놓고 마스킹 테이프에 바로 제목을 적는다
   const pl = p || { id: "new", name: "", items: thenAdd || [] };
   const band = p ? bandTrack(p) : thenAdd && thenAdd.length ? L.byId.get(thenAdd[0]) : null;
-  openModal(`<h3>${p ? "테이프 고치기" : "새 테이프"}</h3>
+  // 새로 만들 때는 우상단에서 조건 테이프로 바꿔 만들 수 있다 (곡을 담으며 만들 때는 직접 고른 곡이 있으니 뺀다)
+  const ruleBtn = !p && !(thenAdd && thenAdd.length) ? `<button type="button" class="btn ghost modal-head-btn" data-act="new-rule"${intoBox ? ` data-into="${esc(intoBox)}"` : ""} title="조건을 걸어 두면 곡이 저절로 채워지는 테이프"><i class="ic ic-stack"></i>조건 테이프</button>` : "";
+  openModal(`<div class="modal-head"><h3>${p ? "테이프 고치기" : "새 테이프"}</h3>${ruleBtn}</div>
     <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">마스킹 테이프에 제목을 적어 주세요</p>
     <div class="tape-edit-wrap">${cassette(pl, band, { editName: true, noHeart: true })}</div>
     <form id="pl-form"><textarea class="field" name="desc" maxlength="300" placeholder="이 테이프에 대한 메모 (선택)">${esc(p ? p.desc || "" : "")}</textarea>
@@ -229,7 +231,9 @@ function playlistModal(p, thenAdd, intoBox) {
   });
 }
 // 조건 테이프 만들기·고치기: 걸어 둔 조건을 모두 만족하는 곡이 저절로 채워진다. 고르는 동안 맞는 곡 수를 바로 보여 준다
-function ruleModal(p) {
+// opts(새로 만들 때): name 처음 적혀 있을 이름, intoBox 만들고 넣을 상자
+function ruleModal(p, opts) {
+  const o = opts || {};
   const r = (p && p.rule) || {};
   const v = (k) => (r[k] == null ? "" : esc(String(r[k])));
   const genres = [...new Set(L.tracks.map((t) => String(t.genre || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
@@ -238,7 +242,7 @@ function ruleModal(p) {
   openModal(`<h3>${p ? "조건 고치기" : "조건 테이프"}</h3>
     <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">걸어 둔 조건을 모두 만족하는 곡이 저절로 채워져요. 비워 둔 칸은 따지지 않아요</p>
     <form id="rule-form" class="rule-form">
-      <label class="rf-wide"><span>이름</span><input class="field" name="name" value="${esc(p ? p.name : "")}" placeholder="예: 자주 듣는 일본 노래" autocomplete="off"></label>
+      <label class="rf-wide"><span>이름</span><input class="field" name="name" value="${esc(p ? p.name : o.name || "")}" placeholder="예: 자주 듣는 일본 노래" autocomplete="off"></label>
       <label><span>언어</span><span class="select"><select name="lang">${langOpt.map(([k, n]) => `<option value="${k}"${(r.lang || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
       <div class="rf-checks"><label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label><label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label></div>
       <label><span>장르</span><input class="field" name="genre" value="${v("genre")}" list="rule-genres" placeholder="이 글자가 든 장르" autocomplete="off"><datalist id="rule-genres">${genres.map((g) => `<option value="${esc(g)}">`).join("")}</datalist></label>
@@ -280,8 +284,10 @@ function ruleModal(p) {
       const np = await API.createPlaylist(name, items, rule);
       if (!np.rule) np.rule = rule;
       L.playlists.push(np); renderSidebar();
+      const bx = o.intoBox && L.boxes.find((x) => x.id === o.intoBox);
+      if (bx) moveTapes([np.id], bx, true);
       closeFull(); location.hash = "#/playlist/" + encodeURIComponent(np.id);
-      toast(`조건에 맞는 ${items.length}곡으로 채웠어요`);
+      toast(`조건에 맞는 ${items.length}곡으로 채웠어요${bx ? ` · 「${bx.name}」 상자에 넣었어요` : ""}`);
     } catch (err) { toast("만들지 못했어요: " + err.message); }
   });
 }

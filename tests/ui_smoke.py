@@ -221,7 +221,9 @@ def main():
             pg.evaluate("document.querySelector('#modal [data-close]')?.click()"); pg.wait_for_timeout(200)
             # 조건 테이프: 만들면 조건에 맞는 곡이 채워지고 곡을 직접 고치는 버튼은 없다
             pg.evaluate("location.hash = '#/playlists'"); pg.wait_for_timeout(300)
-            pg.click('#view [data-act="new-rule"]'); pg.wait_for_timeout(300)
+            check("테이프 화면에 조건 테이프 버튼 없음", pg.locator('#view [data-act="new-rule"]').count() == 0, "남아 있음")
+            pg.click('#view [data-act="new-playlist"]'); pg.wait_for_timeout(300)
+            pg.click('#modal [data-act="new-rule"]'); pg.wait_for_timeout(300)
             pg.fill('#rule-form [name="name"]', "많이 들은 곡")
             pg.fill('#rule-form [name="playsMin"]', "1"); pg.fill('#rule-form [name="limit"]', "10"); pg.wait_for_timeout(300)
             cnt = pg.inner_text("#rule-count")

@@ -1068,7 +1068,7 @@ pages.playlists = () => {
     <div class="section-head" style="margin-top:8px"><div><h2 style="font-size:30px">테이프 &amp; 상자</h2><p>테이프 ${sortedTapes().length}개${L.boxes.length ? ` · 상자 ${L.boxes.length}개` : ""}</p></div></div>
     <div class="section-head grid-head"><div><h2>상자</h2><p id="box-sub"></p></div><div class="head-tools"><button class="btn head-new" data-act="new-box"><i class="ic ic-box"></i>새 상자</button>${headSearch("boxes")}${tapeSortSel("boxes")}</div></div>
     <div id="box-grid"></div>
-    <div class="section-head grid-head"><div><h2>테이프</h2><p id="tape-sub"></p></div><div class="head-tools"><button class="btn head-new" data-act="new-playlist"><i class="ic ic-plus"></i>새 테이프</button><button class="btn head-new" data-act="new-rule" title="조건을 걸어 두면 곡이 저절로 채워지는 테이프"><i class="ic ic-stack"></i>조건 테이프</button>${headSearch("playlists")}${tapeSortSel("playlists")}</div></div>
+    <div class="section-head grid-head"><div><h2>테이프</h2><p id="tape-sub"></p></div><div class="head-tools"><button class="btn head-new" data-act="new-playlist"><i class="ic ic-plus"></i>새 테이프</button>${headSearch("playlists")}${tapeSortSel("playlists")}</div></div>
     <div id="tape-grid"></div>
   </div>`;
 };

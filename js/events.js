@@ -79,7 +79,7 @@ document.addEventListener("click", (e) => {
       case "album-play": { e.preventDefault(); e.stopPropagation(); const al = L.albums.get(a.closest("[data-album]").dataset.album); P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }); return; }
       case "col-filter": colState.filter = a.dataset.v; saveCol(); if (route().arg) location.hash = "#/collection"; else rerender(); return;
       case "new-playlist": playlistModal(null, null, a.dataset.into); return;
-      case "new-rule": ruleModal(null); return;
+      case "new-rule": { const nm = $(".mtape-input", modal); ruleModal(null, { name: nm ? nm.value.trim() : "", intoBox: a.dataset.into }); return; } // 새 테이프 팝업 우상단: 적던 제목을 이어 받는다
       case "rule-edit": { const p = curPlaylist(); if (p) ruleModal(p); return; }
       case "pl-tape-play": { e.preventDefault(); const name = a.dataset.list; const ctx = ctxFor(name); const pl = name === "liked" ? likedPl() : tapeById(route().arg); if (P.current && nowCtx() && nowCtx().id === ctx.id) P.toggle(); else if (pl && pl.items.length) P.playList(pl.items, 0, ctx); return; }
       case "pl-edit": plEdit = !plEdit; if (SEL.on) selEnd(); rerender(); return;
