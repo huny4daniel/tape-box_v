@@ -442,7 +442,7 @@ body.no-bar #playerbar { display: none; }
 .artist-groups .era-head:first-child { padding-top: 6px; }
 .era-head .era-more { font-size: 13px; font-weight: 700; color: var(--text-2); white-space: nowrap; }
 .era-head .era-more:hover { color: var(--text); }
-.era-head .era-more[hidden] { display: none; }
+.artist-groups .ost-row { margin-bottom: 6px; } /* OST 앨범 한 줄과 아래 일반 앨범 머리줄 사이 */
 .row .dur { color: var(--text-3); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
 .row .more { visibility: hidden; }
 .row:hover .more { visibility: visible; }
