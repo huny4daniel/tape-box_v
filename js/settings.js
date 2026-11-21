@@ -96,7 +96,7 @@ function folderTree() {
   return root;
 }
 function folderRows(n, depth) {
-  return [...n.kids.values()].sort((a, b) => a.name.localeCompare(b.name, "ko")).map((k) => {
+  return [...n.kids.values()].sort((a, b) => a.name.localeCompare(b.name, "ko", { numeric: true })).map((k) => {
     const ps = fdUnder(k.path), offN = ps.filter((p) => FD.off.has(p)).length;
     const st = offN === 0 ? "on" : offN === ps.length ? "off" : "part";
     const kids = k.kids.size > 0, open = FD.open.has(k.path);

@@ -346,7 +346,7 @@ const refillList = U.debounce((k) => {
 
 const FILTERS = [["all", "전체"], ["fav", "아끼는 곡"], ["unheard", "아직 안 들은 곡"], ["memo", "메모 있는 곡"], ["heavy", "단골 이상"]];
 const SORTS = [["new", "최근 수집순"], ["old", "처음 수집순"], ["recent", "최근 들은 순"], ["title", "제목순"], ["artist", "아티스트순"], ["plays", "많이 들은 순"], ["year", "발매일순"]];
-const ko = new Intl.Collator("ko");
+const ko = new Intl.Collator("ko", { numeric: true }); // 글자순 정렬에서 숫자는 수로 비교 (1, 2, … 10 순)
 function collectionTracks(filter, sort) {
   let T = L.tracks.slice();
   if (filter === "fav") T = T.filter((t) => t.fav);
@@ -472,6 +472,11 @@ function ostCard(w, withYear) {
   const T = workTracks(w), y = withYear === true ? workYear(w) : 0;
   const a = { key: w.rep.key, okey: w.key, title: w.name, ini: w.name.replace(/^『/, ""), tracks: T, plays: T.reduce((n, t) => n + t.plays, 0) };
   return lpAlbum(a, y ? String(y) : "", "#/ost/" + encodeURIComponent(w.key));
+}
+// 검색 결과의 OST 작품 카드 (앨범 카드와 같은 모양)
+function ostSearchCard(w) {
+  const y = workYear(w);
+  return `<a class="card" href="#/ost/${encodeURIComponent(w.key)}">${art(w.rep, 300)}<b>${esc(w.name)}</b><span>${y || ""}</span></a>`;
 }
 // 장르 「OST」: 장르 태그가 OST인 곡 + OST 앨범의 곡 (커버 앨범의 곡은 태그가 OST여도 뺀다)
 const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => isOstAlbum(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false)); };
@@ -814,7 +819,12 @@ function search(q, opts) {
     : (t) => score(0, t.title);
   const tracks = L.tracks.filter(hit).sort((a, b) => tScore(a) - tScore(b) || b.plays - a.plays).slice(0, o.all ? Infinity : o.limit || 50);
   const artists = Array.from(L.artists.values()).filter(hit).sort((a, b) => score(0, a.name) - score(0, b.name) || b.tracks.length - a.tracks.length).slice(0, o.all ? Infinity : 50);
-  const albums = Array.from(L.albums.values()).filter(hit).sort((a, b) => score(0, a.title) - score(0, b.title) || ko.compare(a.title, b.title)) // 같은 단계 안에서는 제목순.slice(0, o.all ? Infinity : 50);
+  // 앨범·OST는 제목이 맞는 정도로 나눈 뒤 같은 단계 안에서는 최근 발매순, 발매 연도가 같으면 제목순
+  // OST 모드면 OST 앨범은 앨범 갈래에서 빼고 작품으로 묶어 OST 갈래에 따로
+  const ostOn = ostMode();
+  const osts = ostOn ? ostWorks().filter((w) => { const n = U.norm(w.name + " " + w.albums.map((a) => a.title + " " + a.artist).join(" ")); return (cho ? U.chosung(n) : n).includes(q); })
+    .sort((a, b) => score(0, a.name.replace(/[『』]/g, "")) - score(0, b.name.replace(/[『』]/g, "")) || workYear(b) - workYear(a) || ko.compare(a.name, b.name)).slice(0, o.all ? Infinity : 50) : [];
+  const albums = Array.from(L.albums.values()).filter((a) => hit(a) && !(ostOn && isOstAlbum(a.key))).sort((a, b) => score(0, a.title) - score(0, b.title) || (b.year || 0) - (a.year || 0) || ko.compare(a.title, b.title)).slice(0, o.all ? Infinity : 50);
   // 테이프(재생목록)는 이름과 설명으로 찾는다. 목록이 자주 바뀌어 미리 만들어 둔 색인 없이 그때그때 본다
   const nameHit = (pl) => { const n = U.norm(pl.name + " " + (pl.desc || "")); return cho ? U.chosung(n).includes(q) : n.includes(q); };
   const tapes = sortedTapes().filter(nameHit) // 임의 테이프는 검색에 넣지 않는다
@@ -825,7 +835,7 @@ function search(q, opts) {
   // 「jpop」·「일본」·「팝송」처럼 언어 이름을 적었으면 그 언어 곡 (검색 결과 맨 위에)
   const lk = Lang.fromQuery(q);
   const lang = lk ? Object.assign({ tracks: langTracks(lk).sort((a, b) => b.plays - a.plays || b.n - a.n) }, Lang.INFO[lk]) : null;
-  return { tracks, artists, albums, tapes, boxes, lang };
+  return { tracks, artists, albums, osts, tapes, boxes, lang };
 }
 pages.search = () => {
   $("#topbar-title").textContent = "검색";
@@ -866,16 +876,17 @@ pages.search.after = () => {
     const box = $("#search-res");
     if (!r) { box.innerHTML = ""; return; }
     const lang = r.lang && r.lang.tracks.length ? r.lang : null;
-    if (!lang && !r.tracks.length && !r.artists.length && !r.albums.length && !r.tapes.length && !r.boxes.length) { box.innerHTML = `<div class="empty"><b>테이프 박스에 「${esc(inp.value)}」에 맞는 곡이 없어요</b>철자를 확인하거나 다른 말로 찾아보세요.</div>`; return; }
+    if (!lang && !r.tracks.length && !r.artists.length && !r.albums.length && !r.osts.length && !r.tapes.length && !r.boxes.length) { box.innerHTML = `<div class="empty"><b>테이프 박스에 「${esc(inp.value)}」에 맞는 곡이 없어요</b>철자를 확인하거나 다른 말로 찾아보세요.</div>`; return; }
     // 곡 → 테이프 → 앨범 → 아티스트 순. 검색어가 아티스트 이름과 딱 맞으면 아티스트를 맨 위로
     const parts = [
       r.tracks.length ? part("tracks", "곡", r.tracks, (l) => trackList("search", l, "collection")) : "",
       r.tapes.length || r.boxes.length ? part("tapes", "테이프", [...r.boxes, ...r.tapes], (l) => `<div class="tape-row" data-hscroll>${l.map((x) => (r.boxes.includes(x) ? boxItem(x) : tapeItem(x))).join("")}</div>`) : "",
       r.albums.length ? part("albums", "앨범", r.albums, (l, open) => `<div class="shelf${open ? "" : " scroll"}"${open ? "" : " data-hscroll"}>${l.map((a) => albumCard(a)).join("")}</div>`) : "",
+      r.osts.length ? part("osts", "OST", r.osts, (l) => `<div class="shelf scroll" data-hscroll>${l.map(ostSearchCard).join("")}</div>`) : "",
       r.artists.length ? part("artists", "아티스트", r.artists, (l, open) => `<div class="shelf${open ? "" : " scroll"}"${open ? "" : " data-hscroll"}>${l.map(artistCard).join("")}</div>`) : "",
     ];
     const nq = U.norm(inp.value);
-    if (r.artists.some((a) => U.norm(a.name) === nq)) parts.unshift(parts.splice(3, 1)[0]);
+    if (r.artists.some((a) => U.norm(a.name) === nq)) parts.unshift(parts.splice(parts.length - 1, 1)[0]);
     if (lang) parts.unshift(part("lang", `${lang.name} ${U.num(lang.tracks.length)}곡`, lang.tracks, (l) => trackList("search-lang", l, "collection")));
     box.innerHTML = `<div style="margin-top:26px">${parts.join("")}</div>`;
     if (SEL.on) syncSel();
@@ -930,7 +941,7 @@ pages.search.after = () => {
   if (!isMobile() || !lastQuery) setTimeout(() => inp.focus(), 50);
 };
 // 검색 결과 모두 보기: #/search-all/갈래/검색어 (주소에 검색어가 있어 뒤로 가기·새로고침에도 같은 결과)
-const SEARCH_KINDS = { tracks: "곡", tapes: "테이프", albums: "앨범", artists: "아티스트", lang: "" };
+const SEARCH_KINDS = { tracks: "곡", tapes: "테이프", albums: "앨범", osts: "OST", artists: "아티스트", lang: "" };
 const searchAllHref = (kind, q) => `#/search-all/${kind}/${encodeURIComponent(q)}`;
 pages["search-all"] = (arg) => {
   const i = arg.indexOf("/"), kind = i < 0 ? arg : arg.slice(0, i), q = i < 0 ? "" : arg.slice(i + 1);
@@ -953,6 +964,9 @@ pages["search-all"] = (arg) => {
   } else if (r && kind === "albums") {
     items = r.albums;
     body = `<div class="lp-grid">${lazyItems(items, (a) => lpAlbum(a))}</div>`;
+  } else if (r && kind === "osts") {
+    items = r.osts;
+    body = `<div class="lp-grid">${items.map((w) => ostCard(w, true)).join("")}</div>`;
   } else if (r && kind === "artists") {
     items = r.artists;
     body = `<div class="shelf artist-grid">${lazyItems(items, artistCard, 45, 45)}</div>`;

@@ -118,7 +118,7 @@ const Ost = (() => {
     const out = [];
     for (const w of by.values()) {
       const parts = w.albums.map((a) => ({ a, s: seasonOf(a.title) || 1, p: partOf(a.title) }));
-      parts.sort((x, y) => x.s - y.s || (x.p == null ? 0 : x.p) - (y.p == null ? 0 : y.p) || String(x.a.title).localeCompare(String(y.a.title)));
+      parts.sort((x, y) => x.s - y.s || (x.p == null ? 0 : x.p) - (y.p == null ? 0 : y.p) || String(x.a.title).localeCompare(String(y.a.title), "ko", { numeric: true }));
       const own = parts.filter((x) => !joined.has(x.a)), pool = own.length ? own : parts;
       const first = pool.filter((x) => x.s === pool[0].s); // 가장 앞 시즌
       const numbered = first.filter((x) => x.p != null).sort((x, y) => x.p - y.p);
