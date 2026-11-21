@@ -974,10 +974,15 @@ pages.time = (k) => {
 // ───────── 페이지: 라이브러리 (폰) ─────────
 pages.library = () => {
   $("#topbar-title").textContent = "라이브러리";
-  const tapes = sortedTapes(), albums = sortedAlbums(), artists = sortedArtists();
+  const albums = sortedAlbums(), artists = sortedArtists();
+  // 나의 테이프 및 상자: 상자 밖 테이프를 맨 앞에, 그 뒤로 상자들. 상자 안 테이프는 상자를 열거나 모두 보기에서
+  const B = tapeSorted(allBoxes(), true), boxed = new Set();
+  B.forEach((b) => b.items.forEach((id) => boxed.add(id)));
+  const loose = sortedTapes().filter((pl) => !boxed.has(pl.id));
+  const sub = [loose.length ? `테이프 ${U.num(loose.length)}개` : "", B.length ? `상자 ${U.num(B.length)}개` : ""].filter(Boolean).join(" · ");
   return `<div class="page">
     <div class="section-head" style="margin-top:4px"><h2 style="font-size:26px">라이브러리</h2><button class="icon-btn" data-act="new-playlist" title="새 테이프"><i class="ic ic-plus"></i></button></div>
-    ${section("나의 테이프 및 상자", `${U.num(tapes.length)}개`, `<div class="tape-row" data-hscroll>${tapes.slice(0, ROW_MAX).map(tapeItem).join("")}<button class="tape-new" data-act="new-playlist"><i class="ic ic-plus"></i><span>새 테이프 만들기</span></button></div>`, "#/playlists")}
+    ${section("나의 테이프 및 상자", sub, `<div class="tape-row" data-hscroll>${loose.slice(0, ROW_MAX).map(tapeItem).join("")}${B.map(boxItem).join("")}<button class="tape-new" data-act="new-playlist"><i class="ic ic-plus"></i><span>새 테이프 만들기</span></button></div>`, "#/playlists")}
     ${section("앨범", `${U.num(albums.length)}장`, `<div class="lp-row" data-hscroll>${albums.slice(0, ROW_MAX).map((a) => lpAlbum(a)).join("")}</div>`, "#/albums")}
     ${section("아티스트", `${U.num(artists.length)}명`, `<div class="shelf scroll artist-row" data-hscroll>${artists.slice(0, ROW_MAX).map(artistCard).join("")}</div>`, "#/artists")}
   </div>`;
