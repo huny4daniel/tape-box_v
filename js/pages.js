@@ -596,9 +596,11 @@ pages.album = (key) => {
   tintFromArt(a);
   $("#topbar-title").textContent = a.title;
   const more = Array.from(L.albums.values()).filter((x) => x.key !== a.key && x.artist === a.artist).sort((x, y) => (y.year || 0) - (x.year || 0));
+  const work = isOstAlbum(a.key) ? ostWorks().find((w) => w.albums.some((x) => x.key === a.key)) : null;
+  const workLink = work ? `<a class="kicker-link" href="#/ost/${encodeURIComponent(work.key)}" title="작품 보기">${esc(work.name)} OST ›</a>` : "";
   return `<div class="page">
     <div class="hero">${art(a, 600)}<div class="hero-text">
-      <div class="hero-kicker">앨범</div><h1 class="${a.title.length > 22 ? "long" : ""}">${esc(a.title)}</h1>
+      <div class="hero-kicker">앨범${workLink}</div><h1 class="${a.title.length > 22 ? "long" : ""}">${esc(a.title)}</h1>
       <div class="hero-meta"><b><a href="#/artist/${encodeURIComponent(splitArtists(a.artist)[0])}">${esc(a.artist)}</a></b>${a.year ? `<span class="sep"></span><span>${a.year}</span>` : ""}<span class="sep"></span><span>소장 ${T.length}곡, ${U.fmtLong(T.reduce((s, t) => s + t.duration, 0))}</span></div>
     </div></div>
     <div class="actions">

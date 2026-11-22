@@ -361,6 +361,8 @@ body.no-bar #playerbar { display: none; }
 .hero.round .art { border-radius: 50%; }
 .hero-text { min-width: 0; }
 .hero-kicker { font-size: 13px; font-weight: 700; color: var(--text); opacity: .9; }
+.hero-kicker .kicker-link { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-2); opacity: .8; }
+.hero-kicker .kicker-link:hover { opacity: 1; text-decoration: underline; }
 .hero h1 { margin: 6px 0 10px; font-size: clamp(30px, 5vw, 72px); line-height: 1.05; font-weight: 900; letter-spacing: -.035em; word-break: keep-all; overflow-wrap: anywhere; }
 .hero h1.long { font-size: clamp(26px, 3.4vw, 46px); }
 .hero-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--text-2); font-size: 14px; }

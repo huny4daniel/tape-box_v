@@ -114,6 +114,7 @@ public class Library {
 
         PlaylistImport.importAll(ctx, db, byMedia, byPath);
 
+        mergeAlbums(list);
         Map<String, Track> rep = new HashMap<>();
         for (Track t : list) if (!rep.containsKey(t.albumKey)) rep.put(t.albumKey, t);
         long sig = 17;
@@ -124,6 +125,49 @@ public class Library {
         tracks = list; byId = ids; albumRep = rep; folderCounts = folders; scanned = true;
         Log.i(TAG, "scanned " + list.size() + " tracks (" + fresh.size() + " new) in " + (System.currentTimeMillis() - t0) + "ms" + (changed ? " · changed" : ""));
         return changed;
+    }
+
+    /**
+     * MediaStore는 앨범명·앨범 아티스트가 같아도 파일이 든 폴더가 다르면 ALBUM_ID를 따로 준다.
+     * 같은 앨범을 다른 때 받아 폴더가 갈린 경우를 하나로 묶는다. 남기는 키는 가장 먼저 수집한 쪽이라
+     * 그 앨범에 걸어 둔 설정이 그대로 이어진다.
+     */
+    static void mergeAlbums(List<Track> list) {
+        Map<String, Long> firstAt = new HashMap<>();   // 앨범 키 → 가장 이른 수집 시각
+        for (Track t : list) firstAt.merge(t.albumKey, t.addedAt, Math::min);
+        // 앨범을 곡 단위가 아니라 키 단위로 통째로 합친다 (한 앨범이 일부만 옮겨 가 쪼개지지 않게)
+        Map<String, String> parent = new HashMap<>();
+        Map<String, String> seen = new HashMap<>();    // 앨범명+앨범 아티스트 → 처음 본 키
+        for (Track t : list) {
+            String id = albumIdentity(t);
+            if (id == null) continue;
+            String other = seen.putIfAbsent(id, t.albumKey);
+            if (other == null || other.equals(t.albumKey)) continue;
+            String a = root(parent, t.albumKey), b = root(parent, other);
+            if (a.equals(b)) continue;
+            if (earlier(a, b, firstAt)) parent.put(b, a); else parent.put(a, b);
+        }
+        if (parent.isEmpty()) return;
+        for (Track t : list) t.albumKey = root(parent, t.albumKey);
+    }
+
+    private static String root(Map<String, String> parent, String k) {
+        String p;
+        while ((p = parent.get(k)) != null) k = p;
+        return k;
+    }
+
+    private static String albumIdentity(Track t) {
+        if (t.album.isEmpty()) return null;
+        String who = !t.albumArtist.isEmpty() ? t.albumArtist : t.artist;
+        if (who.isEmpty()) return null;
+        return t.album.toLowerCase(Locale.ROOT) + "\u0001" + who.toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean earlier(String a, String b, Map<String, Long> firstAt) {
+        if (a.equals(b)) return false;
+        int c = Long.compare(firstAt.get(a), firstAt.get(b));
+        return c != 0 ? c < 0 : a.compareTo(b) < 0;
     }
 
     private static String nz(String s) { return s == null ? "" : s.trim(); }
