@@ -79,6 +79,39 @@ test("시스템 테이프의 곡", () => {
   eq(M.systemTape("dailymix").items, [...mix], "오늘의 믹스: 같은 날에는 같은 곡");
 });
 
+test("오늘의 믹스: 묶음별 10곡, 최근 7일 곡 제외, 하루 동안 고정", () => {
+  const now = Date.now(), tracks = [];
+  let n = 0;
+  const add = (pre, k, o) => { for (let i = 0; i < k; i++) tracks.push(Object.assign({ id: pre + i, n: ++n, plays: 0, addedAt: now - 500 * DAY }, o)); };
+  add("fav", 20, { fav: true, plays: 2, lastPlayed: now - 20 * DAY });
+  add("old", 20, { plays: 5, lastPlayed: now - 200 * DAY });
+  add("new", 20, {});
+  add("recent", 40, { fav: true, plays: 50, lastPlayed: now - 2 * DAY });
+  const w = load({ setPrefs: () => Promise.resolve({}) });
+  const M = w.TapeModel(lib({ tracks }), w.U);
+  const mix = [...M.systemTape("dailymix").items];
+  assert.equal(mix.length, 30);
+  assert.equal(new Set(mix).size, 30, "겹치는 곡 없음");
+  assert.equal(mix.filter((x) => x.startsWith("recent")).length, 0, "최근 7일 안에 들은 곡은 빼고");
+  assert.equal(mix.filter((x) => x.startsWith("new")).length, 10, "못 들은 곡 10곡");
+  assert.equal(mix.filter((x) => x.startsWith("old")).length >= 10, true, "오랜만인 곡 10곡 이상 (단골 곡 묶음에도 들 수 있다)");
+  const saved = w.Prefs.get("dailyMix");
+  assert.equal(saved.day, w.U.dayKey(now), "오늘 날짜로 저장");
+  eq(saved.items, mix);
+  tracks.forEach((t) => { if (mix.includes(t.id)) { t.plays += 1; t.lastPlayed = now; } }); // 믹스를 다 들어도
+  eq([...M.systemTape("dailymix").items], mix, "그날은 그대로");
+});
+
+test("오늘의 믹스: 못 들은 곡이 없으면 가장 적게 들은 곡에서, 곡이 모자라면 채운다", () => {
+  const now = Date.now(), tracks = [];
+  for (let i = 0; i < 12; i++) tracks.push({ id: "t" + i, n: i + 1, plays: i + 1, lastPlayed: now - (i < 6 ? 1 : 30) * DAY, addedAt: now - 400 * DAY });
+  const w = load({ setPrefs: () => Promise.resolve({}) });
+  const M = w.TapeModel(lib({ tracks }), w.U);
+  const mix = [...M.systemTape("dailymix").items];
+  assert.equal(mix.length, 6, "최근 7일 곡을 뺀 나머지 전부, 모자라도 최근 곡은 넣지 않는다");
+  assert.equal(mix.every((x) => +x.slice(1) >= 6), true);
+});
+
 test("히스토리 상자", () => {
   const w = load();
   const M = w.TapeModel(lib(), w.U);

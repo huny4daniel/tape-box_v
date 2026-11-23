@@ -37,6 +37,7 @@
     const d = new Date(t);
     return d.getFullYear() + "년 " + (d.getMonth() + 1) + "월 " + d.getDate() + "일";
   };
+  U.dayKey = (t) => { const d = new Date(t == null ? Date.now() : t); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }; // 이 기기 시간대의 날짜 (20261123)
   U.monthKey = (t) => { const d = new Date(t); return d.getFullYear() * 100 + d.getMonth() + 1; };
   U.monthLabel = (k) => Math.floor(k / 100) + "년 " + (k % 100) + "월";
   U.daysAgo = (t) => Math.floor((Date.now() - t) / 86400000);

@@ -13,7 +13,7 @@ pages.home = () => {
 
   const recent = T.filter((t) => t.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed || b.n - a.n).slice(0, 14); // 곡 목록 「최근 들은 순」과 같은 순서
   const fresh = T.slice().sort((a, b) => b.n - a.n).slice(0, 14);
-  const rnd = U.seeded(Number(new Date().toISOString().slice(0, 10).replace(/-/g, "")));
+  const rnd = U.seeded(U.dayKey());
   const longAgo = U.pick(T.filter((t) => t.plays >= 3 && t.lastPlayed && U.daysAgo(t.lastPlayed) > 90), 14, rnd);
   const unheard = T.filter((t) => !t.plays);
   const top = T.filter((t) => t.plays).sort((a, b) => b.plays - a.plays).slice(0, 10);

@@ -19,7 +19,7 @@
       ["longago", "오랜만이에요", "예전에 자주 들었지만 90일 넘게 못 들은 곡"],
       ["unheard", "아직 못 들은 곡", "한 번도 듣지 않은 곡"],
       ["onthisday", "그해 오늘", "몇 년 전 이맘때(앞뒤 2주) 컬렉션에 들인 곡"],
-      ["dailymix", "오늘의 믹스", "아끼는 곡·단골 곡·오랜만인 곡을 섞은 30곡, 날마다 바뀐다"],
+      ["dailymix", "오늘의 믹스", "아끼는 곡·단골 곡, 오랜만인 곡, 못 들은 곡을 고루 섞은 30곡. 최근 일주일 안에 들은 곡은 빼고, 하루 동안 그대로"],
       ["random", "랜덤 테이프", "컬렉션에서 아무렇게나 고른 30곡, 꽂을 때마다 바뀐다"],
     ];
     const SYS_IDS = SYS_TAPES.map((x) => x[0]);
@@ -78,6 +78,33 @@
     // 랜덤 테이프: 씨앗이 같으면 같은 30곡 (상세 화면에서 본 목록 그대로 재생되게). 꽂거나 새로 틀 때 씨앗을 바꾼다
     let randomSeed = (Date.now() % 4294967295) >>> 0;
     const reshuffleTape = (id) => { if (id !== "random") return; randomSeed = (Math.imul(randomSeed, 2654435761) + Date.now()) >>> 0; sysCache.map.delete("random"); };
+    // 오늘의 믹스: 최근 7일 안에 들은 곡은 빼고 세 묶음에서 10곡씩 (아끼는 곡+단골 곡 / 오랜만인 곡 / 못 들은 곡, 없으면 가장 적게 들은 50곡).
+    //  모자란 몫은 다른 묶음의 남은 곡 → 최근 곡을 뺀 컬렉션에서 무작위로 채운다 (그래도 모자라면 30곡이 안 되더라도 최근 곡은 넣지 않는다).
+    //  그날 처음 만든 목록을 폰 DB에 두어 하루 동안 그대로 (듣는 동안 바뀌지 않고, 폰·PC가 같은 목록). 날짜는 이 기기 시간대 기준
+    const MIX_EACH = 10, MIX_SIZE = 30, MIX_RECENT = 7 * DAY_MS;
+    function dailyMix(now) {
+      const day = U.dayKey(now), T = L.tracks, has = new Set(T.map((t) => t.id));
+      const saved = Prefs.get("dailyMix", null);
+      if (saved && saved.day === day && Array.isArray(saved.items)) { const keep = saved.items.filter((x) => has.has(x)); if (keep.length || !T.length) return keep; }
+      const rnd = U.seeded(day);
+      const fresh = (t) => !(t.lastPlayed && now - t.lastPlayed <= MIX_RECENT); // 최근 7일 안에 듣지 않은 곡
+      const old = T.filter(fresh), ids = (arr) => arr.map((t) => t.id);
+      const top = old.filter((t) => t.plays).sort((a, b) => b.plays - a.plays || a.n - b.n).slice(0, 50);
+      const unheard = old.filter((t) => !t.plays);
+      const groups = [
+        [...new Set(ids(old.filter((t) => t.fav).concat(top)))],
+        ids(old.filter((t) => t.plays >= 3 && t.lastPlayed && now - t.lastPlayed > 90 * DAY_MS).sort((a, b) => b.plays - a.plays).slice(0, 50)),
+        unheard.length ? ids(unheard) : ids(old.filter((t) => t.plays).sort((a, b) => a.plays - b.plays || a.n - b.n).slice(0, 50)),
+      ];
+      const pick = [], seen = new Set();
+      const take = (arr, n) => { for (const x of U.pick(arr.filter((x) => !seen.has(x)), n, rnd)) { seen.add(x); pick.push(x); } };
+      for (const g of groups) take(g, MIX_EACH);
+      if (pick.length < MIX_SIZE) take([].concat(...groups), MIX_SIZE - pick.length);
+      if (pick.length < MIX_SIZE) take(ids(old), MIX_SIZE - pick.length); // 그래도 모자라면 최근 곡을 뺀 컬렉션에서 무작위로 (최근 곡은 끝까지 안 넣는다)
+      const items = U.pick(pick, pick.length, rnd); // 묶음끼리 섞이게 순서를 흔든다
+      if (T.length) { try { Prefs.set({ dailyMix: { day, items } }); } catch (e) {} }
+      return items;
+    }
     function systemTape(id) {
       if (id === "liked") return Object.assign(likedPl(), { system: true, desc: SYS_TAPES[0][2] });
       const def = SYS_TAPES.find((x) => x[0] === id); if (!def) return null;
@@ -96,13 +123,7 @@
           const today = doy(d);
           items = ids(T.filter((t) => { if (!t.addedAt) return false; const a = new Date(t.addedAt); if (a.getFullYear() >= y) return false; const diff = Math.abs(doy(a) - today); return Math.min(diff, 365 - diff) <= 14; }).sort((a, b) => b.addedAt - a.addedAt));
         } else if (id === "random") items = U.pick(T.map((t) => t.id), Math.min(30, T.length), U.seeded(randomSeed));
-        else if (id === "dailymix") {
-          const rnd = U.seeded(Number(new Date(now).toISOString().slice(0, 10).replace(/-/g, "")));
-          const pool = [...new Set([...likedPl().items, ...systemTape("top").items, ...systemTape("longago").items])];
-          const pick = U.pick(pool, Math.min(30, pool.length), rnd);
-          if (pick.length < 30) pick.push(...U.pick(T.map((t) => t.id).filter((x) => !pick.includes(x)), 30 - pick.length, rnd)); // 기록이 적으면 컬렉션에서 채운다
-          items = pick;
-        }
+        else if (id === "dailymix") items = dailyMix(now);
         sysCache.map.set(id, items);
       }
       return { id, name: def[1], desc: def[2], items: sysCache.map.get(id), system: true };
