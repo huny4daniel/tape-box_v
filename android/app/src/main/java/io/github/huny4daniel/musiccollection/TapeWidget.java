@@ -155,7 +155,7 @@ public class TapeWidget extends AppWidgetProvider {
         else if (ACT_NEXT.equals(a)) { if (c.hasNextMediaItem()) c.seekToNextMediaItem(); }
         else if (c.isPlaying()) c.pause();
         else {
-            if (c.getPlaybackState() == Player.STATE_ENDED) c.seekTo(c.getCurrentMediaItemIndex(), 0);
+            if (c.getPlaybackState() == Player.STATE_ENDED) c.seekTo(0, 0); // 끝까지 들은 테이프는 첫 곡부터
             if (c.getPlaybackState() == Player.STATE_IDLE) c.prepare();
             c.play();
         }

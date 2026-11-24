@@ -156,6 +156,51 @@ function tapeKey(c) {
   if (c.type === "collection" && /^(year-|genre-|lang-|time-|collection$)/.test(c.id)) return c.id;
   return null;
 }
+// ── 테이프마다 이어 듣기: 멈춘 자리(곡·위치, 섞었으면 섞인 순서)를 폰 DB에 둔다 (폰·PC 공용) ──
+// 기록은 멈춘 그날 하루만 쓴다. 자정을 넘겨 듣는 중이면 그대로 이어지고, 멈춘 때의 날짜가 기록의 날짜가 된다.
+// 첫 곡 처음에 있으면(끝까지 들어 첫 곡으로 감긴 경우 포함) 기록을 지운다
+const RESUME_MIN = 3000;
+const resumeMap = () => Prefs.get("tapeResume", {}) || {};
+const resumeKey = (c) => { const k = tapeKey(c); return k && k !== "random" ? k : null; }; // 랜덤 테이프는 틀 때마다 곡이 바뀐다
+// playList(…, { resume: true })가 부른다: 오늘 멈춘 자리 { q, i, pos, shuffle } 또는 null
+function resumeOf(ctx, ids) {
+  const k = resumeKey(ctx), r = k && resumeMap()[k];
+  if (!r || r.day !== U.dayKey() || !r.id) return null;
+  let q = ids, shuffle = false;
+  if (Array.isArray(r.q)) { // 섞은 순서 그대로. 그사이 테이프에서 빠진 곡은 빼고 새로 든 곡은 뒤에
+    const has = new Set(ids); q = r.q.filter((id) => has.has(id));
+    const inQ = new Set(q); q = q.concat(ids.filter((id) => !inQ.has(id)));
+    shuffle = true;
+  }
+  const i = q[r.i] === r.id ? r.i : q.indexOf(r.id); if (i < 0) return null;
+  const t = L.byId.get(r.id), pos = Math.max(0, r.pos || 0);
+  return { q, i, pos: t && t.duration && pos > t.duration - 2000 ? 0 : pos, shuffle };
+}
+// 지금 테이프의 자리를 남기고 지난날 기록은 지운다
+function saveResume() {
+  if (!P) return;
+  const today = U.dayKey(), m = resumeMap(), patch = {}, k = resumeKey(P.context);
+  for (const kk in m) if (!m[kk] || m[kk].day !== today) patch[kk] = null;
+  if (k) {
+    const id = P.currentId, pos = Math.round(P.pos || 0);
+    // 멈춘 채 날이 바뀐 자리는 오늘 기록으로 옮기지 않는다 (그날 들은 것)
+    const stale = !P.playing && m[k] && m[k].day !== today;
+    if (!id || stale || (P.index <= 0 && pos < RESUME_MIN)) { if (m[k]) patch[k] = null; }
+    else patch[k] = Object.assign({ day: today, id, i: P.index, pos }, P.shuffle ? { q: P.queue.slice() } : {});
+  }
+  if (Object.keys(patch).length) Prefs.set({ tapeResume: patch });
+}
+// 멈춰 둔 테이프의 기록이 지난날 것이면 첫 곡 처음으로 감는다 (재생을 누르기 전·가끔)
+function rewindIfStale() {
+  if (!P || P.playing || P.index < 0) return false;
+  const k = resumeKey(P.context), r = k && resumeMap()[k];
+  if (!r || r.day === U.dayKey()) return false;
+  Prefs.set({ tapeResume: { [k]: null } });
+  if (P.index <= 0 && P.pos < RESUME_MIN) return false;
+  P.eng.load(P.queue.slice(), 0, 0, false);
+  P.emit("queue"); P.emit("state", {});
+  return true;
+}
 const tempPlayed = {}; // 임의 테이프를 들은 때 (메모리에만 — 임의 테이프와 함께 프로그램을 닫으면 사라진다)
 function markTapePlayed() {
   const k = tapeKey(nowCtx()); // 상자 통째 재생이면 상자가 아니라 지금 곡이 든 테이프를 기록
@@ -205,7 +250,7 @@ function playSysTape(k) {
   if (playingKey() === k) { if (!P.playing) P.play(); openFull(); return; }
   reshuffleTape(k); // 랜덤 테이프는 새로 틀 때마다 새 30곡
   const x = sysTape(k); if (!x) return;
-  P.playList(x.pl.items.filter((id) => L.byId.has(id)), 0, x.ctx);
+  P.playList(x.pl.items.filter((id) => L.byId.has(id)), 0, x.ctx, { resume: true });
 }
 const tapeItem = (pl) => cassette(pl, bandTrack(pl), { now: isPlayingPl(pl), attrs: `data-pl="${esc(pl.id)}" data-plid="${esc(pl.id)}"` });
 

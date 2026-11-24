@@ -390,8 +390,8 @@ function insertTape(plId) {
   if (!pl) return;
   const ids = pl.items.filter((id) => L.byId.has(id)); if (!ids.length) return;
   npEjected = false; npId = null; npInsert = true;
-  // 꽂기만 하고 재생은 사용자가 누를 때. 늘 첫 곡부터 (임의 테이프는 원래 목록 그대로 다시)
-  P.playList(ids, 0, tmp ? tmp.ctx : { type: "playlist", id: pl.id, name: pl.name }, { autoplay: false });
+  // 꽂기만 하고 재생은 사용자가 누를 때. 오늘 멈춘 자리가 있으면 거기부터, 없으면 첫 곡부터 (임의 테이프는 원래 목록 그대로 다시)
+  P.playList(ids, 0, tmp ? tmp.ctx : { type: "playlist", id: pl.id, name: pl.name }, { autoplay: false, resume: !tmp });
   renderFull();
 }
 // 빈 데크: 선반의 테이프를 아래(데크 쪽)로 끌어 내려도 꽂힌다. 옆으로 미는 건 선반 넘기기

@@ -38,7 +38,8 @@
       let i = this.index + 1;
       if (i >= this.queue.length) {
         if (this.repeat === "all") i = 0;
-        else { this._finishListen(); this.pause(); this.seek(0); this._state(); return; }
+        // 테이프를 끝까지 들었다: 멈추고 첫 곡 처음으로 감아 둔다 (다시 재생하면 첫 곡부터)
+        else { this._finishListen(); this.pause(); this.index = 0; this._open(0, false); return; }
       }
       this.jump(i);
     }
@@ -504,6 +505,15 @@
       if (!ids.length) return;
       start = Math.max(0, Math.min(ids.length - 1, start || 0));
       this.context = ctx || null;
+      // 테이프 통째 재생: 오늘 멈춘 자리가 있으면 그 곡·위치(섞었으면 섞인 순서 그대로)에서 잇는다
+      const r = opts && opts.resume && this.resumeOf ? this.resumeOf(ctx, ids) : null;
+      if (r) {
+        this.shuffle = !!r.shuffle; this.original = r.shuffle ? ids.slice() : null;
+        this._tellShuffle();
+        this.eng.load(r.q, r.i, r.pos, opts.autoplay !== false);
+        this.emit("queue");
+        return;
+      }
       const wantShuffle = opts && opts.shuffle != null ? opts.shuffle : this.shuffle;
       this.shuffle = wantShuffle;
       if (wantShuffle) {

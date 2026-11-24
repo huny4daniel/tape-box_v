@@ -108,7 +108,22 @@ async function boot() {
   P = new Player((id) => L.byId.get(id));
   // 새로 재생을 시작하면 (PC·폰 모두) 카세트 재생 화면으로 바로 넘어간다
   const playList = P.playList.bind(P);
-  P.playList = (...args) => { playList(...args); if (fp.hidden) openFull(); };
+  P.playList = (...args) => { saveResume(); playList(...args); if (fp.hidden) openFull(); }; // 다른 테이프로 바꾸기 전에 듣던 자리를 남긴다
+  // 테이프마다 이어 듣기 (pages.js): 멈추거나 곡이 바뀔 때 자리를 남기고, 지난날 멈춘 테이프는 재생 전에 첫 곡으로
+  P.resumeOf = resumeOf;
+  const eject = P.eject.bind(P), play = P.play.bind(P), toggle = P.toggle.bind(P);
+  P.eject = () => { saveResume(); eject(); };
+  P.play = () => { rewindIfStale(); play(); };
+  P.toggle = () => { if (!P.playing) rewindIfStale(); toggle(); };
+  let rsSig = null; const saveResumeSoon = U.debounce(saveResume, 800);
+  P.on("state", () => {
+    if (P.remoteName) { rsSig = null; return; } // 소리 내는 기기가 남긴다
+    const s = [JSON.stringify(P.context), P.currentId, P.index, P.playing].join("|");
+    if (rsSig !== null && s !== rsSig) saveResumeSoon(); // 처음 되살린 상태는 기록하지 않는다 (지난날 자리를 오늘로 옮기지 않게)
+    rsSig = s;
+  });
+  setInterval(() => { if (!P.remoteName) rewindIfStale(); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (document.hidden && !P.remoteName && P.currentId) saveResume(); });
   P.on("state", onState);
   P.on("relink", checkPhoneVer);
   P.on("state", () => { if (verReload && !(P.playing && P.owner === P.dev)) location.reload(); }); // 미뤄 둔 새로 고침
@@ -145,6 +160,7 @@ async function boot() {
   P.on("native", (m) => { if (m.type === "exportdir") { if (route().name === "settings") rerender(); toast("고른 폴더에 테이프를 저장해요"); } if (m.type === "library") reloadLibrary(); if (m.type === "data") reloadSoon(); if (m.type === "resume") reloadLibrary().catch(() => {}); });
   renderSidebar();
   P.resume();
+  rewindIfStale(); // 지난날 멈춰 둔 테이프면 첫 곡으로
   P.startSync(); // 다른 기기(PC·폰)에서 듣던 곡을 이어 보여 준다
   render();
   onState();

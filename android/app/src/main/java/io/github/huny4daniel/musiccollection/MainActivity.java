@@ -276,7 +276,7 @@ public class MainActivity extends ComponentActivity {
         @JavascriptInterface public void jump(int i) { withController(c -> { if (i >= 0 && i < c.getMediaItemCount()) { c.seekTo(i, 0); c.play(); } }); }
         @JavascriptInterface public void play() {
             withController(c -> {
-                if (c.getPlaybackState() == Player.STATE_ENDED) c.seekTo(c.getCurrentMediaItemIndex(), 0);
+                if (c.getPlaybackState() == Player.STATE_ENDED) c.seekTo(0, 0); // 끝까지 들은 테이프는 첫 곡부터
                 if (c.getPlaybackState() == Player.STATE_IDLE) c.prepare();
                 c.play();
             });

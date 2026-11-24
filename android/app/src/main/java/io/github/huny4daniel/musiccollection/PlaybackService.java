@@ -88,6 +88,17 @@ public class PlaybackService extends MediaSessionService {
             }
             @Override public void onTimelineChanged(@NonNull androidx.media3.common.Timeline t, int reason) { saveQueue(); }
             @Override public void onRepeatModeChanged(int mode) { saveQueue(); TapeWidget.push(PlaybackService.this, player); }
+            // 테이프를 끝까지 들었다: 멈추고 첫 곡 처음으로 감아 둔다 (다시 재생하면 첫 곡부터)
+            @Override public void onPlaybackStateChanged(int st) {
+                if (st != Player.STATE_ENDED) return;
+                h.post(() -> {
+                    if (player == null || player.getPlaybackState() != Player.STATE_ENDED || player.getMediaItemCount() == 0) return;
+                    player.pause();
+                    player.seekTo(0, 0);
+                    saveQueue();
+                    TapeWidget.push(PlaybackService.this, player);
+                });
+            }
         });
         // PC·폰 재생 동기화: 폰에서 재생을 누르면(화면·알림·위젯) 폰이 소리를 맡고, 바뀐 상태를 알린다
         player.addListener(new Player.Listener() {
@@ -134,7 +145,7 @@ public class PlaybackService extends MediaSessionService {
         switch (c.optString("cmd")) {
             case "pause": player.pause(); break;
             case "play":
-                if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(player.getCurrentMediaItemIndex(), 0);
+                if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0, 0); // 끝까지 들은 테이프는 첫 곡부터
                 if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
                 player.play();
                 break;

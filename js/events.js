@@ -65,7 +65,7 @@ document.addEventListener("click", (e) => {
       case "list-play": case "list-shuffle": {
         const name = a.dataset.list; const ids = lists[name] || [];
         if (!ids.length) { toast(name === "box" ? "빈 상자예요" : "곡이 없어요"); return; }
-        P.playList(ids, 0, ctxFor(name), { shuffle: act === "list-shuffle", randomStart: act === "list-shuffle" });
+        P.playList(ids, 0, ctxFor(name), { shuffle: act === "list-shuffle", randomStart: act === "list-shuffle", resume: act === "list-play" });
         return;
       }
       case "track-play": e.preventDefault(); e.stopPropagation(); playTrackHere(id); return;
@@ -76,12 +76,12 @@ document.addEventListener("click", (e) => {
         else playTrackHere(id, a.closest(".shelf"));
         return;
       }
-      case "album-play": { e.preventDefault(); e.stopPropagation(); const al = L.albums.get(a.closest("[data-album]").dataset.album); P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }); return; }
+      case "album-play": { e.preventDefault(); e.stopPropagation(); const al = L.albums.get(a.closest("[data-album]").dataset.album); P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }, { resume: true }); return; }
       case "col-filter": colState.filter = a.dataset.v; saveCol(); if (route().arg) location.hash = "#/collection"; else rerender(); return;
       case "new-playlist": playlistModal(null, null, a.dataset.into); return;
       case "new-rule": { const nm = $(".mtape-input", modal); ruleModal(null, { name: nm ? nm.value.trim() : "", intoBox: a.dataset.into }); return; } // 새 테이프 팝업 우상단: 적던 제목을 이어 받는다
       case "rule-edit": { const p = curPlaylist(); if (p) ruleModal(p); return; }
-      case "pl-tape-play": { e.preventDefault(); const name = a.dataset.list; const ctx = ctxFor(name); const pl = name === "liked" ? likedPl() : tapeById(route().arg); if (P.current && nowCtx() && nowCtx().id === ctx.id) P.toggle(); else if (pl && pl.items.length) P.playList(pl.items, 0, ctx); return; }
+      case "pl-tape-play": { e.preventDefault(); const name = a.dataset.list; const ctx = ctxFor(name); const pl = name === "liked" ? likedPl() : tapeById(route().arg); if (P.current && nowCtx() && nowCtx().id === ctx.id) P.toggle(); else if (pl && pl.items.length) P.playList(pl.items, 0, ctx, { resume: true }); return; }
       case "pl-edit": plEdit = !plEdit; if (SEL.on) selEnd(); rerender(); return;
       case "sel-start": selStart(null, a.dataset.list); return;
       case "sel-head": selHead(a); return;
@@ -260,7 +260,7 @@ function playTape(plId) {
   const pl = tapeById(plId);
   const ids = pl.items.filter((id) => L.byId.has(id));
   if (!ids.length) { toast("빈 테이프예요"); return; }
-  P.playList(ids, 0, { type: "playlist", id: pl.id, name: pl.name });
+  P.playList(ids, 0, { type: "playlist", id: pl.id, name: pl.name }, { resume: true });
 }
 // 테이프는 어느 화면에서든 같은 메뉴 (재생 화면의 선반·팝업 안 테이프는 제외: 거기선 누르기가 꽂기·고르기)
 U.onContext(document, ".tape[data-pl], .tape[data-plid]", (el, x, y) => {

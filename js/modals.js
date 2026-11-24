@@ -49,7 +49,7 @@ menu.addEventListener("click", (e) => {
     case "tape-open": location.hash = tapeHref({ id: b.dataset.pl }); break;
     case "tape-delete": { const p = L.playlists.find((x) => x.id === b.dataset.pl); if (p) deletePlaylist(p, true); break; }
     case "box-open": location.hash = "#/box/" + encodeURIComponent(b.dataset.bx); break;
-    case "box-play": { const bx = allBoxes().find((x) => x.id === b.dataset.bx), ids = bx ? boxTrackIds(bx) : []; if (ids.length) P.playList(ids, 0, boxCtx(bx)); else toast("빈 상자예요"); break; }
+    case "box-play": { const bx = allBoxes().find((x) => x.id === b.dataset.bx), ids = bx ? boxTrackIds(bx) : []; if (ids.length) P.playList(ids, 0, boxCtx(bx), { resume: true }); else toast("빈 상자예요"); break; }
     case "box-del": { const bx = L.boxes.find((x) => x.id === b.dataset.bx); if (bx) deleteBox(bx, true); break; }
     case "tape-play": playTape(b.dataset.pl); break;
     case "sys-play": playSysTape(b.dataset.k); break;
@@ -61,8 +61,8 @@ menu.addEventListener("click", (e) => {
     case "ost-play": { const w = ostWork(b.dataset.w); if (w) P.playList(workTracks(w).map((t) => t.id), 0, { type: "collection", name: w.name }); break; }
     case "queue-save": { const ids = P.queue.filter((i) => L.byId.has(i)); if (ids.length) { closeFull(); playlistModal(null, ids, null, contextTape().name); } break; } // 재생 화면: 대기열 그대로(곡·순서) 새 테이프로
     case "temp-save": { const t = sysTape(b.dataset.k); if (t) playlistModal(null, t.pl.items.filter((i) => L.byId.has(i)), null, t.pl.name); break; } // 이번에만 있는 테이프 → 같은 곡·순서로 내 테이프
-    case "album-play": case "album-shuffle": { const al = L.albums.get(b.dataset.album); if (al) P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }, { shuffle: b.dataset.m === "album-shuffle", randomStart: b.dataset.m === "album-shuffle" }); break; }
-    case "artist-play": case "artist-shuffle": { const r = L.artists.get(b.dataset.artist); if (r) P.playList(artistIds(r), 0, { type: "artist", id: r.name, name: r.name }, { shuffle: b.dataset.m === "artist-shuffle", randomStart: b.dataset.m === "artist-shuffle" }); break; }
+    case "album-play": case "album-shuffle": { const al = L.albums.get(b.dataset.album); if (al) P.playList(al.tracks.map((t) => t.id), 0, { type: "album", id: al.key, name: al.title }, { shuffle: b.dataset.m === "album-shuffle", randomStart: b.dataset.m === "album-shuffle", resume: b.dataset.m === "album-play" }); break; }
+    case "artist-play": case "artist-shuffle": { const r = L.artists.get(b.dataset.artist); if (r) P.playList(artistIds(r), 0, { type: "artist", id: r.name, name: r.name }, { shuffle: b.dataset.m === "artist-shuffle", randomStart: b.dataset.m === "artist-shuffle", resume: b.dataset.m === "artist-play" }); break; }
     case "artist-queue": { const r = L.artists.get(b.dataset.artist); if (r) { P.addToQueue(artistIds(r)); toast("대기열에 추가했어요"); } break; }
     case "artist-follow": toggleFollow(b.dataset.artist); break;
     case "ost-out": if (isOstAlbum(b.dataset.album)) toggleOstAlbum(b.dataset.album); break; // OST인 앨범만 (넣기는 설정의 OST 앨범 고르기에서)
