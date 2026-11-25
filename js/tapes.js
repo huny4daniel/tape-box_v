@@ -5,7 +5,8 @@
 // 특별한 테이프를 늘리거나 규칙을 바꿀 때는 이 파일만 고치면 되도록 한곳에 모았다. 화면 코드는 여기서 받아 쓴다.
 (function () {
   "use strict";
-  window.TapeModel = function (L, U) {
+  window.TapeModel = function (L, U, hooks) {
+    const H = hooks || {}; // H.isOst(): 「OST만」 조건에 쓸 판별 함수를 돌려준다 (OST 앨범 목록은 화면 쪽이 안다)
     const likedPl = () => ({ id: "liked", name: "아끼는 곡", items: L.tracks.filter((t) => t.fav).sort((a, b) => (b.favAt || b.n) - (a.favAt || a.n)).map((t) => t.id) });
 
     // ── 시스템 상자: 사용자가 만들지 않아도 늘 있는 상자. 기록으로 저절로 채워지는 테이프들이 들어 있다 ──
@@ -19,7 +20,7 @@
       ["longago", "오랜만이에요", "예전에 자주 들었지만 90일 넘게 못 들은 곡"],
       ["unheard", "아직 못 들은 곡", "한 번도 듣지 않은 곡"],
       ["onthisday", "그해 오늘", "몇 년 전 이맘때(앞뒤 2주) 컬렉션에 들인 곡"],
-      ["dailymix", "오늘의 믹스", "아끼는 곡·단골 곡, 오랜만인 곡, 못 들은 곡을 고루 섞은 30곡. 최근 일주일 안에 들은 곡은 빼고, 하루 동안 그대로"],
+      ["dailymix", "오늘의 믹스", "아끼는 곡·단골 곡, 오랜만인 곡, 못 들은 곡을 고루 섞은 30곡. 최근 일주일 안에 들은 곡과 설정에서 뺀 곡은 빼고, 하루 동안 그대로"],
       ["random", "랜덤 테이프", "컬렉션에서 아무렇게나 고른 30곡, 꽂을 때마다 바뀐다"],
     ];
     const SYS_IDS = SYS_TAPES.map((x) => x[0]);
@@ -81,14 +82,16 @@
     // 오늘의 믹스: 최근 7일 안에 들은 곡은 빼고 세 묶음에서 10곡씩 (아끼는 곡+단골 곡 / 오랜만인 곡 / 못 들은 곡, 없으면 가장 적게 들은 50곡).
     //  모자란 몫은 다른 묶음의 남은 곡 → 최근 곡을 뺀 컬렉션에서 무작위로 채운다 (그래도 모자라면 30곡이 안 되더라도 최근 곡은 넣지 않는다).
     //  그날 처음 만든 목록을 폰 DB에 두어 하루 동안 그대로 (듣는 동안 바뀌지 않고, 폰·PC가 같은 목록). 날짜는 이 기기 시간대 기준
+    //  설정의 「믹스에서 뺄 곡」 조건(폰 DB mixExclude: 조건 테이프와 같은 꼴의 조건 목록) 중 하나라도 맞는 곡은 처음부터 후보에 넣지 않는다
     const MIX_EACH = 10, MIX_SIZE = 30, MIX_RECENT = 7 * DAY_MS;
     function dailyMix(now) {
-      const day = U.dayKey(now), T = L.tracks, has = new Set(T.map((t) => t.id));
+      const day = U.dayKey(now), T = L.tracks, out = mixExcluded();
+      const has = new Set(T.filter((t) => !out(t)).map((t) => t.id));
       const saved = Prefs.get("dailyMix", null);
       if (saved && saved.day === day && Array.isArray(saved.items)) { const keep = saved.items.filter((x) => has.has(x)); if (keep.length || !T.length) return keep; }
       const rnd = U.seeded(day);
       const fresh = (t) => !(t.lastPlayed && now - t.lastPlayed <= MIX_RECENT); // 최근 7일 안에 듣지 않은 곡
-      const old = T.filter(fresh), ids = (arr) => arr.map((t) => t.id);
+      const old = T.filter((t) => fresh(t) && !out(t)), ids = (arr) => arr.map((t) => t.id);
       const top = old.filter((t) => t.plays).sort((a, b) => b.plays - a.plays || a.n - b.n).slice(0, 50);
       const unheard = old.filter((t) => !t.plays);
       const groups = [
@@ -146,11 +149,12 @@
     //  곡 목록은 화면이 조건으로 계산해 폰 DB의 items에 써 넣는다 (파일 저장·상자·재생은 보통 테이프와 똑같이)
     const RULE_SORTS = [["plays", "많이 들은 순"], ["recent", "최근 들은 순"], ["added", "최근 들인 순"], ["title", "제목순"], ["no", "수집 번호순"]];
     const num = (v) => (v === "" || v == null || isNaN(+v) ? null : +v);
-    function ruleItems(rule, isOst) {
+    // 곡이 조건을 모두 만족하는가 (조건 테이프와 오늘의 믹스 제외 조건이 같이 쓴다)
+    function ruleMatch(rule, isOst) {
       const r = rule || {}, now = Date.now();
       const genre = U.norm(r.genre || ""), artist = U.norm(r.artist || "");
       const yFrom = num(r.yearFrom), yTo = num(r.yearTo), pMin = num(r.playsMin), pMax = num(r.playsMax), added = num(r.addedDays), idle = num(r.idleDays);
-      const out = L.tracks.filter((t) => {
+      return (t) => {
         if (r.lang && t.lg !== r.lang) return false;
         if (genre && !U.norm(t.genre || "").includes(genre)) return false;
         if (r.ost && !(isOst && isOst(t))) return false;
@@ -162,7 +166,11 @@
         if (added != null && !(t.addedAt >= now - added * DAY_MS)) return false;
         if (idle != null && t.lastPlayed && now - t.lastPlayed <= idle * DAY_MS) return false; // 한 번도 안 들은 곡도 넣는다
         return true;
-      });
+      };
+    }
+    function ruleItems(rule, isOst) {
+      const r = rule || {};
+      const out = L.tracks.filter(ruleMatch(r, isOst));
       const by = {
         plays: (a, b) => (b.plays || 0) - (a.plays || 0) || (b.lastPlayed || 0) - (a.lastPlayed || 0) || a.n - b.n,
         recent: (a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0) || a.n - b.n,
@@ -174,8 +182,8 @@
       const lim = num(r.limit);
       return (lim > 0 ? out.slice(0, lim) : out).map((t) => t.id);
     }
-    // 걸어 둔 조건을 짧은 글로 (테이프 화면에 붙인다)
-    function ruleSummary(rule) {
+    // 걸어 둔 조건을 짧은 글로 (테이프 화면에 붙인다). noSort면 순서·곡 수는 빼고 조건만
+    function ruleSummary(rule, noSort) {
       const r = rule || {}, out = [], has = (v) => num(v) != null;
       const langs = { ko: "한국어", ja: "일본어", en: "영어", etc: "기타 언어" };
       if (r.lang) out.push(langs[r.lang] || r.lang);
@@ -188,8 +196,25 @@
       if (has(r.addedDays)) out.push(`최근 ${r.addedDays}일 안에 들인 곡`);
       if (has(r.idleDays)) out.push(`${r.idleDays}일 넘게 안 들은 곡`);
       if (!out.length) out.push("모든 곡");
+      if (noSort) return out;
       const sort = (RULE_SORTS.find((x) => x[0] === r.sort) || RULE_SORTS[0])[1];
       return out.concat(sort + (num(r.limit) > 0 ? ` ${r.limit}곡까지` : ""));
+    }
+    // 곡을 거르는 조건 칸 (순서·곡 수는 거르지 않는다). 하나도 안 걸린 조건은 모든 곡에 맞으므로 제외 조건으로 두지 않는다
+    const RULE_KEYS = ["lang", "genre", "ost", "artist", "yearFrom", "yearTo", "playsMin", "playsMax", "fav", "addedDays", "idleDays"];
+    const ruleHasCond = (r) => !!r && RULE_KEYS.some((k) => r[k] != null && r[k] !== "" && r[k] !== false);
+    // 오늘의 믹스에서 뺄 곡 조건 목록 (폰 DB에 두어 폰·PC가 같이 본다). 조건 하나 안의 칸은 모두 만족해야 맞고, 조건끼리는 하나라도 맞으면 빠진다
+    const mixExclude = () => { const v = Prefs.get("mixExclude", []); return Array.isArray(v) ? v.filter(ruleHasCond) : []; };
+    function mixExcluded() {
+      const list = mixExclude(); if (!list.length) return () => false;
+      const isOst = list.some((r) => r.ost) && H.isOst ? H.isOst() : null;
+      const fs = list.map((r) => ruleMatch(r, isOst));
+      return (t) => fs.some((f) => f(t));
+    }
+    // 바꾸면 오늘 목록을 새로 뽑는다 (저장해 둔 오늘 목록을 지우고, 다른 기기도 같은 새 목록을 받게)
+    function setMixExclude(list) {
+      Prefs.set({ mixExclude: list.filter(ruleHasCond), dailyMix: null });
+      sysCache.map.delete("dailymix");
     }
     const isRuleTape = (id) => { const p = L.playlists.find((x) => x.id === id); return !!(p && p.rule); };
 
@@ -201,6 +226,6 @@
     const canEditTape = (id) => canBox(id) && !isRuleTape(id); // 곡을 직접 넣고 뺄 수 있는 테이프인가 (조건 테이프는 조건이 채운다)
     const tapeHref = (pl) => (pl.id === "liked" ? "#/liked" : "#/playlist/" + encodeURIComponent(pl.id));
 
-    return { RULE_SORTS, ruleItems, ruleSummary, isRuleTape, isYearTape, yearRecap, setSysOrder, reshuffleTape, isTempTape, isSystemBox, canBox, canBoxInto, canEditTape, tapeHref, likedPl, SYS_BOX, SYS_TAPES, SYS_IDS, isHistTape, isSysTape, boxHidden, setBoxHidden, sysHidden, histHidden, thisMonth, histTape, histBox, systemTape, sysBox, allBoxes, tapeById, boxOf, boxTapes, pinSystemBoxes };
+    return { RULE_SORTS, ruleMatch, ruleHasCond, mixExclude, setMixExclude, ruleItems, ruleSummary, isRuleTape, isYearTape, yearRecap, setSysOrder, reshuffleTape, isTempTape, isSystemBox, canBox, canBoxInto, canEditTape, tapeHref, likedPl, SYS_BOX, SYS_TAPES, SYS_IDS, isHistTape, isSysTape, boxHidden, setBoxHidden, sysHidden, histHidden, thisMonth, histTape, histBox, systemTape, sysBox, allBoxes, tapeById, boxOf, boxTapes, pinSystemBoxes };
   };
 })();

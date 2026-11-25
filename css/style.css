@@ -1097,6 +1097,12 @@ body.selecting #toast { bottom: calc(var(--bar-h) + 96px); }
 .rule-form .rf-checks { display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; font-size: 14px; }
 .rule-form .rf-checks label { display: flex; align-items: center; gap: 8px; }
 .rule-form .rf-checks input { width: 18px; height: 18px; accent-color: var(--accent); }
+/* 설정 · 오늘의 믹스에서 뺄 곡 */
+.mixex-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.mixex-row { padding-top: 10px; border-top: 1px solid var(--line); align-items: center; }
+.mixex-row .rule-chips { margin-top: 0; min-width: 0; }
+.mixex-row .rule-chips small { font-size: 12px; color: var(--text-3); }
+.mixex-btns { display: flex; gap: 4px; align-items: center; flex: none; }
 .rule-form .rf-count { margin: 0; font-size: 14px; font-weight: 700; color: var(--accent); }
 .rule-form .row-btns { margin-top: 4px; flex-wrap: wrap; }
 @media (max-width: 520px) { .rule-form { grid-template-columns: 1fr; } }

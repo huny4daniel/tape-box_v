@@ -112,6 +112,30 @@ test("오늘의 믹스: 못 들은 곡이 없으면 가장 적게 들은 곡에�
   assert.equal(mix.every((x) => +x.slice(1) >= 6), true);
 });
 
+test("오늘의 믹스: 설정에서 뺀 장르·조건의 곡은 넣지 않고, 바꾸면 오늘 목록을 새로 뽑는다", () => {
+  const now = Date.now(), tracks = [];
+  for (let i = 0; i < 40; i++) tracks.push({ id: "t" + i, n: i + 1, plays: i % 4, lastPlayed: i % 4 ? now - 30 * DAY : 0, addedAt: now - 400 * DAY, genre: i % 2 ? "Classical" : "K-Pop", lg: i < 20 ? "ko" : "ja", fav: i % 5 === 0 });
+  const w = load({ setPrefs: () => Promise.resolve({}) });
+  const M = w.TapeModel(lib({ tracks }), w.U);
+  const byId = new Map(tracks.map((t) => [t.id, t]));
+  const before = [...M.systemTape("dailymix").items];
+  assert.equal(before.some((x) => byId.get(x).genre === "Classical"), true, "처음에는 섞여 있다");
+
+  M.setMixExclude([{ genre: "classic" }, { lang: "ja", fav: true }, {}]); // 빈 조건은 버린다
+  eq(w.Prefs.get("mixExclude"), [{ genre: "classic" }, { lang: "ja", fav: true }]);
+  assert.equal(w.Prefs.get("dailyMix", null), null, "저장해 둔 오늘 목록을 지운다");
+  const mix = [...M.systemTape("dailymix").items];
+  assert.equal(mix.length > 0, true);
+  assert.equal(mix.some((x) => byId.get(x).genre === "Classical"), false, "장르에 글자가 든 곡은 빠진다");
+  assert.equal(mix.some((x) => byId.get(x).lg === "ja" && byId.get(x).fav), false, "조건 칸을 모두 만족하는 곡은 빠진다");
+  assert.equal(mix.some((x) => byId.get(x).lg === "ja" && !byId.get(x).fav), true, "한 칸만 맞는 곡은 남는다");
+
+  w.Prefs.set({ dailyMix: { day: w.U.dayKey(now), items: before } }); // 다른 기기가 조건을 걸기 전 목록을 남겨 두었어도
+  M.reshuffleTape("random"); M.setMixExclude(M.mixExclude()); w.Prefs.set({ dailyMix: { day: w.U.dayKey(now), items: before } });
+  const kept = [...M.systemTape("dailymix").items];
+  assert.equal(kept.some((x) => byId.get(x).genre === "Classical"), false, "저장된 목록에서도 뺀 곡은 걸러 낸다");
+});
+
 test("히스토리 상자", () => {
   const w = load();
   const M = w.TapeModel(lib(), w.U);

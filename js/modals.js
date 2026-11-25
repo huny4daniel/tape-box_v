@@ -379,18 +379,13 @@ function playlistModal(p, thenAdd, intoBox, name) {
 }
 // 조건 테이프 만들기·고치기: 걸어 둔 조건을 모두 만족하는 곡이 저절로 채워진다. 고르는 동안 맞는 곡 수를 바로 보여 준다
 // opts(새로 만들 때): name 처음 적혀 있을 이름, intoBox 만들고 넣을 상자
-function ruleModal(p, opts) {
-  const o = opts || {};
-  const r = (p && p.rule) || {};
+// 조건 칸 (조건 테이프와 오늘의 믹스 제외 조건이 같이 쓴다). 순서·곡 수 칸은 조건 테이프에서만
+function ruleFields(r, withSort) {
   const v = (k) => (r[k] == null ? "" : esc(String(r[k])));
   const genres = [...new Set(L.tracks.map((t) => String(t.genre || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
   const langOpt = [["", "상관없음"], ["ko", "한국어"], ["ja", "일본어"], ["en", "영어"], ["etc", "기타"]];
   const numIn = (k, ph) => `<input class="field" type="number" inputmode="numeric" min="0" name="${k}" value="${v(k)}" placeholder="${ph}">`;
-  openModal(`<h3>${p ? "조건 고치기" : "조건 테이프"}</h3>
-    <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">걸어 둔 조건을 모두 만족하는 곡이 저절로 채워져요. 비워 둔 칸은 따지지 않아요</p>
-    <form id="rule-form" class="rule-form">
-      <label class="rf-wide"><span>이름</span><input class="field" name="name" value="${esc(p ? p.name : o.name || "")}" placeholder="예: 자주 듣는 일본 노래" autocomplete="off"></label>
-      <label><span>언어</span><span class="select"><select name="lang">${langOpt.map(([k, n]) => `<option value="${k}"${(r.lang || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
+  return `<label><span>언어</span><span class="select"><select name="lang">${langOpt.map(([k, n]) => `<option value="${k}"${(r.lang || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
       <div class="rf-checks"><label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label><label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label></div>
       <label><span>장르</span><input class="field" name="genre" value="${v("genre")}" list="rule-genres" placeholder="이 글자가 든 장르" autocomplete="off"><datalist id="rule-genres">${genres.map((g) => `<option value="${esc(g)}">`).join("")}</datalist></label>
       <label><span>아티스트</span><input class="field" name="artist" value="${v("artist")}" placeholder="이 글자가 든 아티스트" autocomplete="off"></label>
@@ -398,21 +393,32 @@ function ruleModal(p, opts) {
       <div class="rf-range"><span>들은 횟수</span>${numIn("playsMin", "이상")}<i>~</i>${numIn("playsMax", "이하")}</div>
       <div class="rf-range"><span>최근 들인 곡</span>${numIn("addedDays", "며칠")}<i>일 안</i></div>
       <div class="rf-range"><span>안 들은 지</span>${numIn("idleDays", "며칠")}<i>일 넘게</i></div>
-      <label><span>순서</span><span class="select"><select name="sort">${RULE_SORTS.map(([k, n]) => `<option value="${k}"${(r.sort || "plays") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
-      <label><span>최대 곡 수</span>${numIn("limit", "비우면 제한 없음")}</label>
+      ${withSort ? `<label><span>순서</span><span class="select"><select name="sort">${RULE_SORTS.map(([k, n]) => `<option value="${k}"${(r.sort || "plays") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
+      <label><span>최대 곡 수</span>${numIn("limit", "비우면 제한 없음")}</label>` : ""}`;
+}
+// 조건 칸에서 고른 값 (비워 둔 칸은 넣지 않는다)
+function readRuleForm(form) {
+  const fd = new FormData(form), out = {};
+  for (const k of ["lang", "genre", "artist", "sort"]) { const x = String(fd.get(k) || "").trim(); if (x) out[k] = x; }
+  for (const k of ["yearFrom", "yearTo", "playsMin", "playsMax", "addedDays", "idleDays", "limit"]) { const x = String(fd.get(k) || "").trim(); if (x !== "" && !isNaN(+x) && +x >= 0) out[k] = Math.floor(+x); }
+  if (fd.get("ost")) out.ost = true;
+  if (fd.get("fav")) out.fav = true;
+  if (out.limit === 0) delete out.limit;
+  return out;
+}
+function ruleModal(p, opts) {
+  const o = opts || {};
+  const r = (p && p.rule) || {};
+  openModal(`<h3>${p ? "조건 고치기" : "조건 테이프"}</h3>
+    <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">걸어 둔 조건을 모두 만족하는 곡이 저절로 채워져요. 비워 둔 칸은 따지지 않아요</p>
+    <form id="rule-form" class="rule-form">
+      <label class="rf-wide"><span>이름</span><input class="field" name="name" value="${esc(p ? p.name : o.name || "")}" placeholder="예: 자주 듣는 일본 노래" autocomplete="off"></label>
+      ${ruleFields(r, true)}
       <p class="rf-count rf-wide" id="rule-count"></p>
       <div class="row-btns rf-wide">${p ? `<button type="button" class="btn ghost" id="rule-off" title="지금 곡은 그대로 두고 조건만 없애요">보통 테이프로 바꾸기</button><span style="flex:1"></span>` : ""}<button type="button" class="btn ghost" data-close>취소</button><button class="btn primary">${p ? "저장" : "만들기"}</button></div>
     </form>`, "wide rule-modal");
   const form = $("#rule-form"), isOst = ruleOst();
-  const read = () => {
-    const fd = new FormData(form), out = {};
-    for (const k of ["lang", "genre", "artist", "sort"]) { const x = String(fd.get(k) || "").trim(); if (x) out[k] = x; }
-    for (const k of ["yearFrom", "yearTo", "playsMin", "playsMax", "addedDays", "idleDays", "limit"]) { const x = String(fd.get(k) || "").trim(); if (x !== "" && !isNaN(+x) && +x >= 0) out[k] = Math.floor(+x); }
-    if (fd.get("ost")) out.ost = true;
-    if (fd.get("fav")) out.fav = true;
-    if (out.limit === 0) delete out.limit;
-    return out;
-  };
+  const read = () => readRuleForm(form);
   const count = () => { $("#rule-count").textContent = `지금 조건에 맞는 곡: ${U.num(ruleItems(read(), isOst).length)}곡`; };
   form.addEventListener("input", U.debounce(count, 150));
   form.addEventListener("change", count);
@@ -437,6 +443,39 @@ function ruleModal(p, opts) {
       toast(`조건에 맞는 ${items.length}곡으로 채웠어요${bx ? ` · 「${bx.name}」 상자에 넣었어요` : ""}`);
     } catch (err) { toast("만들지 못했어요: " + err.message); }
   });
+}
+// 오늘의 믹스에서 뺄 곡: 조건 하나를 더하거나(i 없음) 고친다. 걸어 둔 칸을 모두 만족하는 곡이 믹스에서 빠진다
+function mixExcludeModal(i) {
+  const list = mixExclude(), edit = i != null && list[i], r = edit || {};
+  openModal(`<h3>${edit ? "뺄 곡 조건 고치기" : "믹스에서 뺄 곡"}</h3>
+    <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">걸어 둔 칸을 모두 만족하는 곡은 오늘의 믹스에 넣지 않아요. 장르 하나만 빼려면 장르 칸만 채우세요</p>
+    <form id="rule-form" class="rule-form">
+      ${ruleFields(r, false)}
+      <p class="rf-count rf-wide" id="rule-count"></p>
+      <div class="row-btns rf-wide">${edit ? `<button type="button" class="btn ghost" id="mixex-del">조건 지우기</button><span style="flex:1"></span>` : ""}<button type="button" class="btn ghost" data-close>취소</button><button class="btn primary">${edit ? "저장" : "추가"}</button></div>
+    </form>`, "wide rule-modal");
+  const form = $("#rule-form"), isOst = ruleOst();
+  const read = () => { const x = readRuleForm(form); delete x.sort; delete x.limit; return x; };
+  const count = () => { const x = read(); $("#rule-count").textContent = ruleHasCond(x) ? `이 조건에 걸리는 곡: ${U.num(L.tracks.filter(ruleMatch(x, isOst)).length)}곡` : "칸을 하나 이상 채워 주세요"; };
+  form.addEventListener("input", U.debounce(count, 150));
+  form.addEventListener("change", count);
+  count();
+  const del = $("#mixex-del");
+  if (del) del.addEventListener("click", () => { closeModal(); mixExcludeRemove(i); });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const x = read();
+    if (!ruleHasCond(x)) { toast("칸을 하나 이상 채워 주세요"); return; }
+    const next = mixExclude().slice();
+    if (edit) next[i] = x; else next.push(x);
+    closeModal(); setMixExclude(next); rerender();
+    toast(edit ? "조건을 고쳤어요. 오늘의 믹스를 새로 뽑았어요" : "이 조건에 맞는 곡은 오늘의 믹스에서 빼요. 오늘 목록도 새로 뽑았어요");
+  });
+}
+function mixExcludeRemove(i) {
+  const next = mixExclude().slice(); if (i == null || !next[i]) return;
+  next.splice(i, 1); setMixExclude(next); rerender();
+  toast("조건을 지웠어요. 오늘의 믹스를 새로 뽑았어요");
 }
 // 테이프 꾸미기: 목록·선반에서 보일 대표 배경을 테이프 속 곡의 앨범아트나 색 중에서 고른다
 const DECOR_COLORS = ["#6b5a45", "#8c3b2e", "#b5652b", "#c99a2e", "#5f7a3a", "#2f6b5a", "#2e5a7a", "#3b4a8c", "#6a3f80", "#8c3b62", "#3a3a3a", "#d9cdb4"];

@@ -118,6 +118,9 @@ document.addEventListener("click", (e) => {
       case "export-now": try { window.NativeBridge.exportNow(); } catch (err) {} toast("테이프를 파일로 저장하고 있어요"); return;
       case "export-clear": try { window.NativeBridge.clearExportDir(); } catch (err) {} toast("저장 폴더를 해제했어요. 이미 만든 파일은 그대로 있어요"); rerender(); return;
       case "ost-pick": ostPickModal(); return;
+      case "mixex-add": mixExcludeModal(); return;
+      case "mixex-edit": mixExcludeModal(+a.dataset.i); return;
+      case "mixex-del": mixExcludeRemove(+a.dataset.i); return;
       case "recap": recapModal(a.dataset.year); return;
       case "ost-mode": { // OST 모드 (모든 기기에 같이 적용)
         const on = !a.classList.contains("on");

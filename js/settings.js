@@ -31,6 +31,7 @@ pages.settings = () => {
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">히스토리 상자</h3><p>달마다 가장 많이 들은 30곡과 해마다 연말 결산</p></div><button class="switch${histHidden() ? "" : " on"}" data-act="box-show" data-bx="hist" aria-label="히스토리 상자 보이기"></button></div></div>
       <div class="set-card"><div class="set-row"><div><h3>OST 모드</h3><p>${ostMode() ? "앨범 목록 맨 위에 OST 앨범을 작품별(Part 1·2·3…을 하나로)로 묶어 보여 줘요" : "꺼져 있어요. 켜면 앨범 목록 맨 위에 OST 앨범을 작품별로 묶어 보여 줘요"}</p></div><button class="switch${ostMode() ? " on" : ""}" data-act="ost-mode" aria-label="OST 모드"></button></div>
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">OST 앨범 고르기</h3><p>제목으로 자동으로 잡히지 않은 앨범을 넣거나, 잘못 잡힌 앨범을 빼요. OST 장르에도 같이 적용돼요.</p></div><button class="btn" data-act="ost-pick">고르기</button></div></div>`)}
+    ${group("오늘의 믹스", "", mixExcludeCard())}
     ${group("라이브러리", stats, `
       <div class="set-card"><div class="set-row"><div><h3>라이브러리 다시 읽기</h3><p>폰에 새 곡을 넣었는데 안 보이면 눌러 주세요. 수집 번호와 기록은 그대로 남아요.</p></div><button class="btn" data-act="rescan">다시 읽기</button></div></div>
       <div class="set-card" id="folder-card">${folderCard()}</div>`)}
@@ -44,6 +45,15 @@ pages.settings = () => {
       <div class="set-card" id="ver-card"><h3>버전</h3><div class="addr"></div></div>${(setTimeout(renderVersionCard), "")}`)}
   </div>`;
 };
+
+// 오늘의 믹스에서 뺄 곡: 걸어 둔 조건마다 한 줄 (조건 요약 · 걸리는 곡 수 · 고치기·지우기)
+function mixExcludeCard() {
+  const list = mixExclude(), isOst = list.some((r) => r.ost) ? ruleOst() : null;
+  const rows = list.map((r, i) => `<div class="set-row mixex-row"><div class="rule-chips">${ruleSummary(r, true).map((x) => `<span>${esc(x)}</span>`).join("")}<small>${U.num(L.tracks.filter(ruleMatch(r, isOst)).length)}곡</small></div>
+    <div class="mixex-btns"><button class="btn ghost" data-act="mixex-edit" data-i="${i}">고치기</button><button class="btn ghost" data-act="mixex-del" data-i="${i}">지우기</button></div></div>`).join("");
+  return `<div class="set-card"><div class="set-row"><div><h3>믹스에서 뺄 곡</h3><p>${list.length ? "아래 조건 중 하나라도 맞는 곡은 오늘의 믹스에 넣지 않아요. 바꾸면 오늘 목록을 새로 뽑아요" : "장르나 조건을 걸어 두면 그런 곡은 오늘의 믹스에 넣지 않아요. 예: 장르 「클래식」, OST만"}</p></div><button class="btn" data-act="mixex-add">조건 추가</button></div>
+    ${rows ? `<div class="mixex-list">${rows}</div>` : ""}</div>`;
+}
 
 // ───── 버전: 폰 앱(폰 서버가 알려 준다)과, PC 프로그램 창이면 PC 프로그램 ─────
 const PVA = () => (window.pywebview && window.pywebview.api && window.pywebview.api.app_version ? window.pywebview.api : null);
