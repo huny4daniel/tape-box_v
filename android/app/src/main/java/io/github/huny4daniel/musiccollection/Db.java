@@ -29,6 +29,12 @@ public class Db extends SQLiteOpenHelper {
         public String lang, lyrLang; // 곡 언어: 직접 고른 값 · 가사로 짐작한 값
     }
 
+    /** 곡 키마다 마지막으로 본 파일 (ADR-0006) */
+    public static class Seen {
+        public String key, path, title, artist, album;
+        public long duration, seenAt;
+    }
+
     public Db(Context c) { super(c, "collection.db", null, 10); }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.enableWriteAheadLogging(); }
@@ -221,6 +227,36 @@ public class Db extends SQLiteOpenHelper {
                 ContentValues v = new ContentValues();
                 v.put("key", t.id); v.put("no", ++no); v.put("added_at", t.addedAt);
                 db.insertWithOnConflict("meta", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+            }
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    /** 키마다 마지막으로 본 파일. 컬렉션에서 빠진 곡도 들어 있다 */
+    public synchronized Map<String, Seen> seen() {
+        Map<String, Seen> out = new HashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT key, path, title, artist, album, duration, seen_at FROM seen", null)) {
+            while (c.moveToNext()) {
+                Seen x = new Seen();
+                x.key = c.getString(0); x.path = c.getString(1); x.title = c.getString(2); x.artist = c.getString(3); x.album = c.getString(4);
+                x.duration = c.getLong(5); x.seenAt = c.getLong(6);
+                out.put(x.key, x);
+            }
+        }
+        return out;
+    }
+
+    /** 이번 스캔에서 본 곡을 남긴다 (경로·이름은 마지막으로 본 것으로 바꾼다) */
+    public synchronized void updateSeen(List<Track> tracks, long now) {
+        if (tracks.isEmpty()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (Track t : tracks) {
+                ContentValues v = new ContentValues();
+                v.put("key", t.id); v.put("path", t.path); v.put("title", t.title); v.put("artist", t.artist); v.put("album", t.album);
+                v.put("duration", t.duration); v.put("seen_at", now);
+                db.insertWithOnConflict("seen", null, v, SQLiteDatabase.CONFLICT_REPLACE);
             }
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }

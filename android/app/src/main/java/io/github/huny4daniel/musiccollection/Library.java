@@ -104,6 +104,9 @@ public class Library {
             Log.w(TAG, "no permission", e);
         }
 
+        // 태그를 고쳐 키가 바뀐 곡은 번호를 새로 받기 전에 예전 기록을 잇는다 (F-19)
+        int relinked = relink(db, list);
+
         // 처음 보는 곡에 수집 번호를 붙인다
         Map<String, Db.Meta> meta = db.allMeta();
         List<Track> fresh = new ArrayList<>();
@@ -111,6 +114,7 @@ public class Library {
         fresh.sort((a, b) -> a.addedAt != b.addedAt ? Long.compare(a.addedAt, b.addedAt)
                 : a.album.equals(b.album) ? Integer.compare(a.disc * 1000 + a.track, b.disc * 1000 + b.track) : a.album.compareTo(b.album));
         db.assignNumbers(fresh);
+        db.updateSeen(list, System.currentTimeMillis());
 
         PlaylistImport.importAll(ctx, db, byMedia, byPath);
 
@@ -123,8 +127,38 @@ public class Library {
         boolean changed = !scanned || sig != signature;
         signature = sig;
         tracks = list; byId = ids; albumRep = rep; folderCounts = folders; scanned = true;
-        Log.i(TAG, "scanned " + list.size() + " tracks (" + fresh.size() + " new) in " + (System.currentTimeMillis() - t0) + "ms" + (changed ? " · changed" : ""));
+        Log.i(TAG, "scanned " + list.size() + " tracks (" + fresh.size() + " new, " + relinked + " relinked) in " + (System.currentTimeMillis() - t0) + "ms" + (changed ? " · changed" : ""));
         return changed;
+    }
+
+    /** 같은 파일로 볼 길이 차이. 태그만 고치면 길이는 그대로지만, 디코더에 따라 조금 다르게 잴 수 있다 */
+    static final long RELINK_DURATION_SLACK_MS = 2000;
+
+    /**
+     * 같은 파일의 태그를 고쳐 키가 바뀐 곡을 찾아 예전 기록을 옮긴다 (ADR-0006). 옮긴 곡 수를 돌려준다.
+     * 이번 스캔의 곡 경로가 예전에 다른 키로 본 경로와 같고, 그 예전 키가 이번 스캔에 없고 기록이 있을 때만 잇는다.
+     * 같은 이름으로 다른 곡을 받은 경우를 거르려고 길이도 비슷해야 한다. 경로가 다르면 사용자가 직접 고른다 (F-19.4)
+     */
+    static int relink(Db db, List<Track> list) {
+        Map<String, Track> nowById = new HashMap<>();
+        for (Track t : list) nowById.put(t.id, t);
+        Map<String, Db.Meta> meta = db.allMeta();
+        Map<String, Db.Seen> byPath = new HashMap<>(); // 경로마다 그 경로에서 마지막으로 본, 지금은 없는 예전 곡
+        for (Db.Seen s : db.seen().values()) {
+            if (s.path == null || s.path.isEmpty() || nowById.containsKey(s.key) || !meta.containsKey(s.key)) continue;
+            String p = PlaylistImport.normPath(s.path);
+            Db.Seen cur = byPath.get(p);
+            if (cur == null || s.seenAt > cur.seenAt) byPath.put(p, s);
+        }
+        if (byPath.isEmpty()) return 0;
+        int n = 0;
+        for (Track t : list) {
+            if (t.path == null || t.path.isEmpty()) continue;
+            Db.Seen old = byPath.remove(PlaylistImport.normPath(t.path));
+            if (old == null || Math.abs(old.duration - t.duration) > RELINK_DURATION_SLACK_MS) continue;
+            if (db.mergeRecords(old.key, t.id)) n++;
+        }
+        return n;
     }
 
     /**
