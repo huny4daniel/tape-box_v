@@ -13,3 +13,25 @@ pc/dist/
 _pyi/
 .pc_smoke_data/
 installer/Output/
+
+# 템플릿 도입 시 추가 (OS·비밀 값·에이전트 훅 캐시·Node)
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.env
+.env.*
+!.env.example
+*.pem
+.claude/settings.local.json
+CLAUDE.local.md
+.claude/hooks/.last-pass
+.claude/metrics/
+.claude/hooks/.last-fail
+.claude/.template-check
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+node_modules/
+*.log

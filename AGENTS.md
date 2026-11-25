@@ -1,0 +1,77 @@
+# AGENTS.md
+
+코딩 에이전트(Claude Code, Codex, Copilot 등)가 공통으로 읽는 프로젝트 지침.
+사람용 소개는 README.md, 에이전트용 작업 규칙은 이 파일에 둔다. **짧고 구체적으로 유지한다** — 린터·훅·CI가 강제하는 것은 여기 반복하지 않는다.
+
+## 프로젝트 개요
+
+- 목적: 폰에 저장된 mp3를 '수집한 작품'처럼 듣는 플레이어. 폰이 원본이고, 같은 Wi-Fi의 PC는 폰 내장 서버에 접속해 듣고 편집한다
+- 주요 스택: 화면은 바닐라 JS·HTML·CSS(빌드 도구 없음) / 폰 앱은 Java·Media3·SQLite(Gradle) / PC 앱은 Python·pywebview(pip, PyInstaller + Inno Setup)
+- 진행 절차: .claude/process/PROCESS.md (사람과 에이전트의 역할 분담, 단계, 협업 규칙)
+- 현재 상태: docs/STATUS.md — **작업 전 반드시 먼저 읽는다**
+- 무엇을 만드는가: docs/SPEC.md — **유일한 기준.** 사람의 판단이 `[확정]`/`[제안]`/`[미정]`으로 기록돼 있다. `[미정]`·`[제안]`인 것은 혼자 정하지 말고 묻는다
+
+## 저장소 구조
+
+- `index.html`, `css/`, `js/` — 화면 한 벌. 폰 앱(WebView)과 PC 창·브라우저가 같은 파일을 쓴다. 폰 빌드 때 `assets/www`로 복사된다.
+- `android/` — 폰 앱. 음원 스캔, DB, 재생, 내장 서버(폰 화면용 http·PC용 https).
+- `pc/` — PC 프로그램(폰을 찾아 화면을 창으로 띄움, 싱크 가사 생성기 관리)과 개발 서버.
+- `tests/` — 시험. `tests/fake/`는 브라우저 시험용 가짜 폰 API.
+- `installer/` — Windows 설치 파일(Inno Setup). `tools/icon/` — 아이콘 생성.
+- `docs/` — 문서. 구조는 docs/README.md 참고.
+- 템플릿의 `apps/`·`packages/` 구조는 쓰지 않는다 (도입 시 코드를 옮기지 않음).
+
+## 명령어
+
+| 목적 | 명령 |
+|---|---|
+| 의존성 설치 | `pip install -r pc/requirements.txt` (시험용: `pip install pyflakes playwright && python -m playwright install chromium`) |
+| 실행 | `dev.bat` (폰 USB 연결, 폰·PC 함께 디버깅) / `python pc/tape_player.py` (PC 프로그램) |
+| 테스트 전체 | `node --test tests/model_test.js && python tests/sync_test.py && python tests/phonelink_test.py && python tests/pc_smoke.py && python tests/ui_smoke.py` + `cd android && ./gradlew testDebugUnitTest` |
+| 테스트 단일 | `node --test --test-name-pattern "<이름>" tests/model_test.js` / `cd android && ./gradlew testDebugUnitTest --tests "*DbTest"` |
+| 린트/포맷 | `python -m pyflakes pc/*.py tests/*.py` / `node --check <파일>` (포매터 없음) |
+| 타입 체크 | 없음 |
+| 빌드 | `cd android && ./gradlew assembleDebug` (폰 앱) / 릴리즈는 `vX.Y.Z` 태그 push → `.github/workflows/release.yml` |
+
+자동 검증 훅(`.claude/hooks/checks.env`)과 CI(release.yml의 test 단계)는 이 표와 같은 명령을 쓴다. 하나를 바꾸면 셋을 함께 바꾼다.
+
+## 작업 규칙
+
+0. .claude/process/PROCESS.md의 협업 규칙을 따른다: 다음 행동을 먼저 제안하고, 게이트에서는 사람 승인을 받고, 상태 변화는 docs/STATUS.md에 기록한다.
+1. 작업 전 관련 문서를 먼저 읽는다: docs/SPEC.md의 해당 기능 소절(시나리오), 해당 작업의 `docs/plans/*.md`, 관련 ADR. 동작이 spec과 달라지면 코드보다 spec을 먼저 고치고 사람에게 확인받는다.
+2. 규모가 있는 작업은 코드 작성 전에 `.claude/templates/plan.md` 형식으로 계획을 세우고 승인받는다.
+3. 변경 후 반드시 테스트·린트·타입 체크를 실행하고 결과를 보고한다. 실패를 숨기지 않는다.
+4. 한 커밋 = 하나의 논리적 변경. 관련 없는 리팩터링을 섞지 않는다.
+5. 구조나 기술 선택을 바꾸는 결정은 `docs/adr/`에 ADR을 추가한다.
+6. 사용자에게 보이는 변경은 `CHANGELOG.md`의 `[Unreleased]`에 기록한다.
+7. 비밀 값(.env, 키스토어, 토큰)은 커밋하지 않는다.
+8. 훅·CI가 실패를 알리면 원인을 고친다. 훅을 끄거나, 테스트를 건너뛰거나 지우거나, `--no-verify`·무시 주석으로 우회하지 않는다. 고칠 수 없으면 이유를 보고하고 [질문]한다.
+
+## 아키텍처 제약
+
+2단계 설계(docs/architecture/overview.md, ADR)에서 정한 것 중 **코드를 쓸 때 어기기 쉬운 것**만 한 줄씩 적는다. 근거 ADR을 함께 단다.
+
+- 폰이 원본이다. 곡·기록·테이프는 폰 DB(`Db`)에만 저장하고, PC는 폰 API로 읽고 쓴다. PC 쪽에 별도 사본 DB를 두지 않는다 (ADR-0002).
+- 화면 코드는 폰 서버와 `js/api.js`를 통해서만 통신한다 (개발 서버 새로고침 신호 `js/boot.js`만 예외).
+- 화면 파일은 폰·PC 공용 한 벌이다. 폰 전용·PC 전용 화면 파일을 따로 만들지 않고 같은 파일 안에서 분기한다 (ADR-0003).
+- 테이프·상자 규칙은 `js/tapes.js`, OST 판별·묶기는 `js/ost.js`에 모은다. 화면 코드(app/pages/modals 등)에 규칙을 흩뿌리지 않는다.
+- PC↔폰 연결은 https + 인증서 지문 고정(`pc/phonelink.py`)으로만 한다. 폰 화면용 http 서버는 127.0.0.1에만 연다 (ADR-0004).
+- 곡 id(`Library.keyOf`) 만드는 방식을 바꾸지 않는다. 바꾸면 모든 기록이 끊긴다 (ADR-0005).
+- 데이터를 바꾸는 서버 요청은 `NowSync`의 `dataVer`를 올려 다른 화면이 다시 읽게 한다.
+
+## 코딩 컨벤션
+
+기본은 언어의 표준 스타일 가이드(Python PEP 8, TypeScript 표준 + 프로젝트 ESLint 설정, Kotlin 공식 코딩 컨벤션)와 린터 설정을 따른다. 여기에는 **린터가 강제하지 못하는 것만** 적는다.
+
+- JS: 빌드·모듈 없이 `index.html`의 `<script>` 순서대로 읽는 IIFE + `"use strict"`. 새 파일은 `index.html`과 (규칙 파일이면) `tests/model_test.js`의 읽기 목록에 함께 넣는다.
+- 화면 문구·주석·시험 이름은 한국어, 쉬운 말로 쓴다.
+- 오류 처리: 폰에 닿지 않는 경우(연결 끊김)를 정상 경로로 다룬다. 예외를 조용히 삼키지 않는다.
+- 테스트: 화면 규칙은 `tests/model_test.js`(node vm), 화면 동작은 `tests/ui_smoke.py`(가짜 API + playwright), 폰 DB 규칙은 `android/app/src/test`(Robolectric).
+- 문서: 기능·구조가 바뀌면 README.md의 「구조」 설명도 함께 고친다.
+- 주석: 무엇을 하는지가 아니라 왜 그렇게 하는지를 적는다.
+
+## 자주 하는 실수 (Gotchas)
+
+에이전트가 같은 실수를 두 번 하거나, 비직관적인 환경 문제를 발견하면 즉시 한 줄로 추가한다. 형식: `틀린 방법 → 올바른 방법 (이유)`
+
+- 이 PC에서 `./gradlew` 실행 시 "SDK location not found" → `ANDROID_HOME="$LOCALAPPDATA/Android/Sdk"`를 붙이거나 `android/local.properties`에 `sdk.dir` 지정 (local.properties는 커밋하지 않음)
