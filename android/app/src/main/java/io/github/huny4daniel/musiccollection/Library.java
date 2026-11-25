@@ -104,9 +104,6 @@ public class Library {
             Log.w(TAG, "no permission", e);
         }
 
-        // 태그를 고쳐 키가 바뀐 곡은 번호를 새로 받기 전에 예전 기록을 잇는다 (F-19)
-        int relinked = relink(db, list);
-
         // 처음 보는 곡에 수집 번호를 붙인다
         Map<String, Db.Meta> meta = db.allMeta();
         List<Track> fresh = new ArrayList<>();
@@ -114,7 +111,6 @@ public class Library {
         fresh.sort((a, b) -> a.addedAt != b.addedAt ? Long.compare(a.addedAt, b.addedAt)
                 : a.album.equals(b.album) ? Integer.compare(a.disc * 1000 + a.track, b.disc * 1000 + b.track) : a.album.compareTo(b.album));
         db.assignNumbers(fresh);
-        db.updateSeen(list, System.currentTimeMillis());
 
         PlaylistImport.importAll(ctx, db, byMedia, byPath);
 
@@ -127,38 +123,8 @@ public class Library {
         boolean changed = !scanned || sig != signature;
         signature = sig;
         tracks = list; byId = ids; albumRep = rep; folderCounts = folders; scanned = true;
-        Log.i(TAG, "scanned " + list.size() + " tracks (" + fresh.size() + " new, " + relinked + " relinked) in " + (System.currentTimeMillis() - t0) + "ms" + (changed ? " · changed" : ""));
+        Log.i(TAG, "scanned " + list.size() + " tracks (" + fresh.size() + " new) in " + (System.currentTimeMillis() - t0) + "ms" + (changed ? " · changed" : ""));
         return changed;
-    }
-
-    /** 같은 파일로 볼 길이 차이. 태그만 고치면 길이는 그대로지만, 디코더에 따라 조금 다르게 잴 수 있다 */
-    static final long RELINK_DURATION_SLACK_MS = 2000;
-
-    /**
-     * 같은 파일의 태그를 고쳐 키가 바뀐 곡을 찾아 예전 기록을 옮긴다 (ADR-0006). 옮긴 곡 수를 돌려준다.
-     * 이번 스캔의 곡 경로가 예전에 다른 키로 본 경로와 같고, 그 예전 키가 이번 스캔에 없고 기록이 있을 때만 잇는다.
-     * 같은 이름으로 다른 곡을 받은 경우를 거르려고 길이도 비슷해야 한다. 경로가 다르면 사용자가 직접 고른다 (F-19.4)
-     */
-    static int relink(Db db, List<Track> list) {
-        Map<String, Track> nowById = new HashMap<>();
-        for (Track t : list) nowById.put(t.id, t);
-        Map<String, Db.Meta> meta = db.allMeta();
-        Map<String, Db.Seen> byPath = new HashMap<>(); // 경로마다 그 경로에서 마지막으로 본, 지금은 없는 예전 곡
-        for (Db.Seen s : db.seen().values()) {
-            if (s.path == null || s.path.isEmpty() || nowById.containsKey(s.key) || !meta.containsKey(s.key)) continue;
-            String p = PlaylistImport.normPath(s.path);
-            Db.Seen cur = byPath.get(p);
-            if (cur == null || s.seenAt > cur.seenAt) byPath.put(p, s);
-        }
-        if (byPath.isEmpty()) return 0;
-        int n = 0;
-        for (Track t : list) {
-            if (t.path == null || t.path.isEmpty()) continue;
-            Db.Seen old = byPath.remove(PlaylistImport.normPath(t.path));
-            if (old == null || Math.abs(old.duration - t.duration) > RELINK_DURATION_SLACK_MS) continue;
-            if (db.mergeRecords(old.key, t.id)) n++;
-        }
-        return n;
     }
 
     /**
@@ -305,85 +271,6 @@ public class Library {
         }
         lyricsCache.put(id, res);
         return res;
-    }
-
-    // ───── 빠진 곡의 기록 가져오기 (F-19.4, F-19.5) ─────
-
-    /** 곡 id의 「예전 곡의 기록 가져오기」에 보일 빠진 곡 목록. 이 곡이 컬렉션에 없으면 null */
-    public JSONArray missingFor(String id) throws JSONException {
-        Track t = get(id);
-        if (t == null) return null;
-        return missingFor(t, byId.keySet(), db.allMeta(), db.seen());
-    }
-
-    /**
-     * 기록이 남아 있지만 이번 스캔에 없는 곡을, 이 곡과 비슷한 순서로 늘어놓는다 (F-19.5).
-     * 이름을 아는 곡은 점수 순, 이름을 모르는 곡(본 곡 기록이 생기기 전에 빠진 곡)은 뒤에 재생 횟수 순.
-     * 항목: {id, n, plays, lastPlayed, known, title, artist, album, duration} (이름 모르면 known=false, 이름 칸 없음)
-     */
-    static JSONArray missingFor(Track t, java.util.Set<String> present, Map<String, Db.Meta> meta, Map<String, Db.Seen> seen) throws JSONException {
-        List<Object[]> rows = new ArrayList<>(); // [key, Meta, Seen 또는 null, 점수]
-        for (Map.Entry<String, Db.Meta> e : meta.entrySet()) {
-            String k = e.getKey();
-            if (k.equals(t.id) || present.contains(k)) continue;
-            Db.Seen sn = seen.get(k);
-            rows.add(new Object[]{k, e.getValue(), sn, sn == null ? -1.0 : similarity(t, sn)});
-        }
-        rows.sort((x, y) -> {
-            double a = (double) x[3], b = (double) y[3];
-            if (a != b) return Double.compare(b, a);
-            Db.Meta ma = (Db.Meta) x[1], mb = (Db.Meta) y[1];
-            if (ma.plays != mb.plays) return Integer.compare(mb.plays, ma.plays);
-            return Integer.compare(ma.no, mb.no);
-        });
-        JSONArray out = new JSONArray();
-        for (Object[] r : rows) {
-            Db.Meta m = (Db.Meta) r[1]; Db.Seen sn = (Db.Seen) r[2];
-            JSONObject o = new JSONObject().put("id", r[0]).put("n", m.no).put("plays", m.plays).put("known", sn != null);
-            if (m.lastPlayed > 0) o.put("lastPlayed", m.lastPlayed);
-            if (sn != null) o.put("title", nz(sn.title)).put("artist", nz(sn.artist)).put("album", nz(sn.album)).put("duration", sn.duration);
-            out.put(o);
-        }
-        return out;
-    }
-
-    /** 0 이상. 길이가 비슷할수록, 제목·아티스트·앨범이 비슷할수록 크다 (제목 > 아티스트 > 앨범) */
-    static double similarity(Track t, Db.Seen s) {
-        long d = Math.abs(t.duration - s.duration);
-        double dur = d <= RELINK_DURATION_SLACK_MS ? 3 : d <= 10_000 ? 1.5 : d <= 30_000 ? 0.5 : 0;
-        return dur + 3 * textSim(t.title, s.title) + 2 * textSim(t.artist, s.artist) + textSim(t.album, s.album);
-    }
-
-    /** 두 글이 얼마나 비슷한지 0~1. 띄어쓰기·문장부호·대소문자는 보지 않고, 같으면 1, 한쪽이 다른 쪽을 품으면 0.8, 그 외는 두 글자 묶음이 겹치는 정도 */
-    static double textSim(String a, String b) {
-        a = simple(a); b = simple(b);
-        if (a.isEmpty() || b.isEmpty()) return 0;
-        if (a.equals(b)) return 1;
-        if (a.contains(b) || b.contains(a)) return 0.8;
-        List<String> ga = grams(a), gb = grams(b);
-        int total = ga.size() + gb.size(), hit = 0;
-        for (String g : gb) if (ga.remove(g)) hit++;
-        return 0.8 * 2.0 * hit / total;
-    }
-
-    /** 두 글자 묶음 (한 글자면 그 글자 하나) */
-    private static List<String> grams(String s) {
-        List<String> out = new ArrayList<>();
-        if (s.length() == 1) out.add(s);
-        for (int i = 0; i + 1 < s.length(); i++) out.add(s.substring(i, i + 2));
-        return out;
-    }
-
-    private static String simple(String s) {
-        return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}\\p{IsPunctuation}]+", "");
-    }
-
-    /** 빠진 곡(from)의 기록을 이 곡(id)으로 옮긴다 (F-19.4). 이 곡이 없거나, from이 지금 컬렉션에 있거나, 기록이 없으면 false */
-    public boolean adopt(String id, String from) {
-        if (get(id) == null || from == null || get(from) != null) return false;
-        if (!db.mergeRecords(from, id)) return false;
-        forgetLyrics(id); // 예전 곡의 가사로 바뀌었을 수 있다
-        return true;
     }
 
     public void forgetLyrics(String id) { lyricsCache.remove(id); }

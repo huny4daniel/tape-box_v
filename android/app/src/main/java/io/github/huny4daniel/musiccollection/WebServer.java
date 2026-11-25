@@ -281,18 +281,6 @@ public class WebServer extends NanoHTTPD {
                 return ok();
             }
             case "track": {
-                if (arg != null && arg.endsWith("/missing") && m == Method.GET) { // 「예전 곡의 기록 가져오기」에서 고를 빠진 곡 (F-19.5)
-                    JSONArray items = app.library.missingFor(arg.substring(0, arg.length() - 8));
-                    if (items == null) return json(Response.Status.NOT_FOUND, "{\"error\":\"no track\"}");
-                    return json(Response.Status.OK, new JSONObject().put("items", items).toString());
-                }
-                if (arg != null && arg.endsWith("/adopt") && m == Method.POST) { // 고른 빠진 곡의 기록을 이 곡에 합친다 (F-19.4)
-                    String id = arg.substring(0, arg.length() - 6);
-                    if (!app.library.adopt(id, body(s).optString("from", null))) return json(Response.Status.BAD_REQUEST, "{\"error\":\"가져올 수 없는 곡이에요\"}");
-                    PlaylistExport.schedule(app); // 테이프의 곡 자리가 바뀌었을 수 있다
-                    app.now.dataChanged(client(s));
-                    return ok();
-                }
                 JSONObject b = body(s);
                 if (b.has("fav")) app.db.setFav(arg, b.getBoolean("fav"));
                 if (b.has("memo")) app.db.setMemo(arg, b.isNull("memo") ? null : b.getString("memo"));

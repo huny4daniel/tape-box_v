@@ -29,13 +29,7 @@ public class Db extends SQLiteOpenHelper {
         public String lang, lyrLang; // 곡 언어: 직접 고른 값 · 가사로 짐작한 값
     }
 
-    /** 곡 키마다 마지막으로 본 파일 (ADR-0006) */
-    public static class Seen {
-        public String key, path, title, artist, album;
-        public long duration, seenAt;
-    }
-
-    public Db(Context c) { super(c, "collection.db", null, 10); }
+    public Db(Context c) { super(c, "collection.db", null, 9); }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.enableWriteAheadLogging(); }
 
@@ -56,7 +50,6 @@ public class Db extends SQLiteOpenHelper {
         createBoxes(db);
         createMonthPlays(db);
         createHourPlays(db);
-        createSeen(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {
@@ -86,7 +79,6 @@ public class Db extends SQLiteOpenHelper {
                         " WHERE last_played > 0 AND key NOT IN (SELECT key FROM month_plays)");
             }
         }
-        if (o < 10) createSeen(db); // 기록 잇기 (ADR-0006). 지금까지 빠진 곡은 이름을 모르고, 다음 스캔부터 쌓인다
     }
 
     /** 칸이 없을 때만 더한다 (디버그 빌드에서 버전을 내렸다 다시 올려도 안전하게) */
@@ -175,15 +167,6 @@ public class Db extends SQLiteOpenHelper {
         return out;
     }
 
-    /**
-     * 곡 키마다 마지막으로 본 파일 경로와 이름 (ADR-0006). 태그를 고쳐 키가 바뀐 곡을 같은 경로로 알아채고,
-     * 컬렉션에서 빠진 곡을 이름으로 보여 주는 데 쓴다. 빠진 곡의 행도 지우지 않는다
-     */
-    private static void createSeen(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, path TEXT, title TEXT, artist TEXT, album TEXT, duration INTEGER DEFAULT 0, seen_at INTEGER DEFAULT 0)");
-        db.execSQL("CREATE INDEX IF NOT EXISTS seen_path ON seen(path)");
-    }
-
     /** PC가 음원에 맞춰 만들어 보낸 시간 가사(LRC). 파일 태그보다 먼저 쓴다 */
     private static void createLyrics(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS lyrics (key TEXT PRIMARY KEY, lrc TEXT NOT NULL, source TEXT, updated INTEGER, chk INTEGER DEFAULT 0)");
@@ -230,125 +213,6 @@ public class Db extends SQLiteOpenHelper {
             }
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
-    }
-
-    /** 키마다 마지막으로 본 파일. 컬렉션에서 빠진 곡도 들어 있다 */
-    public synchronized Map<String, Seen> seen() {
-        Map<String, Seen> out = new HashMap<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT key, path, title, artist, album, duration, seen_at FROM seen", null)) {
-            while (c.moveToNext()) {
-                Seen x = new Seen();
-                x.key = c.getString(0); x.path = c.getString(1); x.title = c.getString(2); x.artist = c.getString(3); x.album = c.getString(4);
-                x.duration = c.getLong(5); x.seenAt = c.getLong(6);
-                out.put(x.key, x);
-            }
-        }
-        return out;
-    }
-
-    /** 이번 스캔에서 본 곡을 남긴다 (경로·이름은 마지막으로 본 것으로 바꾼다) */
-    public synchronized void updateSeen(List<Track> tracks, long now) {
-        if (tracks.isEmpty()) return;
-        SQLiteDatabase db = getWritableDatabase();
-        db.beginTransaction();
-        try {
-            for (Track t : tracks) {
-                ContentValues v = new ContentValues();
-                v.put("key", t.id); v.put("path", t.path); v.put("title", t.title); v.put("artist", t.artist); v.put("album", t.album);
-                v.put("duration", t.duration); v.put("seen_at", now);
-                db.insertWithOnConflict("seen", null, v, SQLiteDatabase.CONFLICT_REPLACE);
-            }
-            db.setTransactionSuccessful();
-        } finally { db.endTransaction(); }
-    }
-
-    /**
-     * 예전 곡(oldKey)의 기록을 새 곡(newKey)으로 옮겨 합친다 (SPEC F-19). 한 트랜잭션이라 중간에 멈춰도 반쯤 옮겨지지 않는다.
-     * 더하는 값은 더하고, 하나만 고르는 값은 예전 곡을 따르되 비어 있으면 새 곡의 값을 쓴다.
-     * 기록을 곡 키로 붙이는 테이블을 새로 만들면 여기에도 넣어야 한다. 예전 곡 기록이 없거나 같은 곡이면 false
-     */
-    public synchronized boolean mergeRecords(String oldKey, String newKey) {
-        if (oldKey == null || newKey == null || oldKey.equals(newKey)) return false;
-        Map<String, Meta> all = allMeta();
-        Meta o = all.get(oldKey), n = all.get(newKey);
-        if (o == null) return false;
-        SQLiteDatabase db = getWritableDatabase();
-        db.beginTransaction();
-        try {
-            String[] ks = {oldKey};
-            db.delete("meta", "key = ?", new String[]{newKey}); // 수집 번호는 겹칠 수 없어(meta_no) 새 곡 행을 먼저 지우고 예전 곡 행을 고쳐 쓴다
-            ContentValues v = new ContentValues();
-            v.put("key", newKey);
-            if (n != null) {
-                if (o.addedAt <= 0) v.put("added_at", n.addedAt);
-                v.put("plays", o.plays + n.plays);
-                v.put("listened_ms", o.listenedMs + n.listenedMs);
-                v.put("first_played", earliest(o.firstPlayed, n.firstPlayed));
-                v.put("last_played", Math.max(o.lastPlayed, n.lastPlayed));
-                if (!o.fav && n.fav) { v.put("fav", 1); v.put("fav_at", n.favAt); }
-                if (empty(o.memo)) v.put("memo", n.memo);
-                if (empty(o.lang)) v.put("lang", n.lang);
-                if (empty(o.lyrLang)) v.put("lyr_lang", n.lyrLang);
-            }
-            db.update("meta", v, "key = ?", ks);
-
-            for (String t : new String[]{"month_plays", "hour_plays"}) {
-                String part = t.equals("month_plays") ? "month" : "hour";
-                db.execSQL("INSERT OR IGNORE INTO " + t + " (" + part + ", key, plays) SELECT " + part + ", ?, 0 FROM " + t + " WHERE key = ?", new Object[]{newKey, oldKey});
-                db.execSQL("UPDATE " + t + " SET plays = plays + (SELECT x.plays FROM " + t + " x WHERE x.key = ? AND x." + part + " = " + t + "." + part + ")" +
-                        (t.equals("month_plays") ? ", last = MAX(last, (SELECT x.last FROM month_plays x WHERE x.key = ? AND x.month = month_plays.month))" : "") +
-                        " WHERE key = ? AND " + part + " IN (SELECT " + part + " FROM " + t + " WHERE key = ?)",
-                        t.equals("month_plays") ? new Object[]{oldKey, oldKey, newKey, oldKey} : new Object[]{oldKey, newKey, oldKey});
-                db.delete(t, "key = ?", ks);
-            }
-
-            // 가사는 받아 둔 가사와 되돌림을 한 묶음으로 본다: 예전 곡에 어느 하나라도 있으면 예전 곡 쪽을 쓴다
-            boolean oldLyr = android.database.DatabaseUtils.queryNumEntries(db, "lyrics", "key = ?", ks) > 0
-                    || android.database.DatabaseUtils.queryNumEntries(db, "lyrics_rejected", "key = ?", ks) > 0;
-            if (oldLyr) {
-                for (String t : new String[]{"lyrics", "lyrics_rejected"}) {
-                    db.delete(t, "key = ?", new String[]{newKey});
-                    ContentValues kv = new ContentValues(); kv.put("key", newKey);
-                    db.update(t, kv, "key = ?", ks);
-                }
-            }
-
-            relinkInPlaylists(db, oldKey, newKey);
-            db.delete("seen", "key = ?", ks); // 이은 곡은 더 이상 빠진 곡 목록에 나오지 않는다
-            db.setTransactionSuccessful();
-        } catch (JSONException e) {
-            throw new IllegalStateException("테이프 곡 목록을 읽지 못함", e);
-        } finally { db.endTransaction(); }
-        return true;
-    }
-
-    private static boolean empty(String s) { return s == null || s.isEmpty(); }
-
-    /** 처음 들은 때: 0은 '들은 적 없음'이라 빼고 이른 쪽 */
-    private static long earliest(long a, long b) { return a <= 0 ? b : b <= 0 ? a : Math.min(a, b); }
-
-    /** 테이프의 예전 곡 자리를 새 곡으로 바꾼다. 한 테이프에 둘 다 있으면 예전 곡 자리 하나만 남긴다 */
-    private static void relinkInPlaylists(SQLiteDatabase db, String oldKey, String newKey) throws JSONException {
-        Map<String, String> changed = new HashMap<>();
-        try (Cursor c = db.rawQuery("SELECT id, items FROM playlists WHERE items LIKE ?", new String[]{"%" + oldKey + "%"})) {
-            while (c.moveToNext()) {
-                JSONArray its = new JSONArray(c.getString(1) == null ? "[]" : c.getString(1)), out = new JSONArray();
-                boolean hasOld = false;
-                for (int i = 0; i < its.length(); i++) if (oldKey.equals(its.optString(i))) hasOld = true;
-                if (!hasOld) continue;
-                for (int i = 0; i < its.length(); i++) {
-                    String s = its.optString(i);
-                    if (oldKey.equals(s)) out.put(newKey);
-                    else if (!newKey.equals(s)) out.put(its.get(i));
-                }
-                changed.put(c.getString(0), out.toString());
-            }
-        }
-        for (Map.Entry<String, String> e : changed.entrySet()) {
-            ContentValues v = new ContentValues();
-            v.put("items", e.getValue()); v.put("updated", System.currentTimeMillis());
-            db.update("playlists", v, "id = ?", new String[]{e.getKey()});
-        }
     }
 
     public synchronized void recordPlay(String key, long listenedMs, boolean counted) {
