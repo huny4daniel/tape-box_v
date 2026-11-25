@@ -117,6 +117,82 @@ public class RelinkTest {
         assertFalse(db.seen().containsKey(before.id));
     }
 
+    // ───── 빠진 곡 고르기 (F-19.5) ─────
+
+    private static List<String> ids(org.json.JSONArray a) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) out.add(a.optJSONObject(i).optString("id"));
+        return out;
+    }
+
+    private org.json.JSONArray missing(Track now) throws Exception {
+        java.util.Set<String> present = new java.util.HashSet<>(List.of(now.id));
+        return Library.missingFor(now, present, db.allMeta(), db.seen());
+    }
+
+    @Test public void f19_5_길이와_이름이_비슷한_곡이_위에() throws Exception {
+        Track near = track("봄날의 노래", "/m/1.mp3", 200_000);
+        Track sameLenOtherName = track("전혀 다른", "/m/2.mp3", 200_500);
+        Track sameNameOtherLen = track("봄날의 노래 (Live)", "/m/3.mp3", 260_000);
+        Track far = track("겨울", "/m/4.mp3", 90_000);
+        scan(far, sameNameOtherLen, sameLenOtherName, near);
+        Track now = track("봄날의 노래!", "/m/new.mp3", 200_000);
+        scan(now);
+        List<String> order = ids(missing(now));
+        // 태그만 고치면 길이는 그대로라, 길이가 같은 곡이 제목만 비슷한 곡보다 위에 온다
+        assertEquals(List.of(near.id, sameLenOtherName.id, sameNameOtherLen.id, far.id), order);
+    }
+
+    @Test public void f19_5_이름_모르는_곡은_뒤에_재생_횟수_순() throws Exception {
+        Track known = track("아무 곡", "/m/1.mp3", 90_000);
+        scan(known);
+        // 본 곡 기록이 생기기 전에 빠진 곡: 기록(meta)만 있고 이름이 없다
+        List<Track> ghosts = new ArrayList<>();
+        for (String k : new String[]{"ghost1", "ghost2"}) { Track g = new Track(); g.id = k; g.addedAt = 1; ghosts.add(g); }
+        db.assignNumbers(ghosts);
+        db.recordPlay("ghost2", 1000, true);
+        Track now = track("새 곡", "/m/new.mp3", 200_000);
+        scan(now);
+
+        org.json.JSONArray a = missing(now);
+        assertEquals(List.of(known.id, "ghost2", "ghost1"), ids(a));
+        assertTrue(a.getJSONObject(0).getBoolean("known"));
+        assertEquals("아무 곡", a.getJSONObject(0).getString("title"));
+        assertFalse(a.getJSONObject(1).getBoolean("known"));
+        assertFalse(a.getJSONObject(1).has("title"));
+        assertEquals(1, a.getJSONObject(1).getInt("plays"));
+        assertTrue(a.getJSONObject(1).getInt("n") > 0);
+    }
+
+    @Test public void f19_5_지금_있는_곡과_자기_자신은_목록에_없다() throws Exception {
+        Track a = track("하나", "/m/1.mp3", 200_000), b = track("둘", "/m/2.mp3", 200_000);
+        scan(a, b);
+        java.util.Set<String> present = new java.util.HashSet<>(List.of(a.id, b.id));
+        assertEquals(0, Library.missingFor(a, present, db.allMeta(), db.seen()).length());
+    }
+
+    @Test public void f19_4_고른_곡의_기록을_가져오면_목록에서_사라진다() throws Exception {
+        Track old = track("예전", "/m/old.mp3", 200_000);
+        scan(old);
+        db.recordPlay(old.id, 60000, true);
+        int no = db.allMeta().get(old.id).no;
+        Track now = track("새 이름", "/m/elsewhere/new.mp3", 200_000);
+        scan(now);
+        assertEquals(List.of(old.id), ids(missing(now)));
+
+        assertTrue(db.mergeRecords(old.id, now.id)); // Library.adopt가 부르는 것
+        assertEquals(no, db.allMeta().get(now.id).no);
+        assertEquals(1, db.allMeta().get(now.id).plays);
+        assertEquals(0, missing(now).length());
+    }
+
+    @Test public void 비슷한_글_비교() {
+        assertEquals(1.0, Library.textSim("Hello, World", "hello world"), 1e-9);
+        assertEquals(0.8, Library.textSim("봄날", "봄날 (Live)"), 1e-9);
+        assertEquals(0.0, Library.textSim("", "x"), 1e-9);
+        assertTrue(Library.textSim("사랑의 노래", "사랑 노래") > Library.textSim("사랑의 노래", "이별"));
+    }
+
     @Test public void 본_곡_기록에는_마지막_경로와_이름이_남는다() {
         Track t = track("제목", "/storage/emulated/0/Music/a.mp3", 200_000);
         scan(t);

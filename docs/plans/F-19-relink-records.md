@@ -19,7 +19,7 @@
 - [x] F-19.2 둘 다 기록이 있으면 합치기
 - [x] F-19.3 경로가 다르면 자동으로 잇지 않음
 - [ ] F-19.4 빠진 곡의 기록을 직접 가져오기
-- [ ] F-19.5 고를 곡 찾기
+- [x] F-19.5 고를 곡 찾기
 - 사람 확인으로 보낼 `(수동)` 시나리오: 없음. 다만 실제 폰에서 태그 편집 앱으로 고친 뒤 다시 스캔하는 확인은 사람 확인에 둔다
 
 ## 현재 상태 (Explore 결과)
@@ -39,7 +39,7 @@
 1. [x] ADR-0006 「태그가 바뀐 곡은 파일 경로 기록으로 찾아 기록을 옮긴다」 작성 (키 방식은 그대로, `seen` 테이블 추가, 합치는 규칙은 SPEC F-19 참조)
 2. [x] `Db`: v10에 `seen` 테이블, `mergeRecords(oldKey, newKey)` 한 트랜잭션 — `meta` 합치기(SPEC 규칙), `month_plays`·`hour_plays` 더하기, `lyrics`·`lyrics_rejected` 예전 우선, `playlists.items` 키 바꾸기(한 테이프에 둘 다 있으면 예전 자리만), 옛 키 행 지우기. 시험: DbTest `f19_2_*` (F-19.2)
 3. [x] `Library`: 스캔 결과로 `seen` 갱신, 자동 잇기 짝을 고르는 순수 함수 `relinkPairs(현재 곡, seen, meta)` → `assignNumbers` 전에 `mergeRecords`. 시험: `f19_1_*`(같은 경로 → 이어짐, 번호 유지), `f19_3_*`(다른 경로 → 새 번호, 옛 기록 남음), 옛 키가 아직 있으면 잇지 않음 (F-19.1, F-19.3)
-4. [ ] 빠진 곡 목록과 비슷한 순서: `Library.missingFor(id)` — 길이 차이·제목/아티스트 비슷함으로 점수, 이름 모르는 곡은 뒤로. API `GET /api/track/<id>/missing`, `POST /api/track/<id>/adopt {from}` (dataVer 올림). 시험: 순서 규칙 단위 시험 (F-19.5)
+4. [x] 빠진 곡 목록과 비슷한 순서: `Library.missingFor(id)` — 길이 차이·제목/아티스트 비슷함으로 점수, 이름 모르는 곡은 뒤로. API `GET /api/track/<id>/missing`, `POST /api/track/<id>/adopt {from}` (dataVer 올림). 시험: 순서 규칙 단위 시험 (F-19.5)
 5. [ ] 화면: `js/api.js`에 두 요청, `trackMenu`에 「예전 곡의 기록 가져오기」, 고르는 창(목록·검색·빈 목록 안내·확인 후 합치기). `tests/fake/mock.js`에 두 요청. 시험: ui_smoke 「F-19.4 예전 곡의 기록 가져오기」, 「F-19.5 빠진 곡 없음 안내」
 6. [ ] 문서: README 「구조」, overview 데이터 모델(`seen`), CHANGELOG `[Unreleased]`, SPEC F-19 Done
 
@@ -66,4 +66,6 @@
 - 결정: 받아 둔 가사와 되돌린 가사는 한 묶음으로 본다 — 예전 곡에 어느 하나라도 있으면 예전 곡 쪽을 쓴다. `lyr_lang`(가사로 짐작한 언어)도 가사를 따라 예전 우선
 - 완료: 3단계 `Library.relink`(스캔 때 자동 잇기)·`Db.seen`/`updateSeen` + `RelinkTest` 7개 (F-19.1, F-19.3)
 - 결정(내부 구현): 자동 잇기는 경로 비교를 `PlaylistImport.normPath`로 하고, 길이 차이가 2초 넘으면 잇지 않는다 — 지운 파일과 같은 이름으로 다른 곡을 받은 경우를 거르기 위해. 걸러진 곡은 F-19.4로 직접 이을 수 있다
-- 다음 할 일: 4단계 빠진 곡 목록 순서(`missingFor`)와 API (F-19.5)
+- 완료: 4단계 `Library.missingFor`·`adopt`, API `GET /api/track/<id>/missing`·`POST /api/track/<id>/adopt` + `RelinkTest` f19_5·f19_4 (DB 쪽) 5개
+- 결정(내부 구현): 순서 점수는 길이(2초 안 3점, 10초 안 1.5점, 30초 안 0.5점) + 제목 3 · 아티스트 2 · 앨범 1 × 비슷한 정도(같음 1, 품음 0.8, 그 외 두 글자 묶음 겹침). 태그만 고치면 길이는 그대로라 길이가 같은 곡이 제목만 비슷한 곡보다 위에 온다. 검색은 화면에서 거른다
+- 다음 할 일: 5단계 화면(`api.js`, `trackMenu`, 고르는 창, mock, ui_smoke) (F-19.4)
