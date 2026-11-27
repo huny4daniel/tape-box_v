@@ -67,7 +67,7 @@
 - JS: 빌드·모듈 없이 `index.html`의 `<script>` 순서대로 읽는 IIFE + `"use strict"`. 새 파일은 `index.html`과 (규칙 파일이면) `tests/model_test.js`의 읽기 목록에 함께 넣는다.
 - 화면 문구·주석·시험 이름은 한국어, 쉬운 말로 쓴다.
 - 오류 처리: 폰에 닿지 않는 경우(연결 끊김)를 정상 경로로 다룬다. 예외를 조용히 삼키지 않는다.
-- 테스트: 화면 규칙은 `tests/model_test.js`(node vm), 화면 동작은 `tests/ui_smoke.py`(가짜 API + playwright), 폰 DB 규칙은 `android/app/src/test`(Robolectric).
+- 테스트: 화면 규칙은 `tests/model_test.js`(node vm), 화면 동작은 `tests/ui_smoke.py`(가짜 API + playwright), 폰 DB 규칙은 `android/app/src/test`(Robolectric). 시나리오를 확인하는 시험은 이름 앞에 시나리오 ID를 붙인다 — `test('F-03.2 …')`(node), `test_f03_2_…`(Python), `fun f03_2_…()`(Kotlin). 이름에 넣기 어려우면 주석 `// F-03.2`. spec-coverage가 이 ID로 시험 없는 시나리오를 찾는다.
 - 문서: 기능·구조가 바뀌면 README.md의 「구조」 설명도 함께 고친다.
 - 주석: 무엇을 하는지가 아니라 왜 그렇게 하는지를 적는다.
 

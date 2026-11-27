@@ -1,6 +1,6 @@
 # 템플릿 업데이트
 
-이 프로젝트를 만든 템플릿([huny4daniel/huny4daniels-TEMPLATE](https://github.com/huny4daniel/huny4daniels-TEMPLATE))이 갱신되면, 프로젝트에서 `/adopt`를 실행해 반영한다 (업데이트 모드). copier·cruft 같은 템플릿 도구와 같은 방식이다: **적용한 템플릿 버전을 기록해 두고, 그 이후 템플릿에서 바뀐 부분만 가져온다.**
+이 프로젝트를 만든 템플릿(`.template-version`의 `repo=`가 가리키는 저장소, 기본은 [huny4daniel/huny4daniels-TEMPLATE](https://github.com/huny4daniel/huny4daniels-TEMPLATE))이 갱신되면, 프로젝트에서 `/adopt`를 실행해 반영한다 (업데이트 모드). copier·cruft 같은 템플릿 도구와 같은 방식이다: **적용한 템플릿 버전을 기록해 두고, 그 이후 템플릿에서 바뀐 부분만 가져온다.**
 
 `/adopt`는 실행 시점의 최신 템플릿에 있는 이 문서를 기준으로 동작한다. 아래 목록을 고치면 다음 업데이트부터 반영된다.
 
@@ -14,6 +14,7 @@ scale=full   # 또는 lite (1단계에서 정함)
 ```
 
 - 새 프로젝트 생성(`/adopt` 새 프로젝트 모드, `new-project.ps1`)과 기존 프로젝트 도입 때 자동으로 만든다. GitHub "Use this template"으로 만든 경우 0단계에서 만든다.
+- `repo=`는 프로젝트를 만든 템플릿 저장소다. 템플릿을 포크해 쓰면 포크 주소가 들어가고, 업데이트 확인과 `/adopt` 업데이트 모드는 이 저장소를 받는다.
 - 업데이트를 반영할 때마다 갱신한다. 사람이 고치지 않는다.
 
 ## 파일 소유 구분
@@ -44,8 +45,14 @@ scale=full   # 또는 lite (1단계에서 정함)
 6. 승인되면 `docs/template-update-<최신 짧은 SHA>` 브랜치에서 적용 → `.template-version` 갱신 → 커밋 → PR (.claude/process/git-flow.md). 훅이 바뀌었으면 셸 명령 하나로 훅 동작을 확인한다.
 7. STATUS.md 결정 기록에 "템플릿 업데이트 <기준>→<최신>"을 남긴다.
 
-기준 커밋을 알 수 없으면(`.template-version` 없음) 템플릿 소유 파일을 최신과 파일 단위로 비교해 다른 것을 모두 보여주고, 하나씩 교체 여부를 [질문]한다. 끝나면 `.template-version`을 만든다.
+**기준 커밋이 템플릿 이력에 없을 때** (템플릿 이력이 다시 쓰여 SHA가 바뀐 경우 등) 바로 파일 단위 질문으로 가지 않고, 먼저 내용으로 기준을 찾는다:
+
+1. 템플릿 `main`의 최근 커밋(`date=` 전후부터)마다, 프로젝트에 있는 템플릿 소유 파일(`checks.env` 제외) 중 그 커밋의 파일과 내용이 같은 것의 수를 센다 — `git hash-object <프로젝트 파일>`과 `git rev-parse <커밋>:<파일>` 비교.
+2. 모두 일치하는 커밋이 있으면 그중 가장 새 것을 기준으로 쓴다. 없으면 가장 많이 일치하는 커밋을 후보로 둔다(일치하지 않는 파일은 프로젝트에서 고친 것으로 보고 3-way 병합).
+3. 찾은 기준과 일치 수(예: `5d6327f 44/44`)를 5번 요약에 함께 보여주고, 승인되면 그대로 위 절차를 밟는다.
+
+`.template-version`이 없거나 위 방법으로도 후보가 없으면(일치하는 파일이 절반 미만) 템플릿 소유 파일을 최신과 파일 단위로 비교해 다른 것을 모두 보여주고, 하나씩 교체 여부를 [질문]한다. 끝나면 `.template-version`을 만든다.
 
 ## 업데이트 알림
 
-`/next`는 `.template-version`이 있으면 하루 한 번 최신 템플릿 커밋을 확인하고(`gh api repos/<repo>/commits/main --jq .sha`, 확인 날짜는 `.claude/.template-check`에 기록, git 제외), 더 새로우면 업데이트를 한 줄로 [제안]한다. 진행 중인 작업이 있으면 그 작업이 끝난 뒤로 미룬다.
+`/next`는 `.template-version`이 있으면 하루 한 번 최신 템플릿 커밋을 확인하고(`git ls-remote https://github.com/<repo>.git refs/heads/main`, 확인 날짜는 `.claude/.template-check`에 기록, git 제외), 더 새로우면 업데이트를 한 줄로 [제안]한다. 진행 중인 작업이 있으면 그 작업이 끝난 뒤로 미룬다.
