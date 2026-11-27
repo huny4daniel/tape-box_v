@@ -89,6 +89,7 @@ function devWatch() {
   loop();
 }
 async function boot() {
+  if (window.Mini && Mini.view) return Mini.startView(); // PC 미니 재생바 창: 본 창의 모습만 비추고 재생기·라이브러리는 띄우지 않는다
   try {
     const st = await API.status();
     L.debug = !!st.debug;

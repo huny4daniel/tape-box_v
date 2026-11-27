@@ -231,9 +231,10 @@ function setStatus(msg, sub, busy, act){document.getElementById('msg').textConte
 
 
 class Finder:
-    def __init__(self, window, relay):
+    def __init__(self, window, relay, on_page=None):
         self.window = window
         self.relay = relay
+        self.on_page = on_page  # 폰 화면을 띄울 때 (미니 창도 같은 화면을 열어 둔다)
         self.trust = threading.Event()  # 인증서가 바뀐 폰을 믿겠다고 눌렀다
         self.wake = threading.Event()   # 주소를 직접 넣었다 → 훑기·기다리기를 멈추고 그 주소부터
         self.manual = None
@@ -326,6 +327,8 @@ class Finder:
                 save_config(cfg)
                 self.relay.set_target(host, PORT, fp)
                 self.window.load_url(self.relay.url)
+                if self.on_page:
+                    self.on_page(self.relay.url)
                 return self._keep(cfg)
 
             if state is None and host:
@@ -352,9 +355,11 @@ class Finder:
             self.relay.set_target(host, PORT, cfg[FP_KEY])
 
 
-# ───── 미니 재생바 (F-20, ADR-0007) ─────
-MINI_SIZE = (400, 150)  # 가로 막대. 96dpi 기준 (화면 배율만큼 키운다)
+# ───── 미니 재생바 (F-20, ADR-0008) ─────
+MINI_SIZE = (400, 164)  # 가로 막대. 96dpi 기준 (화면 배율만큼 키운다)
 MINI_MARGIN = 16        # 작업 영역 오른쪽 아래에서 띄우는 거리
+SNAP_DIST = 28          # 가장자리에서 이만큼 안으로 오면 달라붙는다 (F-20.6)
+HANDLE_SIZE = (26, 84)  # 접어 둘 때 가장자리의 손잡이: 두께, 길이 (F-20.7)
 
 
 def mini_pos(work, size, margin):
@@ -369,8 +374,69 @@ def clamp_pos(pos, work, size):
     return (min(max(pos[0], x), x + w - size[0]), min(max(pos[1], y), y + h - size[1]))
 
 
+def snap_pos(pos, size, work, margin=MINI_MARGIN, dist=SNAP_DIST):
+    """가장자리 가까이 오면 가장자리에서 margin만큼 떨어진 자리에 붙인다. 구석이면 두 변 모두 (F-20.6)"""
+    x, y = clamp_pos(pos, work, size)
+    wx, wy, ww, wh = work
+    left, right = wx + margin, wx + ww - margin - size[0]
+    top, bottom = wy + margin, wy + wh - margin - size[1]
+    if abs(x - left) <= dist:
+        x = left
+    elif abs(x - right) <= dist:
+        x = right
+    if abs(y - top) <= dist:
+        y = top
+    elif abs(y - bottom) <= dist:
+        y = bottom
+    return x, y
+
+
+def nearest_edge(rect, work):
+    """창(x, y, 폭, 높이)에서 가장 가까운 화면 가장자리"""
+    x, y, w, h = rect
+    wx, wy, ww, wh = work
+    d = {"left": x - wx, "right": wx + ww - (x + w), "top": y - wy, "bottom": wy + wh - (y + h)}
+    return min(d, key=d.get)
+
+
+def handle_rect(edge, rect, work, size):
+    """손잡이 자리: 그 가장자리에 붙이고, 미니가 있던 높이(또는 가로 위치)에 맞춘다 (F-20.7)"""
+    x, y, w, h = rect
+    wx, wy, ww, wh = work
+    thick, long = size
+    if edge in ("left", "right"):
+        hy = min(max(y + h // 2 - long // 2, wy), wy + wh - long)
+        return (wx if edge == "left" else wx + ww - thick, hy, thick, long)
+    hx = min(max(x + w // 2 - long // 2, wx), wx + ww - long)
+    return (hx, wy if edge == "top" else wy + wh - thick, long, thick)
+
+
+def _round_corners(hwnd, size, small=False):
+    """창 모서리를 둥글게. Windows 11은 DWM에 맡기고, 안 되면(Windows 10) 창 모양을 둥근 사각형으로 자른다"""
+    import ctypes
+    pref = ctypes.c_int(3 if small else 2)  # DWMWCP_ROUNDSMALL / DWMWCP_ROUND
+    r = ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 33, ctypes.byref(pref), 4)  # DWMWA_WINDOW_CORNER_PREFERENCE
+    # Windows 11은 둥근 창에 1px 밝은 테두리를 그린다 → 그리지 않게 (DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE)
+    none = ctypes.c_uint(0xFFFFFFFE)
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 34, ctypes.byref(none), 4)
+    if r != 0:
+        rad = 10 if small else 16
+        rgn = ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, size[0] + 1, size[1] + 1, rad, rad)
+        ctypes.windll.user32.SetWindowRgn(ctypes.c_void_p(hwnd), rgn, True)
+
+
+def _tool_window(hwnd):
+    """작업 표시줄에 올리지 않는다 (본 창이 이미 있다). 창을 띄우기 전에 창 속성만 바꾼다.
+    WinForms의 ShowInTaskbar는 창 핸들을 새로 만들어, 그 안의 WebView2 화면이 떨어져 나가 아무것도 그려지지 않는다"""
+    import ctypes
+    u = ctypes.windll.user32
+    u.GetWindowLongW.restype = ctypes.c_long
+    ex = u.GetWindowLongW(ctypes.c_void_p(hwnd), -20)  # GWL_EXSTYLE
+    u.SetWindowLongW(ctypes.c_void_p(hwnd), -20, (ex | 0x80) & ~0x40000)  # WS_EX_TOOLWINDOW 켜고 WS_EX_APPWINDOW 끄기
+
+
 def _work_area():
-    """작업 표시줄을 뺀 주 화면. Windows가 아니면 첫 화면 전체"""
+    """작업 표시줄을 뺀 주 화면 (실제 픽셀). Windows가 아니면 첫 화면 전체"""
     if os.name == "nt":
         try:
             import ctypes
@@ -385,146 +451,383 @@ def _work_area():
 
 
 class _WinForm:
-    """Windows 창 객체(WinForms)로 테두리·최소 크기·자리를 바꾼다. pywebview는 테두리 없는 창을 만들 때만 정할 수 있어서다.
-    크기·자리는 모두 실제 화면 픽셀로 다룬다 (pywebview의 x·y·width는 화면 배율에 따라 단위가 섞인다)"""
+    """작은 창(미니·손잡이)의 크기·자리를 Windows 창 객체(WinForms)로 실제 픽셀 단위로 다룬다.
+    pywebview는 테두리 없는 창을 테두리 몫만큼 작게 만들고, move·x·y의 단위가 화면 배율에 따라 섞여 작업 영역(실제 픽셀)에 맞추기 어렵다"""
 
     def __init__(self, form):
         from System import Func, Type
         from System.Drawing import Point, Rectangle, Size
-        from System.Windows.Forms import FormBorderStyle, FormWindowState, Screen
+        from System.Windows.Forms import Screen
         self.form, self.Func, self.Type = form, Func, Type
-        self.Point, self.Rectangle, self.Size = Point, Rectangle, Size
-        self.Border, self.State, self.Screen = FormBorderStyle, FormWindowState, Screen
-        self.saved = None
+        self.Point, self.Rectangle, self.Size, self.Screen = Point, Rectangle, Size, Screen
+        self._styled = False
 
     def _ui(self, f):
         out = []
         self.form.Invoke(self.Func[self.Type](lambda: out.append(f())))
         return out[0] if out else None
 
-    def _k(self):
-        return self.form.DeviceDpi / 96.0
+    def k(self):
+        return self._ui(lambda: self.form.DeviceDpi / 96.0)
 
-    def enter(self):
+    def rect(self):
+        b = self._ui(lambda: self.form.Bounds)
+        return b.X, b.Y, b.Width, b.Height
+
+    def set_rect(self, x, y, w, h):
         def f():
-            fm = self.form
-            normal = fm.RestoreBounds if fm.WindowState != self.State.Normal else fm.Bounds
-            self.saved = (normal, fm.MinimumSize, fm.FormBorderStyle)
-            fm.WindowState = self.State.Normal
-            fm.FormBorderStyle = getattr(self.Border, "None")
-            fm.MinimumSize = self.Size(0, 0)
-            k = self._k()
-            size = (int(MINI_SIZE[0] * k), int(MINI_SIZE[1] * k))
-            a = self.Screen.FromRectangle(normal).WorkingArea
-            x, y = mini_pos((a.X, a.Y, a.Width, a.Height), size, int(MINI_MARGIN * k))
-            fm.Bounds = self.Rectangle(x, y, size[0], size[1])
-            fm.TopMost = True
+            self.form.MinimumSize = self.Size(0, 0)
+            self.form.Bounds = self.Rectangle(int(x), int(y), int(w), int(h))
         self._ui(f)
 
-    def leave(self):
-        def f():
-            fm = self.form
-            fm.TopMost = False
-            if self.saved:
-                bounds, min_size, border = self.saved
-                fm.FormBorderStyle = border
-                fm.MinimumSize = min_size
-                fm.Bounds = bounds
-        self._ui(f)
+    def _area(self, a):
+        return a.X, a.Y, a.Width, a.Height
 
-    def move(self, dx, dy):
-        def f():
-            fm, k = self.form, self._k()
-            a = self.Screen.FromControl(fm).WorkingArea
-            x, y = clamp_pos((fm.Left + int(dx * k), fm.Top + int(dy * k)), (a.X, a.Y, a.Width, a.Height), (fm.Width, fm.Height))
-            fm.Location = self.Point(x, y)
-        self._ui(f)
+    def work_at(self, x, y):
+        return self._area(self._ui(lambda: self.Screen.FromPoint(self.Point(int(x), int(y))).WorkingArea))
 
-    def restore(self):
-        self._ui(lambda: setattr(self.form, "WindowState", self.State.Normal))
+    def primary_work(self):
+        return self._area(self._ui(lambda: self.Screen.PrimaryScreen.WorkingArea))
+
+    def style(self, size, small=False):
+        """처음 한 번 (창을 띄우기 전): 작업 표시줄에서 빼고 모서리를 둥글게"""
+        if self._styled:
+            return
+        self._styled = True
+        try:
+            hwnd = self._ui(lambda: int(self.form.Handle.ToInt64()))
+            _tool_window(hwnd)
+            _round_corners(hwnd, size, small)
+        except Exception as e:
+            print("미니 창 꾸미기 실패:", e, file=sys.stderr)
 
 
 class _Generic:
-    """WinForms가 없을 때 (시험의 가짜 창 등): pywebview 기능만으로. 테두리는 그대로 둔다"""
+    """WinForms가 없을 때 (시험의 가짜 창 등): pywebview 기능만으로"""
 
-    def __init__(self, window, work_area):
-        self.w, self.work_area, self.saved = window, work_area, None
+    def __init__(self, window, work_area, size):
+        self.w, self.work_area, self.size = window, work_area, size
 
-    def enter(self):
-        w = self.w
-        w.restore()
-        self.saved = (w.x, w.y, w.width, w.height)
-        w.resize(*MINI_SIZE)
-        w.move(*mini_pos(self.work_area(), MINI_SIZE, MINI_MARGIN))
-        w.on_top = True
+    def k(self):
+        return 1.0
 
-    def leave(self):
-        w = self.w
-        w.on_top = False
-        if self.saved:
-            x, y, width, height = self.saved
-            w.resize(width, height)
-            w.move(x, y)
+    def rect(self):
+        return self.w.x, self.w.y, self.size[0], self.size[1]
 
-    def move(self, dx, dy):
-        w = self.w
-        w.move(*clamp_pos((w.x + dx, w.y + dy), self.work_area(), MINI_SIZE))
+    def set_rect(self, x, y, w, h):
+        self.size = (w, h)
+        self.w.resize(w, h)
+        self.w.move(x, y)
 
-    def restore(self):
-        self.w.restore()
+    def work_at(self, x, y):
+        return self.work_area()
+
+    def primary_work(self):
+        return self.work_area()
+
+    def style(self, size, small=False):
+        pass
+
+
+class _WebHandle:
+    """손잡이를 pywebview 창(HANDLE_HTML)으로 — WinForms가 없을 때와 시험에서. 반투명은 하지 않는다"""
+
+    def __init__(self, window, shape):
+        self.w, self.shape = window, shape
+
+    def place(self, rect, edge):
+        self.shape.style(rect[2:], small=True)
+        self.shape.set_rect(*rect)
+        try:
+            self.w.evaluate_js(f"setEdge({json.dumps(edge)})")
+        except Exception as e:
+            print("손잡이 화살표:", e, file=sys.stderr)
+
+    def show(self):
+        self.w.show()
+
+    def hide(self):
+        self.w.hide()
+
+    def destroy(self):
+        self.w.destroy()
+
+
+class _NativeHandle:
+    """접어 둘 때 가장자리의 손잡이 (F-20.7)를 WinForms 창으로 직접 그린다.
+    WebView2는 반투명(layered) 창에서 그려지지 않으므로 웹 화면 없이 반투명한 바탕에 화살표만 그린다"""
+
+    OPACITY, HOVER = 0.78, 0.95
+
+    def __init__(self, owner, on_click):
+        from System import Func, Type
+        from System.Drawing import Color, Pen, Point, Rectangle, Size
+        from System.Drawing.Drawing2D import LineCap, SmoothingMode
+        from System.Windows.Forms import Cursors, Form, FormBorderStyle, FormStartPosition
+        self.owner, self.Func, self.Type = owner, Func, Type
+        self.Rectangle, self.Size, self.Point = Rectangle, Size, Point
+        self.edge = "right"
+        self._rect = None
+
+        def make():
+            f = Form()
+            f.FormBorderStyle = getattr(FormBorderStyle, "None")
+            f.ShowInTaskbar = False  # 웹 화면이 없어 핸들이 새로 만들어져도 괜찮다
+            f.TopMost = True
+            f.StartPosition = FormStartPosition.Manual
+            f.BackColor = Color.FromArgb(58, 53, 47)  # 어두운 바탕 위에서도 보이게 조금 밝은 회갈색
+            f.Opacity = self.OPACITY
+            f.Cursor = Cursors.Hand
+            f.Text = APP_TITLE + " 손잡이"
+
+            def paint(sender, e):
+                # 화살표는 화면 안쪽(미니가 다시 나올 쪽)을 가리킨다
+                g, w, h = e.Graphics, f.ClientSize.Width, f.ClientSize.Height
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                k = f.DeviceDpi / 96.0
+                pen = Pen(Color.FromArgb(244, 239, 232), 3.2 * k)
+                pen.StartCap = pen.EndCap = LineCap.Round
+                cx, cy, a = w / 2, h / 2, 5 * k
+                pts = {"right": [(cx + a / 2, cy - a), (cx - a / 2, cy), (cx + a / 2, cy + a)],
+                       "left": [(cx - a / 2, cy - a), (cx + a / 2, cy), (cx - a / 2, cy + a)],
+                       "bottom": [(cx - a, cy + a / 2), (cx, cy - a / 2), (cx + a, cy + a / 2)],
+                       "top": [(cx - a, cy - a / 2), (cx, cy + a / 2), (cx + a, cy - a / 2)]}[self.edge]
+                for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+                    g.DrawLine(pen, float(x1), float(y1), float(x2), float(y2))
+                pen.Dispose()
+
+            def click(sender, e):
+                threading.Thread(target=on_click, daemon=True).start()  # 창 스레드를 붙잡지 않게
+
+            def enter(sender, e):
+                f.Opacity = self.HOVER
+
+            def leave(sender, e):
+                f.Opacity = self.OPACITY
+            f.Paint += paint
+            f.Click += click
+            f.MouseEnter += enter
+            f.MouseLeave += leave
+            f.Handle  # 창 핸들을 지금 만들어 둔다 (이후 이 창으로 Invoke하려면 핸들이 있어야 한다)
+            return f
+        self.form = self._ui(make)
+
+    def _ui(self, f):
+        # 만든 뒤에는 손잡이 자신의 창으로 (본 창이 먼저 닫혀도 닫을 수 있게)
+        out = []
+        (getattr(self, "form", None) or self.owner).Invoke(self.Func[self.Type](lambda: out.append(f())))
+        return out[0] if out else None
+
+    def place(self, rect, edge):
+        self.edge, self._rect = edge, rect
+
+        def f():
+            fm = self.form
+            fm.MinimumSize = self.Size(0, 0)
+            fm.Invalidate()
+            return int(fm.Handle.ToInt64())
+        hwnd = self._ui(f)
+        # WinForms는 창 폭을 Windows의 최소 폭(약 136px)보다 작게 두지 않는다 → 크기·자리는 Windows 함수로 직접
+        import ctypes
+        ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(hwnd), None, int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3]), 0x0010 | 0x0004)  # NOACTIVATE | NOZORDER
+        try:
+            _round_corners(hwnd, rect[2:], small=True)
+        except Exception as e:
+            print("손잡이 모서리:", e, file=sys.stderr)
+
+    def show(self):
+        def f():
+            self.form.Show()
+            self.form.TopMost = True
+        self._ui(f)
+        if self._rect:  # 처음 보일 때 WinForms가 크기를 다시 맞추므로 한 번 더
+            self.place(self._rect, self.edge)
+
+    def hide(self):
+        self._ui(lambda: self.form.Hide())
+
+    def destroy(self):
+        if self.form.IsDisposed or not self.form.IsHandleCreated:
+            return
+        try:
+            self.form.BeginInvoke(self.Func[self.Type](lambda: self.form.Close()))
+        except Exception:
+            pass  # 프로그램이 끝나는 중이라 창 스레드가 이미 없다 → 손잡이 창도 함께 사라진다
 
 
 class Mini:
-    """창을 내리면 (화면에 지금 곡이 있을 때) 본 창을 미니 재생바로 바꾸고, 카세트를 누르면 되돌린다"""
+    """본 창(main)·미니 창(view)·손잡이 창(handle) 중 하나만 보이게 한다 (F-20).
+    본 창을 내리면 (지금 곡이 있을 때) 미니를 오른쪽 아래에 띄우고, 카세트를 누르거나 본 창을 다시 열면 숨긴다.
+    미니를 접으면 가장 가까운 가장자리에 손잡이만 남는다. 재생기는 본 창에만 있으므로
+    미니가 보이는 동안 본 창의 모습·상태를 미니로, 미니에서 누른 것을 본 창으로 넘긴다"""
 
-    def __init__(self, window, work_area=None):
-        self.window = window
-        self.active = False
-        self._lock = threading.Lock()
+    def __init__(self, main, view, handle=None, work_area=None, make_handle=None):
+        self.main, self.view, self.handle = main, view, handle
+        self._make_handle = make_handle  # Windows: 손잡이를 처음 접을 때 WinForms 창으로 만든다
+        self._h = None
+        self.shown = False    # 본 창이 내려가 있고 미니(또는 손잡이)가 나와 있다
+        self.tucked = False   # 미니를 접어 손잡이만 보인다
+        self._lock = threading.RLock()
         self._work_area = work_area or _work_area
-        self._shape = None
+        self._shapes = {}
+        self._raw = None      # 끄는 동안 달라붙기 전의 자리 (붙었다가도 계속 끌면 떨어지게)
+
+    def _shape(self, w, size):
+        # 창 객체(window.native)는 창이 뜬 뒤에 생기므로 처음 쓸 때 고른다
+        if id(w) not in self._shapes:
+            shape = None
+            native = getattr(w, "native", None) if os.name == "nt" else None
+            if native is not None and hasattr(native, "ShowInTaskbar"):
+                try:
+                    shape = _WinForm(native)
+                except Exception as e:
+                    print("WinForms를 쓰지 못해 pywebview 기능만 쓴다:", e, file=sys.stderr)
+            self._shapes[id(w)] = shape or _Generic(w, self._work_area, size)
+        return self._shapes[id(w)]
 
     @property
-    def shape(self):
-        # 창 객체(window.native)는 창이 뜬 뒤에 생기므로 처음 쓸 때 고른다
-        if self._shape is None:
-            native = getattr(self.window, "native", None) if os.name == "nt" else None
-            if native is not None and hasattr(native, "FormBorderStyle"):
+    def vshape(self):
+        return self._shape(self.view, MINI_SIZE)
+
+    def _handle(self):
+        if self._h is None:
+            if self.handle is not None:
+                self._h = _WebHandle(self.handle, self._shape(self.handle, HANDLE_SIZE))
+            elif self._make_handle:
                 try:
-                    self._shape = _WinForm(native)
+                    self._h = self._make_handle(self.untuck)
                 except Exception as e:
-                    print("WinForms를 쓰지 못해 테두리를 그대로 둔다:", e, file=sys.stderr)
-            if self._shape is None:
-                self._shape = _Generic(self.window, self._work_area)
-        return self._shape
+                    print("손잡이를 만들지 못함:", e, file=sys.stderr)
+        return self._h
+
+    def load(self, url):
+        """본 창이 폰 화면을 띄울 때 미니 창도 같은 화면을 미니 모드로 열어 둔다 (쿠키를 함께 써 PIN이 필요 없다)"""
+        self.view.load_url(url + ("&" if "?" in url else "?") + "mini=1")
+
+    def _js(self, w, code):
+        try:
+            return w.evaluate_js(code)
+        except Exception as e:  # 연결 화면(폰 찾는 중)이나 아직 읽는 중에는 Mini가 없다
+            print("미니 재생바:", code[:40], e, file=sys.stderr)
+            return None
 
     def on_minimized(self):
         with self._lock:
-            if self.active:  # 미니인데 내려갔다 (Win+D 등) → 미니로 다시 보인다
-                self.shape.restore()
-                return
-            try:
-                ok = self.window.evaluate_js("Mini.can()")
-            except Exception as e:  # 연결 화면(폰 찾는 중)에는 Mini가 없다
-                print("미니 재생바 확인 실패:", e, file=sys.stderr)
-                ok = False
-            if not ok:
+            if self.shown or not self._js(self.main, "Mini.can()"):
                 return  # 곡이 없으면 보통 창처럼 내려 둔다
-            self.shape.enter()
-            self.active = True
-            self.window.evaluate_js("Mini.enter()")
+            snap = self._js(self.main, "Mini.snapshot()")
+            if not snap or self._js(self.view, f"Mini.apply({snap}), true") is not True:
+                return  # 미니 창이 아직 준비되지 않았다
+            s = self.vshape
+            k = s.k()
+            size = (int(MINI_SIZE[0] * k), int(MINI_SIZE[1] * k))
+            s.style(size)
+            s.set_rect(*mini_pos(s.primary_work(), size, int(MINI_MARGIN * k)), *size)  # 늘 오른쪽 아래에서 시작
+            self.view.show()
+            self.shown, self.tucked = True, False
+            self._js(self.main, "Mini.host(true)")
+
+    def on_restored(self):
+        """본 창이 다시 보인다 (작업 표시줄에서 열었거나 카세트를 눌렀다) → 미니·손잡이는 숨긴다"""
+        with self._lock:
+            if not self.shown:
+                return
+            self.shown = self.tucked = False
+            self._js(self.main, "Mini.host(false)")
+            self.view.hide()
+            if self._h:
+                self._h.hide()
 
     def exit(self):
-        with self._lock:
-            if not self.active:
-                return
-            self.active = False
-            self.window.evaluate_js("Mini.leave()")
-            self.shape.leave()
+        self.on_restored()
+        self.main.restore()
 
-    def move(self, dx, dy):
-        if self.active:
-            self.shape.move(dx, dy)
+    def tuck(self):
+        """미니를 접고 가장 가까운 가장자리에 손잡이만 남긴다 (F-20.7)"""
+        with self._lock:
+            h = self._handle() if self.shown and not self.tucked else None
+            if not h:
+                return
+            vs = self.vshape
+            r = vs.rect()
+            work = vs.work_at(r[0] + r[2] // 2, r[1] + r[3] // 2)
+            k = vs.k()
+            edge = nearest_edge(r, work)
+            h.place(handle_rect(edge, r, work, (int(HANDLE_SIZE[0] * k), int(HANDLE_SIZE[1] * k))), edge)
+            h.show()
+            self.view.hide()
+            self.tucked = True
+
+    def untuck(self):
+        """손잡이를 눌렀다 → 미니를 접기 전 자리에 다시 (F-20.8)"""
+        with self._lock:
+            if not self.tucked:
+                return
+            self.tucked = False
+            self._h.hide()
+            self.view.show()
+            self._js(self.main, "Mini.host(true)")  # 접힌 동안 못 받은 모습·상태를 다시 받는다
+
+    def quit(self):
+        """X: 프로그램을 끝낸다 (F-20.9). 본 창이 닫히면 미니·손잡이도 닫힌다 (close)"""
+        self.main.destroy()
+
+    def push(self, payload):
+        """본 창의 바뀐 모습·상태 (JSON 글자) → 미니"""
+        if self.shown and not self.tucked:
+            self._js(self.view, f"Mini.apply({payload})")
+
+    def cmd(self, c):
+        """미니에서 누른 것 → 본 창"""
+        act = c.get("act")
+        if act == "exit":
+            return self.exit()
+        if act == "tuck":
+            return self.tuck()
+        if act == "quit":
+            return self.quit()
+        if act == "link":  # 가수 이름 등: 본 창으로 돌아가 그 화면 (F-20.5)
+            self.exit()
+        self._js(self.main, f"Mini.cmd({json.dumps(c, ensure_ascii=False)})")
+
+    def move(self, dx, dy, first=False):
+        """끌기 (F-20.2). 가장자리 가까이 오면 달라붙는다 (F-20.6)"""
+        if not self.shown or self.tucked:
+            return
+        s = self.vshape
+        k = s.k()
+        x, y, w, h = s.rect()
+        if first or self._raw is None:
+            self._raw = [x, y]
+        self._raw[0] += dx * k
+        self._raw[1] += dy * k
+        work = s.work_at(self._raw[0] + w / 2, self._raw[1] + h / 2)  # 미니가 있는 모니터 기준
+        self._raw = list(clamp_pos((int(self._raw[0]), int(self._raw[1])), work, (w, h)))
+        nx, ny = snap_pos(tuple(self._raw), (w, h), work, int(MINI_MARGIN * k), int(SNAP_DIST * k))
+        if (nx, ny) != (x, y):
+            s.set_rect(nx, ny, w, h)
+
+    def close(self):
+        for w in (self.view, self._h or self.handle):
+            if w is None:
+                continue
+            try:
+                w.destroy()
+            except Exception as e:
+                print("미니 창 닫기:", e, file=sys.stderr)
+
+
+HANDLE_HTML = """<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1b1916;color:#f4efe8;cursor:pointer;user-select:none}
+body{display:flex;align-items:center;justify-content:center}
+body:hover{background:#2c2824}
+svg{width:18px;height:18px}
+</style></head><body title="미니 재생바 펴기" onclick="pywebview.api.mini_untuck()">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path id="a" d="M15 5l-7 7 7 7"/></svg>
+<script>
+// 화살표는 화면 안쪽(미니가 다시 나올 쪽)을 가리킨다
+function setEdge(e){document.getElementById('a').setAttribute('d',{right:'M15 5l-7 7 7 7',left:'M9 5l7 7-7 7',bottom:'M5 15l7-7 7 7',top:'M5 9l7 7 7-7'}[e]);}
+</script></body></html>"""
 
 
 class Api:
@@ -536,15 +839,26 @@ class Api:
         self._mini = None
         self._ls = LyricSync(load_config, save_config)
 
-    def mini_exit(self):
-        """미니 재생바의 카세트를 눌렀다 → 본 창으로 (F-20.3)"""
+    def mini_cmd(self, payload):
+        """미니 창에서 누른 것 (F-20.3·20.4·20.5). JS에서 부르므로 다른 스레드에서 처리한다 (JS 호출 안에서 다시 JS를 부르지 않게)"""
         if self._mini:
-            threading.Thread(target=self._mini.exit, daemon=True).start()  # JS 호출 안에서 다시 JS를 부르지 않게
+            c = json.loads(payload) if isinstance(payload, str) else payload
+            threading.Thread(target=self._mini.cmd, args=(c,), daemon=True).start()
 
-    def mini_move(self, dx, dy):
-        """미니 재생바를 끌었다 (F-20.2). dx·dy는 화면(CSS) 픽셀"""
+    def mini_push(self, payload):
+        """본 창의 바뀐 재생 상태 → 미니 창"""
         if self._mini:
-            self._mini.move(float(dx), float(dy))
+            threading.Thread(target=self._mini.push, args=(payload,), daemon=True).start()
+
+    def mini_move(self, dx, dy, first=False):
+        """미니 재생바를 끌었다 (F-20.2·20.6). dx·dy는 화면(CSS) 픽셀, first는 끌기를 막 시작했을 때"""
+        if self._mini:
+            self._mini.move(float(dx), float(dy), bool(first))
+
+    def mini_untuck(self):
+        """가장자리의 손잡이를 눌렀다 (F-20.8)"""
+        if self._mini:
+            threading.Thread(target=self._mini.untuck, daemon=True).start()
 
     def app_version(self):
         """PC 프로그램 버전 (설정 화면). 소스로 돌리면 None"""
@@ -687,11 +1001,21 @@ def main():
     window = webview.create_window(APP_TITLE, html=STATUS_HTML, width=1280, height=820,
                                    min_size=(720, 520), background_color="#0d0c0b", js_api=api)
     api._window = window
-    mini = Mini(window)
+    # 미니 재생바 (F-20): 따로 된 테두리 없는 작은 창. 처음엔 숨겨 두고 본 창을 내릴 때 띄운다
+    view = webview.create_window(APP_TITLE + " 미니", html="<!doctype html><body style='background:#0d0c0b'>", width=MINI_SIZE[0], height=MINI_SIZE[1],
+                                 frameless=True, on_top=True, resizable=False, hidden=True, background_color="#0d0c0b", js_api=api)
+    if os.name == "nt":  # 손잡이는 반투명하게 WinForms 창으로 직접 그린다 (처음 접을 때 만든다)
+        mini = Mini(window, view, make_handle=lambda on_click: _NativeHandle(window.native, on_click))
+    else:
+        handle = webview.create_window(APP_TITLE + " 손잡이", html=HANDLE_HTML, width=HANDLE_SIZE[0], height=HANDLE_SIZE[1],
+                                       frameless=True, on_top=True, resizable=False, hidden=True, background_color="#1b1916", js_api=api)
+        mini = Mini(window, view, handle)
     window.events.minimized += mini.on_minimized
+    window.events.restored += mini.on_restored
+    window.events.closed += mini.close  # 숨긴 미니 창이 남아 프로그램이 끝나지 않는 일이 없게
     api._mini = mini
     relay = phonelink.Relay(RELAY_PORT)
-    finder = Finder(window, relay)
+    finder = Finder(window, relay, on_page=mini.load)
     api._finder = finder
     # 쿠키(짝 맺은 기록)를 남기려면 private_mode를 꺼야 한다
     webview.start(lambda: threading.Thread(target=finder.run, daemon=True).start(),

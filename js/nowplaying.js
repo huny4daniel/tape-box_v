@@ -50,6 +50,18 @@ function marquee(box) {
   box.style.setProperty("--mq-d", -(over + 8) + "px");
   box.style.setProperty("--mq-t", Math.max(4, (over + 8) / 25 / 0.6).toFixed(1) + "s"); // 초당 약 25px
 }
+// 음량 막대 위에서 마우스 휠로 조절 (F-11.4): 아래 재생바·재생 화면·PC 미니 재생바 모두. 한 칸에 5%
+const VOL_STEP = 0.05;
+document.addEventListener("wheel", (e) => {
+  const r = e.target.closest && e.target.closest('[data-range="vol"], .np-vol');
+  if (!r || !e.deltaY) return;
+  e.preventDefault(); // 막대 위에서는 페이지를 스크롤하지 않는다
+  const d = e.deltaY < 0 ? VOL_STEP : -VOL_STEP;
+  if (window.Mini && Mini.view) return Mini.wheelVol(d); // 미니 창: 재생기가 없어 본 창으로 보낸다
+  if (!P) return;
+  P.volume = Math.max(0, Math.min(1, Math.round((P.volume + d) * 100) / 100));
+  $$('[data-range="vol"]').forEach((x) => { if (!x.classList.contains("drag")) setRange(x, P.volume); });
+}, { passive: false });
 function updateTime() {
   const f = P.dur ? Math.min(1, P.pos / P.dur) : 0;
   $$('[data-range="seek"]').forEach((r) => { if (!r.classList.contains("drag")) setRange(r, f); });
@@ -224,24 +236,9 @@ let lastBoxId = null;    // 상자 통째로 재생하다 꺼냈으면 그 상�
 let shelfBox = null;     // 선반에서 열어 본 상자 (null이면 맨 바깥: 상자들 + 상자 밖 테이프)
 function openFull() { if (!P.current && !npEjected) return; fp.hidden = false; npId = null; renderFull(); }
 function closeFull() { fp.classList.remove("q-open"); fp.hidden = true; fp.innerHTML = ""; npId = null; npEjected = false; }
-function renderFull() {
-  if (fp.hidden) return;
-  if (npEjected) return renderEjected();
-  const t = P.current; if (!t) return closeFull();
-  // 같은 곡이면 버튼 상태만 바꾼다 (카세트 애니메이션이 끊기지 않게)
-  if (npId === t.id) { syncFullControls(); return; }
-  npId = t.id;
-  const qTop = npQueueTop(); // 곡이 바뀌어 다시 그려도 보던 대기열 위치 그대로
-  const bg = t.albumKey ? API.artUrl(t.albumKey, 96) : "";
-  fp.innerHTML = `
-    <div class="np-bg" style="${U.phStyle(t.albumKey + t.album)}">${bg ? `<img alt="" src="${esc(bg)}" onerror="this.remove()">` : ""}</div>
-    <div class="np-top">
-      <button class="icon-btn" data-act="close-full" title="닫기"><i class="ic ic-down"></i></button>
-      <div class="ctx"></div>
-      <button class="icon-btn" data-act="more" data-id="${esc(t.id)}" title="더 보기"><i class="ic ic-more"></i></button>
-    </div>
-    <div class="np-main">
-      <section class="np-deck">
+// 재생 화면의 배경과 왼쪽 영역(카세트·제목·음량·재생 위치·단추). PC 미니 재생바(js/mini.js)도 같은 것을 받아 그린다
+const npBgHtml = (t) => { const bg = t.albumKey ? API.artUrl(t.albumKey, 96) : ""; return `<div class="np-bg" style="${U.phStyle(t.albumKey + t.album)}">${bg ? `<img alt="" src="${esc(bg)}" onerror="this.remove()">` : ""}</div>`; };
+const npDeckHtml = (t) => `
         <div class="np-tape-wrap${npMemo ? " memo" : ""}">${wellHtml("under")}${cassette(contextTape(), t, { big: true, now: true, order: tapeOrder(t), attrs: 'data-act="toggle" title="재생/일시정지"' })}
           <div class="np-memo ${memoTheme}" data-act="memo-close">${memoThemeBtn()}<div class="np-memo-page"><div data-lyr></div></div></div></div>
         <div class="np-gap"></div>
@@ -258,8 +255,24 @@ function renderFull() {
           <button class="np-play" data-act="toggle" title="재생/일시정지"><i class="ic"></i></button>
           <button class="icon-btn" data-act="next" title="다음"><i class="ic ic-next"></i></button>
           <button class="icon-btn" data-act="repeat" data-np="repeat" title="반복"><i class="ic"></i></button>
-        </div>
-      </section>
+        </div>`;
+function renderFull() {
+  if (fp.hidden) return;
+  if (npEjected) return renderEjected();
+  const t = P.current; if (!t) return closeFull();
+  // 같은 곡이면 버튼 상태만 바꾼다 (카세트 애니메이션이 끊기지 않게)
+  if (npId === t.id) { syncFullControls(); return; }
+  npId = t.id;
+  const qTop = npQueueTop(); // 곡이 바뀌어 다시 그려도 보던 대기열 위치 그대로
+  fp.innerHTML = `
+    ${npBgHtml(t)}
+    <div class="np-top">
+      <button class="icon-btn" data-act="close-full" title="닫기"><i class="ic ic-down"></i></button>
+      <div class="ctx"></div>
+      <button class="icon-btn" data-act="more" data-id="${esc(t.id)}" title="더 보기"><i class="ic ic-more"></i></button>
+    </div>
+    <div class="np-main">
+      <section class="np-deck">${npDeckHtml(t)}</section>
       <div class="np-sheet-bg" data-act="q-close"></div>
       <aside class="np-side">
         <div class="np-side-tape">${cassette(contextTape(), t, { now: true, order: tapeOrder(t), noHeart: true })}</div>

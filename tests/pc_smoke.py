@@ -22,23 +22,34 @@ class FakeEvent:
 
 
 class FakeWindow:
-    """pywebview 창 대신. 미니 재생바(F-20) 시험을 위해 크기·자리·늘 위·JS 호출을 기록한다"""
-    def __init__(self):
-        self.x, self.y, self.width, self.height, self.on_top = 100, 80, 1280, 820, False
-        self.events = types.SimpleNamespace(minimized=FakeEvent())
+    """pywebview 창 대신. 미니 재생바(F-20) 시험을 위해 보이기·자리·JS 호출을 기록한다"""
+    def __init__(self, *a, **k):
+        self.x, self.y = 100, 80
+        self.visible = not k.get("hidden", False)
+        self.events = types.SimpleNamespace(minimized=FakeEvent(), restored=FakeEvent(), closed=FakeEvent())
         self.has_track = True
         self.js = []
-    def load_url(self, url): calls.append(("load_url", url))
+        self.url = None
+    def load_url(self, url): calls.append(("load_url", url)); self.url = url
     def evaluate_js(self, code, *a, **k):
         self.js.append(code)
-        return self.has_track if code.startswith("Mini.can") else None
-    def restore(self): self.js.append("restore")
-    def resize(self, w, h): self.width, self.height = w, h
+        if code.startswith("Mini.can"):
+            return self.has_track
+        if code.startswith("Mini.snapshot"):
+            return '{"key": "t1", "html": "<div></div>"}'
+        if code.startswith("Mini.apply") and code.endswith(", true"):
+            return True
+        return None
+    def show(self): self.visible = True
+    def hide(self): self.visible = False
+    def restore(self): self.visible = True; self.js.append("restore")
     def move(self, x, y): self.x, self.y = x, y
+    def resize(self, w, h): self.size = (w, h)
+    def destroy(self): self.js.append("destroy"); self.visible = False
 
 
 wv = types.ModuleType("webview")
-wv.create_window = lambda *a, **k: (calls.append(("create_window", a[0] if a else k.get("title"))), FakeWindow())[1]
+wv.create_window = lambda *a, **k: (calls.append(("create_window", a[0] if a else k.get("title"))), FakeWindow(**k))[1]
 wv.start = lambda *a, **k: calls.append(("start", sorted(k)))
 sys.modules["webview"] = wv
 if importlib.util.find_spec("psutil") is None:  # 네트워크 주소를 읽는 데만 쓴다. 없으면 빈 값으로
@@ -72,27 +83,84 @@ def check_parse_addr(tp):
 
 
 def check_mini(tp):
-    """F-20 미니 재생바: 창 크기·자리 바꾸기 (WinForms가 없는 가짜 창에서는 pywebview 기능만으로)"""
+    """F-20 미니 재생바: 본 창과 미니 창 중 하나만 보이게, 오른쪽 아래에 띄우기, 끌기, 되돌리기"""
     work = (0, 0, 1920, 1040)  # 작업 표시줄을 뺀 화면
-    assert tp.mini_pos(work, (480, 150), 16) == (1920 - 480 - 16, 1040 - 150 - 16)
-    assert tp.clamp_pos((-50, 2000), work, (480, 150)) == (0, 1040 - 150)  # F-20.2 화면 밖으로 나가지 않음
-    w = FakeWindow()
-    m = tp.Mini(w, work_area=lambda: work)
-    w.events.minimized += m.on_minimized
-    w.has_track = False
-    w.events.minimized.fire()
-    assert not m.active and (w.width, w.height) == (1280, 820), "곡이 없는데 미니로 바뀜"
-    w.has_track = True
-    w.events.minimized.fire()  # F-20.1
-    assert m.active and w.on_top and (w.width, w.height) == tp.MINI_SIZE, (w.width, w.height, w.on_top)
-    assert (w.x, w.y) == tp.mini_pos(work, tp.MINI_SIZE, tp.MINI_MARGIN) and "restore" in w.js and "Mini.enter()" in w.js
-    m.move(-5000, 0)  # F-20.2
-    assert (w.x, w.y) == (0, tp.mini_pos(work, tp.MINI_SIZE, tp.MINI_MARGIN)[1]), (w.x, w.y)
-    m.exit()  # F-20.3
-    assert not m.active and not w.on_top and (w.x, w.y, w.width, w.height) == (100, 80, 1280, 820) and "Mini.leave()" in w.js
-    m.move(10, 10)
-    assert (w.x, w.y) == (100, 80), "미니가 아닐 때 창이 움직임"
-    print("  ok  F-20.1·F-20.2·F-20.3 미니 재생바 창 바꾸기")
+    assert tp.mini_pos(work, (400, 164), 16) == (1920 - 400 - 16, 1040 - 164 - 16)
+    assert tp.clamp_pos((-50, 2000), work, (400, 164)) == (0, 1040 - 164)  # F-20.2 화면 밖으로 나가지 않음
+    main, view = FakeWindow(), FakeWindow(hidden=True)
+    m = tp.Mini(main, view, work_area=lambda: work)
+    main.events.minimized += m.on_minimized
+    main.events.restored += m.on_restored
+    m.load("http://127.0.0.1:8662/")
+    assert view.url == "http://127.0.0.1:8662/?mini=1", view.url
+    main.visible = False
+    main.has_track = False
+    main.events.minimized.fire()
+    assert not view.visible, "곡이 없는데 미니를 띄움"
+    main.has_track = True
+    main.events.minimized.fire()  # F-20.1
+    assert view.visible and not main.visible and m.shown, "내렸는데 미니가 안 뜸"
+    assert (view.x, view.y) == tp.mini_pos(work, tp.MINI_SIZE, tp.MINI_MARGIN) and "Mini.host(true)" in main.js
+    m.push('{"playing": true}')
+    assert view.js[-1] == 'Mini.apply({"playing": true})'
+    m.cmd({"act": "next"})  # F-20.4 미니에서 누른 것은 본 창으로
+    assert main.js[-1] == 'Mini.cmd({"act": "next"})' and view.visible
+    m.move(-5000, 0, True)  # F-20.2 화면 끝까지 끌면 (F-20.6 자석으로 가장자리에서 16px)
+    assert (view.x, view.y) == (tp.MINI_MARGIN, tp.mini_pos(work, tp.MINI_SIZE, tp.MINI_MARGIN)[1]), (view.x, view.y)
+    m.cmd({"act": "exit"})  # F-20.3 카세트 → 본 창, 미니는 숨김
+    assert main.visible and not view.visible and not m.shown and "Mini.host(false)" in main.js
+    main.events.minimized.fire()
+    main.visible = True
+    main.events.restored.fire()  # 작업 표시줄에서 본 창을 열어도 미니는 숨김 (둘이 함께 보이지 않게)
+    assert not view.visible and not m.shown
+    main.events.minimized.fire()
+    m.cmd({"act": "link", "href": "#/artist/A"})  # F-20.5 본 창으로 돌아가 그 화면
+    assert main.visible and not view.visible and main.js[-1] == 'Mini.cmd({"act": "link", "href": "#/artist/A"})'
+    print("  ok  F-20.1~F-20.5 미니 재생바 창 전환")
+
+    # F-20.6 가장자리에 달라붙기: 28px 안이면 가장자리에서 16px, 구석이면 두 변 모두. 더 멀면 그대로
+    size = tp.MINI_SIZE
+    right, bottom = 1920 - 16 - size[0], 1040 - 16 - size[1]
+    assert tp.snap_pos((right - 20, 500), size, work) == (right, 500)
+    assert tp.snap_pos((30, bottom + 10), size, work) == (16, bottom)
+    assert tp.snap_pos((right - 60, 500), size, work) == (right - 60, 500)
+    main, view, handle = FakeWindow(), FakeWindow(hidden=True), FakeWindow(hidden=True)
+    m = tp.Mini(main, view, handle, work_area=lambda: work)
+    main.events.minimized += m.on_minimized
+    main.events.restored += m.on_restored
+    main.events.minimized.fire()
+    m.move(-300, -300, True)
+    m.move(0, -300)
+    sx, sy = view.x, view.y
+    m.move(-50, 0, True)  # 왼쪽으로 조금 → 오른쪽 가장자리에 붙어 있던 미니가 떨어진다
+    assert (view.x, view.y) == (sx - 50, sy), ((sx, sy), (view.x, view.y))
+    m.move(-2000, 0)  # 왼쪽 끝 가까이 → 왼쪽 가장자리에서 16px
+    assert view.x == 16, view.x
+
+    # F-20.7 접어 두기: 가장 가까운 가장자리(왼쪽)에 손잡이, 미니는 숨김
+    assert tp.nearest_edge((16, 400, 400, 164), work) == "left"
+    assert tp.handle_rect("right", (1500, 860, 400, 164), work, (26, 84)) == (1920 - 26, 860 + 82 - 42, 26, 84)
+    m.cmd({"act": "tuck"})
+    assert m.tucked and handle.visible and not view.visible and 'setEdge("left")' in handle.js
+    assert (handle.x, handle.y) == (0, view.y + size[1] // 2 - tp.HANDLE_SIZE[1] // 2), (handle.x, handle.y)
+    m.push('{"playing": false}')
+    assert not view.js[-1].startswith('Mini.apply({"playing": false})'), "접힌 미니에 상태를 보냄"
+    # F-20.8 다시 펴기: 손잡이는 숨고 미니가 접기 전 자리에, 접힌 동안의 상태를 다시 받는다
+    vx, vy = view.x, view.y
+    m.untuck()
+    assert not m.tucked and not handle.visible and view.visible and (view.x, view.y) == (vx, vy) and main.js[-1] == "Mini.host(true)"
+    m.cmd({"act": "tuck"})
+    main.visible = True
+    main.events.restored.fire()  # 본 창을 다시 열면 손잡이도 숨김
+    assert not handle.visible and not view.visible and not m.shown and not m.tucked
+    # F-20.9 X: 본 창을 닫아 프로그램을 끝낸다 (본 창이 닫히면 미니·손잡이도 닫힌다)
+    main.events.closed += m.close
+    main.events.minimized.fire()
+    m.cmd({"act": "quit"})
+    assert "destroy" in main.js
+    main.events.closed.fire()
+    assert "destroy" in view.js and "destroy" in handle.js
+    print("  ok  F-20.6~F-20.9 달라붙기·접기·펴기·끄기")
 
 
 def check_refind(tp):

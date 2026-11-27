@@ -1,82 +1,145 @@
-// PC 미니 재생바 (F-20, ADR-0007). PC 프로그램 창을 내리면 창을 하나 더 띄우지 않고 본 창을 작게 바꾼다.
-// 창 크기·자리·테두리는 PC 쪽(pc/tape_player.py Mini)이 바꾸고, 여기서는 재생 화면의 왼쪽 영역만 보이게 한다.
-// 같은 창·같은 재생기라 미니에서 누른 것이 본 창과 똑같이 바뀐다.
+// PC 미니 재생바 (F-20, ADR-0008). 본 창과 따로 된 작은 창이고, 둘은 동시에 보이지 않는다 (본 창을 내리면 미니가 뜬다).
+// 소리·재생기·라이브러리는 본 창에만 있다. 미니 창(같은 index.html을 ?mini=1로 연다)은 본 창이 보내 주는
+// 재생 화면 왼쪽 영역(카세트·제목·음량·재생 위치·단추)의 모습과 상태를 그대로 그리고, 누른 것은 본 창으로 돌려보낸다.
+// 두 창 사이 전달은 PC 프로그램(pc/tape_player.py Mini)이 한다 — 폰을 거치지 않아 바로 반영되고, 미니가 따로 소리를 낼 일이 없다.
 (function () {
   "use strict";
 
+  const VIEW = /[?&]mini=1(&|$)/.test(location.search);
   const root = document.documentElement;
   const api = () => (window.pywebview && window.pywebview.api) || null;
-  const on = () => root.classList.contains("mini");
-  let wasOpen = false; // 들어가기 전에 재생 화면을 보고 있었나 (돌아갈 때 그대로)
+  const send = (name, arg) => { const a = api(); if (a && a[name]) a[name](arg); };
 
-  // 곡이 하나도 없으면 미니로 바꾸지 않는다 (보여 줄 카세트가 없다)
-  const can = () => typeof P !== "undefined" && !!P.current; // P(재생기, app.js)는 최상위 let이라 window.P로는 안 보인다
+  // ───────── 본 창 (재생기가 있는 창) ─────────
+  // P(재생기, app.js)는 최상위 let이라 window.P로는 안 보인다
+  const can = () => typeof P !== "undefined" && !!P && !!P.current;
 
-  function enter() {
-    if (on()) return true;
-    if (!can()) return false;
-    wasOpen = !fp.hidden;
+  function state() {
+    return { playing: !!P.playing, shuffle: !!P.shuffle, repeat: P.repeat, pos: P.pos || 0, dur: P.dur || 0, vol: P.volume, remote: remoteTag() };
+  }
+  // 곡(또는 테이프)이 바뀌었을 때만 모습(HTML)을 다시 보낸다. 나머지는 상태만
+  const keyOf = () => { const t = P.current, c = P.context; return t ? t.id + "|" + (c ? [c.type, c.id || "", c.name || ""].join("/") : "") + "|" + (t.fav ? 1 : 0) : ""; };
+  function snapshot() {
+    if (!can()) return null;
+    const t = P.current;
+    return Object.assign({ key: keyOf(), html: `${npBgHtml(t)}<div class="np-main"><section class="np-deck">${npDeckHtml(t)}</section></div>`, art: t.albumKey || "", tint: t.albumKey + t.album }, state());
+  }
+  let hosting = false, bound = false, sentKey = null, timer = 0;
+  function push() {
+    if (!hosting || timer) return;
+    timer = setTimeout(() => { // 재생 시간 알림이 잦아 묶어서 보낸다
+      timer = 0;
+      if (!hosting || !can()) return;
+      const k = keyOf();
+      send("mini_push", JSON.stringify(k === sentKey ? state() : snapshot()));
+      sentKey = k;
+    }, 120);
+  }
+  // PC 프로그램이 미니를 띄우거나 숨길 때 부른다
+  function host(on) {
+    hosting = !!on; sentKey = null;
+    if (hosting && !bound && typeof P !== "undefined" && P) {
+      bound = true;
+      ["state", "time", "queue", "played"].forEach((ev) => P.on(ev, push));
+    }
+    if (hosting) push();
+  }
+  // 미니에서 누른 것 (PC 프로그램이 넘겨준다)
+  function cmd(c) {
+    if (!c || typeof P === "undefined" || !P) return;
+    switch (c.act) {
+      case "toggle": P.toggle(); break;
+      case "prev": P.prev(); break;
+      case "next": P.next(); break;
+      case "shuffle": P.toggleShuffle(); break;
+      case "repeat": P.cycleRepeat(); renderBar(); renderFull(); break;
+      case "seek": if (P.dur) P.seek(c.f * P.dur); break;
+      case "vol": P.volume = c.f; break;
+      case "link": closeFull(); location.hash = c.href; break; // 가수 이름 등: 본 창에서 그 화면 (F-20.5)
+    }
+    push();
+  }
+
+  // ───────── 미니 창 (본 창의 모습만 비춘다) ─────────
+  let cur = { key: null, pos: 0, dur: 0, vol: 1 };
+  const $f = (s) => fp.querySelector(s);
+  function apply(s) {
+    if (!s) return;
+    if (s.html && s.key !== cur.key) {
+      fp.innerHTML = s.html;
+      cur.key = s.key;
+      U.tintFrom(API.artUrl(s.art, 64), s.tint).then((c) => fp.style.setProperty("--fp", c)).catch(() => {});
+      const seek = $f('[data-range="seek"]'), vol = $f('[data-range="vol"]');
+      if (seek) bindRange(seek, () => (cur.dur ? cur.pos / cur.dur : 0), (f) => send("mini_cmd", JSON.stringify({ act: "seek", f })), (f) => { const p = $f('[data-time="pos"]'); if (p) p.textContent = U.fmtDur(f * cur.dur); });
+      if (vol) bindRange(vol, () => cur.vol, (f) => send("mini_cmd", JSON.stringify({ act: "vol", f })), (f) => send("mini_cmd", JSON.stringify({ act: "vol", f })));
+      requestAnimationFrame(() => marquee($f(".np-meta b")));
+    }
+    Object.assign(cur, { pos: s.pos, dur: s.dur, vol: s.vol });
+    const pi = $f(".np-play .ic"); if (pi) pi.className = "ic " + (s.playing ? "ic-pause" : "ic-play");
+    const pb = $f(".np-play"); if (pb) pb.dataset.remote = s.remote || "";
+    const sh = $f('[data-np="shuffle"]'); if (sh) sh.classList.toggle("on", !!s.shuffle);
+    const rp = $f('[data-np="repeat"]'); if (rp) { rp.classList.toggle("on", s.repeat !== "off"); rp.firstElementChild.className = "ic " + (s.repeat === "one" ? "ic-repeat1" : "ic-repeat"); }
+    fp.querySelectorAll(".tape.big").forEach((tp) => { tp.classList.add("now"); tp.classList.toggle("paused", !s.playing); });
+    const ps = $f('[data-time="pos"]'), ds = $f('[data-time="dur"]');
+    const seek = $f('[data-range="seek"]'), vol = $f('[data-range="vol"]');
+    if (ps && !(seek && seek.classList.contains("drag"))) ps.textContent = U.fmtDur(s.pos);
+    if (ds) ds.textContent = U.fmtDur(s.dur);
+    if (seek && !seek.classList.contains("drag")) setRange(seek, s.dur ? Math.min(1, s.pos / s.dur) : 0);
+    if (vol && !vol.classList.contains("drag")) setRange(vol, s.vol);
+  }
+
+  // 휠로 음량 (F-11.4): 바로 막대에 보이고 본 창으로 보낸다
+  function wheelVol(d) {
+    cur.vol = Math.max(0, Math.min(1, Math.round((cur.vol + d) * 100) / 100));
+    const vol = $f('[data-range="vol"]'); if (vol) setRange(vol, cur.vol);
+    send("mini_cmd", JSON.stringify({ act: "vol", f: cur.vol }));
+  }
+
+  function startView() {
     root.classList.add("mini");
-    if (!wasOpen) openFull();
-    fitTitle();
-    return true;
-  }
-
-  function leave() {
-    if (!on()) return;
-    root.classList.remove("mini");
-    const b = fp.querySelector(".np-meta b");
-    if (b) b.classList.remove("mq-run"); // 본 창 제목은 흘리지 않고 말줄임
-    if (!wasOpen) closeFull();
-  }
-
-  // 칸보다 긴 제목은 흘려 보여 준다 (재생바와 같은 marquee). 곡이 바뀌면 재생 화면이 다시 그려지므로 그때마다 잰다
-  let fitRaf = 0;
-  function fitTitle() {
-    if (fitRaf) return;
-    fitRaf = requestAnimationFrame(() => {
-      fitRaf = 0;
-      if (on()) marquee(fp.querySelector(".np-meta b"));
+    fp.hidden = false; fp.innerHTML = "";
+    // 왼쪽 위 접기(>), 오른쪽 위 끄기(X). 재생 화면(fp)은 곡이 바뀔 때마다 새로 그려지므로 그 밖에 둔다
+    document.body.insertAdjacentHTML("beforeend",
+      `<button class="mini-btn mini-tuck" data-mini="tuck" title="접어 두기"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>` +
+      `<button class="mini-btn mini-quit" data-mini="quit" title="프로그램 끄기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`);
+    // 누른 것은 모두 여기서 받아 본 창으로 보낸다 (이 창에는 재생기가 없어 원래의 클릭 처리를 거치면 안 된다)
+    document.addEventListener("click", (e) => {
+      const t = e.target;
+      if (!t.closest) return;
+      e.preventDefault(); e.stopPropagation();
+      const mb = t.closest(".mini-btn");
+      if (mb) return send("mini_cmd", JSON.stringify({ act: mb.dataset.mini })); // 접기 (F-20.7), 끄기 (F-20.9)
+      if (t.closest(".np-tape-wrap")) return send("mini_cmd", JSON.stringify({ act: "exit" })); // 카세트 → 본 창 (F-20.3)
+      const link = t.closest('a[href^="#"]');
+      if (link) return send("mini_cmd", JSON.stringify({ act: "link", href: link.getAttribute("href") })); // F-20.5
+      const b = t.closest("[data-act]");
+      if (b && ["toggle", "prev", "next", "shuffle", "repeat"].includes(b.dataset.act)) send("mini_cmd", JSON.stringify({ act: b.dataset.act })); // F-20.4
+    }, true);
+    document.addEventListener("keydown", (e) => e.stopPropagation(), true); // 단축키(스페이스 등)도 재생기가 없으니 받지 않는다
+    window.addEventListener("resize", () => marquee($f(".np-meta b")));
+    // 끌어서 옮기기 (F-20.2): 단추·막대가 아닌 곳. 창이 포인터 밑에서 함께 움직이므로 화면 좌표(screenX)의 차이로 센다
+    let drag = null;
+    document.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !e.target.closest || e.target.closest("button, a, .range, .np-tape-wrap")) return;
+      drag = { x: e.screenX, y: e.screenY, dx: 0, dy: 0, raf: 0, first: true };
+      e.preventDefault();
+    }, true);
+    document.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      drag.dx += e.screenX - drag.x; drag.dy += e.screenY - drag.y;
+      drag.x = e.screenX; drag.y = e.screenY;
+      if (drag.raf) return;
+      drag.raf = requestAnimationFrame(() => { // 한 화면에 한 번만 보낸다 (PC 쪽 호출이 밀리지 않게)
+        const d = drag; if (!d) return;
+        d.raf = 0;
+        if (d.dx || d.dy) { const a = api(); if (a && a.mini_move) a.mini_move(d.dx, d.dy, d.first); d.first = false; } // first: 달라붙기 전 자리를 새로 잡는다
+        d.dx = d.dy = 0;
+      });
     });
+    const stop = () => { if (drag && drag.raf) cancelAnimationFrame(drag.raf); drag = null; };
+    document.addEventListener("pointerup", stop);
+    document.addEventListener("pointercancel", stop);
   }
-  new MutationObserver(() => { if (on()) fitTitle(); }).observe(fp, { childList: true });
-  window.addEventListener("resize", () => { if (on()) fitTitle(); });
 
-  // 카세트: 본 창에서는 재생/일시정지지만, 미니에서는 창 되돌리기 (F-20.3).
-  // 재생 화면의 클릭 처리(events.js)보다 먼저 받아 막는다
-  const onTape = (e) => on() && e.target.closest && e.target.closest("#fullplayer .np-tape-wrap");
-  document.addEventListener("pointerdown", (e) => { if (onTape(e)) e.stopPropagation(); }, true); // 테이프를 끌어 꺼내기(폰 배치)가 시작되지 않게
-  document.addEventListener("click", (e) => {
-    if (!onTape(e)) return;
-    e.preventDefault(); e.stopPropagation();
-    const a = api();
-    if (a && a.mini_exit) a.mini_exit();
-  }, true);
-
-  // 끌어서 옮기기 (F-20.2): 단추·막대가 아닌 곳. 창이 포인터 밑에서 함께 움직이므로 화면 좌표(screenX)의 차이로 센다
-  let drag = null;
-  const handle = (t) => t.closest && t.closest("#fullplayer") && !t.closest("button, a, input, select, .range, [data-act], .np-tape-wrap");
-  document.addEventListener("pointerdown", (e) => {
-    if (!on() || e.button !== 0 || !handle(e.target)) return;
-    drag = { x: e.screenX, y: e.screenY, dx: 0, dy: 0, raf: 0 };
-    e.preventDefault();
-  });
-  document.addEventListener("pointermove", (e) => {
-    if (!drag) return;
-    drag.dx += e.screenX - drag.x; drag.dy += e.screenY - drag.y;
-    drag.x = e.screenX; drag.y = e.screenY;
-    if (drag.raf) return;
-    drag.raf = requestAnimationFrame(() => { // 한 화면에 한 번만 보낸다 (PC 쪽 호출이 밀리지 않게)
-      const a = api(), d = drag;
-      if (!d) return;
-      d.raf = 0;
-      if (a && a.mini_move && (d.dx || d.dy)) a.mini_move(d.dx, d.dy);
-      d.dx = d.dy = 0;
-    });
-  });
-  const stop = () => { if (drag && drag.raf) cancelAnimationFrame(drag.raf); drag = null; };
-  document.addEventListener("pointerup", stop);
-  document.addEventListener("pointercancel", stop);
-
-  window.Mini = { can, enter, leave };
+  window.Mini = { view: VIEW, can, snapshot: () => JSON.stringify(snapshot()), host, cmd, apply, startView, wheelVol };
 })();

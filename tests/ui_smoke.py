@@ -335,43 +335,75 @@ def main():
             pg.click('[data-act="mixex-del"]'); pg.wait_for_timeout(300)
             gone = pg.evaluate("mixExclude().length === 0 && !document.querySelector('.mixex-row')")
             check("설정: 오늘의 믹스에서 뺄 곡", empty and cnt and mx and gone, f"genre={g} 빈칸안내={empty} 개수={cnt} 빠짐={mx} 지움={gone}")
-            if not mobile:  # PC 미니 재생바 (F-20): PC 프로그램 창(pywebview)이 내릴 때 Mini.enter, 카세트를 누르면 mini_exit
+            if not mobile:  # PC 미니 재생바 (F-20, js/mini.js): 본 창은 모습·상태를 보내고 조작을 받는다. 미니 창은 ?mini=1로 연 같은 화면
                 pg.evaluate("() => { P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); }"); pg.wait_for_timeout(500)
-                pg.evaluate("closeFull()")  # 곡 목록 화면에서 내린 경우 (틀면 재생 화면이 열리므로 닫아 둔다)
-                pg.set_viewport_size({"width": 400, "height": 150})
-                mini = pg.evaluate("""async () => {
-                  window.__exit = 0;
-                  window.pywebview = { api: { mini_exit: () => { window.__exit++; return Promise.resolve(); }, mini_move: () => Promise.resolve() } };
-                  const ok = Mini.enter(); await new Promise((r) => setTimeout(r, 400));
+                pg.evaluate("closeFull(); location.hash = '#/'"); pg.wait_for_timeout(200)
+                pg.evaluate("P.volume = 0.5"); pg.wait_for_timeout(100)
+                pg.hover("#playerbar .pb-vol"); pg.mouse.wheel(0, -100); pg.wait_for_timeout(150)
+                up = pg.evaluate("P.volume")
+                pg.mouse.wheel(0, 100); pg.mouse.wheel(0, 100); pg.wait_for_timeout(150)
+                down = pg.evaluate("P.volume")
+                pg.evaluate("openFull()"); pg.wait_for_timeout(400)
+                pg.hover("#fullplayer .np-vol .range"); pg.mouse.wheel(0, -100); pg.wait_for_timeout(150)
+                full = pg.evaluate("P.volume")
+                pg.evaluate("closeFull(); window.scrollTo(0, 0)"); pg.wait_for_timeout(200)
+                check("F-11.4 음량 막대 위 휠로 음량 (재생바·재생 화면)", abs(up - 0.55) < 1e-6 and abs(down - 0.45) < 1e-6 and abs(full - 0.5) < 1e-6, f"위={up} 아래={down} 재생 화면={full}")
+                host = pg.evaluate("""async () => {
+                  window.__push = [];
+                  window.pywebview = { api: { mini_push: (j) => { window.__push.push(JSON.parse(j)); return Promise.resolve(); } } };
+                  const snap = JSON.parse(Mini.snapshot());
+                  Mini.host(true); await new Promise((r) => setTimeout(r, 300));
+                  const n0 = window.__push.length;
+                  const was = P.playing; Mini.cmd({ act: 'toggle' }); await new Promise((r) => setTimeout(r, 300));
+                  const toggled = P.playing !== was, last = window.__push[window.__push.length - 1] || {};
+                  Mini.host(false);
+                  return { can: Mini.can(), html: /np-tape-wrap/.test(snap.html) && /np-ctrl/.test(snap.html) && !/np-side/.test(snap.html), pushed: n0 > 0,
+                           toggled, pushedState: last.playing === P.playing, fullClosed: fp.hidden };
+                }""")
+                check("F-20.4 미니: 본 창이 모습·상태를 보내고 조작을 받음", host["can"] and host["html"] and host["pushed"] and host["toggled"] and host["pushedState"] and host["fullClosed"], str(host))
+                art = pg.evaluate("""async () => { Mini.cmd({ act: 'link', href: '#/artist/' + encodeURIComponent(P.current._artists[0]) });
+                  await new Promise((r) => setTimeout(r, 300)); return { hash: decodeURIComponent(location.hash), open: !fp.hidden }; }""")
+                check("F-20.5 미니에서 가수 누르면 본 창의 가수 화면", art["hash"].startswith("#/artist/") and not art["open"], str(art))
+                snap = pg.evaluate("Mini.snapshot()")
+                long = pg.evaluate("""() => { const t = P.current, title = t.title; t.title = '아주 아주 긴 곡 제목이 미니 재생바의 칸을 넘어가는 경우를 보려고 일부러 길게 쓴 제목';
+                  const s = JSON.parse(Mini.snapshot()); s.key += '-long'; t.title = title; return JSON.stringify(s); }""")
+                pg.evaluate("location.hash = '#/'")
+
+                mv = browser.new_page(viewport={"width": 400, "height": 164})
+                verr = []
+                mv.on("pageerror", lambda e: verr.append(str(e)))
+                mv.goto(base + "?mini=1"); mv.wait_for_timeout(800)
+                mv.evaluate("""() => { window.__cmd = [];
+                  window.pywebview = { api: { mini_cmd: (j) => { window.__cmd.push(JSON.parse(j)); return Promise.resolve(); }, mini_move: () => Promise.resolve() } }; }""")
+                mv.evaluate("s => Mini.apply(JSON.parse(s))", snap); mv.wait_for_timeout(400)
+                view = mv.evaluate("""() => {
                   const vis = (s) => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
                     return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight; };
-                  return { ok, mini: document.documentElement.classList.contains('mini'),
+                  return { mini: document.documentElement.classList.contains('mini'), noPlayer: !P,
                     shown: ['.np-tape-wrap .tape', '.np-meta b', '.np-vol', '.np-seek', '.np-ctrl .np-play'].filter((s) => !vis('#fullplayer ' + s)),
-                    hidden: ['.np-top', '.np-side'].filter((s) => vis('#fullplayer ' + s)),
-                    fits: document.querySelector('#fullplayer .np-deck').scrollHeight <= innerHeight + 1 };
+                    hiddenApp: !vis('#view'), fits: document.querySelector('#fullplayer .np-deck').scrollHeight <= innerHeight + 1 };
                 }""")
-                check("F-20.1 미니 재생바: 왼쪽 영역만 보임", mini["ok"] and mini["mini"] and not mini["shown"] and not mini["hidden"] and mini["fits"], str(mini))
-                mq = pg.evaluate("""async () => {
-                  const t = P.current, title = t.title, b = () => document.querySelector('#fullplayer .np-meta b');
-                  t.title = '아주 아주 긴 곡 제목이 미니 재생바의 칸을 넘어가는 경우를 보려고 일부러 길게 쓴 제목'; npId = null; renderFull();
-                  await new Promise((r) => setTimeout(r, 300));
-                  const long = b().classList.contains('mq-run') && getComputedStyle(b().firstElementChild).animationName === 'pb-mq';
-                  t.title = '짧은 제목'; npId = null; renderFull(); await new Promise((r) => setTimeout(r, 300));
-                  const short = !b().classList.contains('mq-run');
-                  t.title = title; npId = null; renderFull(); await new Promise((r) => setTimeout(r, 200));
-                  return { long, short };
-                }""")
-                check("F-20.1 미니 재생바: 긴 제목만 흘러감", mq["long"] and mq["short"], str(mq))
-                was = pg.evaluate("P.playing")
-                pg.click("#fullplayer .np-ctrl .np-play"); pg.wait_for_timeout(300)
-                check("F-20.4 미니 재생바: 재생 단추가 본 창 재생기를 바꿈", pg.evaluate("P.playing") != was, "재생 상태가 그대로")
-                was = pg.evaluate("P.playing")
-                pg.click("#fullplayer .np-tape-wrap .tape"); pg.wait_for_timeout(300)
-                check("F-20.3 미니 재생바: 카세트를 누르면 창 되돌리기", pg.evaluate("window.__exit") == 1 and pg.evaluate("P.playing") == was, f"exit={pg.evaluate('window.__exit')}, 재생 바뀜={pg.evaluate('P.playing') != was}")
-                pg.evaluate("Mini.leave()"); pg.set_viewport_size(vp); pg.wait_for_timeout(300)
-                check("F-20.3 되돌리면 들어가기 전 화면", pg.evaluate("!document.documentElement.classList.contains('mini') && document.querySelector('#fullplayer').hidden"), "재생 화면이 남았거나 미니 그대로")
+                check("F-20.1 미니 창: 재생기 없이 왼쪽 영역만 보임", view["mini"] and view["noPlayer"] and not view["shown"] and view["hiddenApp"] and view["fits"], str(view))
+                mv.click("#fullplayer .np-ctrl .np-play"); mv.click('#fullplayer [data-act="next"]')
+                mv.click("#fullplayer .np-tape-wrap .tape"); mv.click("#fullplayer .np-meta > div > span a")
+                acts = [c.get("act") for c in mv.evaluate("window.__cmd")]
+                check("F-20.3·F-20.4·F-20.5 미니 창: 누른 것을 본 창으로 보냄", acts == ["toggle", "next", "exit", "link"], str(acts))
+                btn = mv.evaluate("""() => ['.mini-tuck', '.mini-quit'].map((s) => { const e = document.querySelector(s), r = e && e.getBoundingClientRect();
+                  return !!e && r.width > 0 && getComputedStyle(e).visibility !== 'hidden' && (s === '.mini-tuck' ? r.left < 30 && r.top < 30 : r.right > innerWidth - 30 && r.top < 30); })""")
+                mv.evaluate("window.__cmd = []")
+                mv.click(".mini-tuck"); mv.click(".mini-quit")
+                mv.hover("#fullplayer .np-vol .range"); mv.mouse.wheel(0, -100); mv.wait_for_timeout(150)
+                cmds = mv.evaluate("window.__cmd")
+                check("F-20.7·F-20.9 미니 창: 왼쪽 위 접기·오른쪽 위 끄기", all(btn) and [c.get("act") for c in cmds[:2]] == ["tuck", "quit"], f"보임={btn} {cmds[:2]}")
+                check("F-11.4 미니 창: 음량 막대 위 휠을 본 창으로", len(cmds) == 3 and cmds[2].get("act") == "vol" and cmds[2].get("f", 0) > 0, str(cmds[2:]))
+                mv.evaluate("s => Mini.apply(JSON.parse(s))", long); mv.wait_for_timeout(500)
+                mq = mv.evaluate("(() => { const b = document.querySelector('#fullplayer .np-meta b'); return b.classList.contains('mq-run') && getComputedStyle(b.firstElementChild).animationName === 'pb-mq'; })()")
+                check("F-20.1 미니 창: 긴 제목은 흘러감", mq, "흐르지 않음")
+                if verr:
+                    fails.append(f"[미니 창] 스크립트 오류 {verr[:2]}")
+                mv.close()
                 pg.evaluate("() => { P.eject && P.eject(); }"); pg.wait_for_timeout(200)
-                check("F-20 곡이 없으면 미니로 바꾸지 않음", pg.evaluate("P.current ? true : !Mini.can() && !Mini.enter()"), "곡이 없는데 미니로 바뀜")
+                check("F-20 곡이 없으면 미니를 띄우지 않음", pg.evaluate("P.current ? true : !Mini.can()"), "곡이 없는데 띄움")
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
             pg.close()
