@@ -77,3 +77,4 @@
 
 - 이 PC에서 `./gradlew` 실행 시 "SDK location not found" → `ANDROID_HOME="$LOCALAPPDATA/Android/Sdk"`를 붙이거나 `android/local.properties`에 `sdk.dir` 지정 (local.properties는 커밋하지 않음)
 - 화면(`js/`·`css/`)을 고친 뒤 `python pc/tape_player.py`로 PC 창에서 확인 → PC 창 화면은 폰 앱이 내려주는 파일이라 예전 화면이 뜬다. 폰을 USB로 잇고 `dev.bat`(개발 서버) + `python pc/tape_player.py --debug`(디버그 앱에 붙음)로 보거나, 폰 앱을 새로 빌드해 설치한다
+- pywebview 창을 작업 표시줄에서 빼려고 WinForms `ShowInTaskbar`를 바꿈 → 창 핸들이 새로 만들어져 WebView2 화면이 그려지지 않는다. 띄우기 전에 창 속성 `WS_EX_TOOLWINDOW`만 바꾼다 (`pc/tape_player.py` `_tool_window`)
