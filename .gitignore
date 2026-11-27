@@ -36,3 +36,4 @@ venv/
 node_modules/
 *.log
 tools/sfx/*.wav
+tools/sfx/cand/
