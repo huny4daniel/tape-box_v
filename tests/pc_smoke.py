@@ -54,9 +54,24 @@ def check_parse_addr(tp):
     print("  ok  폰 주소 직접 넣기 해석")
 
 
+def check_refind(tp):
+    """F-14.4 쓰던 중 끊김: 같은 인증서의 폰만 다시 찾는다 (지난 주소 먼저, 없으면 훑기)"""
+    phones = {"192.168.0.5": ("ready", "fp1"), "192.168.0.9": ("ready", "fp1"), "192.168.0.7": ("ready", "other")}
+    chk = lambda h: phones.get(h, (None, None))  # noqa: E731
+    def scan_of(found):
+        return lambda want, stop=None: (found, *phones.get(found, (None, None))) if found else (None, None, None)
+    assert tp.refind("fp1", "192.168.0.5", chk, scan_of(None)) == "192.168.0.5"  # 같은 주소에 돌아옴
+    assert tp.refind("fp1", "192.168.0.1", chk, scan_of("192.168.0.9")) == "192.168.0.9"  # 주소가 바뀜
+    assert tp.refind("fp1", "192.168.0.1", chk, scan_of("192.168.0.7")) is None  # 다른 인증서는 따라가지 않음
+    assert tp.refind("fp1", "192.168.0.1", chk, scan_of(None)) is None  # 아직 없음
+    print("  ok  F-14.4 끊긴 뒤 같은 폰 다시 찾기")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     os.environ.setdefault("APPDATA", os.path.join(ROOT, ".pc_smoke_data"))  # CI(리눅스)에서 설정 폴더 자리
-    check_parse_addr(run([]))
+    tp = run([])
+    check_parse_addr(tp)
+    check_refind(tp)
     run(["--debug"])
     print("PC 프로그램 시작 시험 통과")

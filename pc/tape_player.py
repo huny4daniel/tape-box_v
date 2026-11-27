@@ -176,6 +176,16 @@ async def _scan(hosts, want=None, stop=None):
             t.cancel()
 
 
+def refind(fp, saved, check_fn=check, scan_fn=None):
+    """쓰던 중 끊긴 폰(인증서 fp)을 다시 찾는다: 지난 주소 먼저, 없으면 훑기. 같은 인증서의 폰만 → 주소 | None"""
+    if saved:
+        state, f = check_fn(saved)
+        if state == "ready" and f == fp:
+            return saved
+    host, state, f = (scan_fn or scan)(fp)
+    return host if state == "ready" and f == fp else None
+
+
 def scan(want=None, stop=None):
     hosts = candidate_hosts()
     if not hosts:
@@ -316,7 +326,7 @@ class Finder:
                 save_config(cfg)
                 self.relay.set_target(host, PORT, fp)
                 self.window.load_url(self.relay.url)
-                return
+                return self._keep(cfg)
 
             if state is None and host:
                 continue
@@ -325,6 +335,21 @@ class Finder:
                         "아래에 폰 주소를 직접 넣을 수도 있어요", busy=False)
             self._js("openManual()")
             self.wake.wait(3)
+
+
+    def _keep(self, cfg):
+        """화면을 띄운 뒤: 폰에 닿지 않으면 같은 폰을 뒤에서 다시 찾아 중계만 옮긴다 (F-14.4).
+        창은 그대로 두므로 PIN을 다시 넣지 않고, 화면은 끊김을 알렸다가 닿으면 이어서 재생한다"""
+        while True:
+            self.relay.lost.wait()
+            host = refind(cfg[FP_KEY], cfg.get(HOST_KEY))
+            if not host:
+                time.sleep(3)  # 폰이 아직 Wi-Fi에 없다 (화면의 요청이 다시 실패하면 계속 찾는다)
+                continue
+            if host != cfg.get(HOST_KEY):
+                cfg[HOST_KEY] = host
+                save_config(cfg)
+            self.relay.set_target(host, PORT, cfg[FP_KEY])
 
 
 class Api:

@@ -14,6 +14,7 @@ import json
 import socket
 import ssl
 import threading
+import time
 
 # 중계 서버가 폰에 넘기지 않는 헤더 (연결마다 따로 정하는 것들)
 HOP = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "te", "trailer", "upgrade",
@@ -31,10 +32,13 @@ class CertMismatch(Exception):
         self.fp = fp
 
 
-def connect(host, port, expect=None, timeout=10):
-    """폰에 https로 붙는다. expect(지문)가 있으면 다를 때 CertMismatch. → (연결, 지문)"""
+def connect(host, port, expect=None, timeout=10, read_timeout=None):
+    """폰에 https로 붙는다. expect(지문)가 있으면 다를 때 CertMismatch. → (연결, 지문)
+    timeout은 붙기까지, read_timeout(없으면 timeout)은 붙은 뒤 응답을 기다리는 시간"""
     c = http.client.HTTPSConnection(host, port, timeout=timeout, context=_CTX)
     c.connect()
+    if read_timeout is not None:
+        c.sock.settimeout(read_timeout)
     fp = hashlib.sha256(c.sock.getpeercert(binary_form=True)).hexdigest()
     if expect and fp != expect:
         c.close()
@@ -76,9 +80,16 @@ def short_fp(fp):
 class Relay:
     """창 → (http, 127.0.0.1) → 이 중계 서버 → (https, 지문 확인) → 폰"""
 
+    # 같은 Wi-Fi의 폰은 1초 안에 붙는다. 길게 기다리면 폰이 사라졌을 때 창의 요청이 실패하지 않고 멈춰,
+    # 화면이 끊긴 줄 모르고 다시 시도하지도 않는다 (F-14.4)
+    CONNECT_S = 4
+    READ_S = 60     # 붙은 뒤: 재생 동기화는 응답을 20초까지 미루므로 그보다 넉넉히
+    IDLE_S = 4      # 폰(NanoHTTPD)은 5초 쉰 연결을 닫는다. 그보다 오래 쉰 연결은 버린다
+
     def __init__(self, port):
         self.target = None  # (host, port, 지문)
-        self._idle = []     # 다시 쓸 폰 연결 (요청마다 TLS 악수를 새로 하지 않게)
+        self._idle = []     # 다시 쓸 폰 연결 (요청마다 TLS 악수를 새로 하지 않게): (연결, 대상, 쉬기 시작한 때)
+        self.lost = threading.Event()  # 폰에 새로 붙지 못했다 → 폰을 다시 찾아 set_target으로 옮겨 달라는 신호
         self._lock = threading.Lock()
         try:
             self.server = http.server.ThreadingHTTPServer(("127.0.0.1", port), _Handler)
@@ -93,27 +104,37 @@ class Relay:
         with self._lock:
             self.target = (host, port, fp)
             idle, self._idle = self._idle, []
-        for c, _ in idle:
+            self.lost.clear()
+        for c, _, _ in idle:
             c.close()
 
     def _get(self):
         """(연결, 다시 쓰는 연결인지)"""
         with self._lock:
             tgt = self.target
+            now = time.monotonic()
             while self._idle:
-                c, t = self._idle.pop()
-                if t == tgt:
+                c, t, since = self._idle.pop()
+                if t == tgt and now - since < self.IDLE_S:
                     return c, True, tgt
                 c.close()
         if not tgt:
             raise ConnectionError("no phone")
-        c, _ = connect(tgt[0], tgt[1], expect=tgt[2], timeout=60)
+        try:
+            c, _ = connect(tgt[0], tgt[1], expect=tgt[2], timeout=self.CONNECT_S, read_timeout=self.READ_S)
+        except CertMismatch:
+            raise  # 폰은 닿는다. 다시 찾을 일이 아니라 사람이 확인할 일
+        except Exception:
+            with self._lock:
+                if tgt == self.target:
+                    self.lost.set()
+            raise
         return c, False, tgt
 
     def _put(self, c, tgt):
         with self._lock:
             if tgt == self.target and len(self._idle) < 8:
-                self._idle.append((c, tgt))
+                self._idle.append((c, tgt, time.monotonic()))
                 return
         c.close()
 
@@ -152,13 +173,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 c.request(self.command, self.path, body=body, headers=headers)
                 r = c.getresponse()
                 break
-            except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+            except (OSError, http.client.HTTPException):
+                # 쉬던 연결이 끊긴 모습은 여러 가지다 (끊김·리셋·TLS 오류·시간 초과) → 모두 새 연결로 한 번 더
                 c.close()
                 if not reused or attempt:
                     return self._fail(502, "폰에 닿지 않아요")
-            except Exception:
-                c.close()
-                return self._fail(502, "폰에 닿지 않아요")
         keep = False
         try:
             self.send_response(r.status, r.reason)

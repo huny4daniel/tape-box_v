@@ -88,8 +88,8 @@ def serve(key, crt):
     return srv
 
 
-def get(url_port, method, path, body=None, headers=None):
-    c = http.client.HTTPConnection("127.0.0.1", url_port, timeout=5)
+def get(url_port, method, path, body=None, headers=None, timeout=5):
+    c = http.client.HTTPConnection("127.0.0.1", url_port, timeout=timeout)
     c.request(method, path, body=body, headers=headers or {})
     r = c.getresponse()
     data = r.read()
@@ -170,6 +170,29 @@ def main():
     r, data = get(rport, "GET", "/api/status")
     assert r.status == 502 and "인증서" in json.loads(data)["error"]
     print("  ok  중계: 인증서가 바뀐 폰에는 넘기지 않음")
+    # F-14.4 쓰던 중 끊김: 폰이 그 주소에서 사라지면 오래 멈추지 않고 곧 실패하고, 다시 찾으라고 알린다
+    import time
+    relay.set_target("10.255.255.1", 9, fp)  # 아무도 답하지 않는 주소 (연결 시도가 그냥 멈춘다)
+    assert not relay.lost.is_set()
+    t0 = time.monotonic()
+    r, data = get(rport, "GET", "/api/status", timeout=30)
+    took = time.monotonic() - t0
+    assert r.status == 502 and took < 8, (r.status, took)
+    assert relay.lost.is_set(), "끊김을 알리지 않음"
+    relay.set_target("127.0.0.1", phone.server_address[1], fp)  # 다시 찾은 폰
+    assert not relay.lost.is_set()
+    r, _ = get(rport, "GET", "/api/status")
+    assert r.status == 200
+    print(f"  ok  F-14.4 중계: 사라진 폰은 {took:.1f}초 만에 실패하고 다시 찾기를 알림, 새 주소로 이어짐")
+
+    # 폰이 닫았을 만큼 오래 쉰 연결은 다시 쓰지 않는다 (사라진 폰에 보낸 요청이 응답을 오래 기다리지 않게)
+    relay.IDLE_S = 0.3
+    get(rport, "GET", "/api/status")
+    Phone.conns.clear()
+    time.sleep(0.6)
+    get(rport, "GET", "/api/status")
+    assert len(Phone.conns) == 1, f"오래 쉰 연결을 다시 씀 (새 연결 {len(Phone.conns)}개)"
+    print("  ok  F-14.4 중계: 오래 쉰 연결은 버리고 새로 붙음")
     relay.close()
     print("PC ↔ 폰 https 연결 시험 통과")
 
