@@ -150,16 +150,20 @@
     async _recover() {
       const id = this.currentId; if (!id || this._recovering) return;
       this._recovering = true;
-      const pos = this.pos, want = this._want;
+      const pos = this.pos;
       try {
         for (let tries = 0; this.currentId === id; tries++) {
           let up = false;
           try { await Promise.race([API.status(), new Promise((_, no) => setTimeout(no, 5000))]); up = true; } catch (e) {}
           if (this.currentId !== id) return;
           if (up) {
-            if (++this._fails > 3) { this._fails = 0; this.emit("error", { id }); this.next(true); return; }
             this.emit("link", { ok: true });
-            this._reopen(pos, want);
+            // 끊긴 사이 다른 기기(폰)가 소리를 맡았을 수 있다: 그 소식을 먼저 받아 보고, 그래도 재생할 생각일 때만 다시 튼다 (F-15.4).
+            // 멈췄으면 여기서 다시 열지 않는다 (나중에 재생을 누르면 play()가 오류를 보고 다시 연다)
+            if (this.beforeResume) await this.beforeResume();
+            if (this.currentId !== id || !this._want) return;
+            if (++this._fails > 3) { this._fails = 0; this.emit("error", { id }); this.next(true); return; }
+            this._reopen(pos, true);
             return;
           }
           if (tries === 0) this.emit("link", { ok: false });
@@ -320,6 +324,8 @@
       const E = this.native ? NativeEngine : WebEngine;
       this.local = new E(getTrack);
       this.remote = new RemoteEngine(this);
+      if (!this.native) this.local.beforeResume = () => API.now(this._ver, false).then((s) => this._onNow(s)).catch(() => {});
+      this._claimLost = false; // 소리를 맡겠다는 알림이 폰에 닿지 못했다 (끊긴 동안 재생을 누름)
       this.shuffle = false; this.original = null; this.context = null;
       this._ver = -1; this._cmdSeq = 0; this._seenMeta = 0; this._lastMeta = null; this._syncOn = false;
       // 지금 보여 주는 엔진의 소식만 화면에 넘긴다
@@ -374,7 +380,7 @@
       this.owner = this.dev;
       const b = Object.assign({ dev: this.dev, meta: this._meta() }, this.native ? {} : this._fullState());
       this._lastMeta = JSON.stringify(b.meta);
-      API.nowClaim(b).then((s) => this._onNow(s)).catch(() => {});
+      API.nowClaim(b).then((s) => { this._claimLost = false; this._onNow(s); }).catch(() => { this._claimLost = true; });
     }
     // 다른 기기에서 나던 소리를 이 기기로 가져온다 (이 기기에서 재생을 눌렀을 때)
     _takeover(q, i, pos) {
@@ -410,9 +416,16 @@
       }
       const wasRemote = this.eng === this.remote;
       this.owner = s.owner || "";
+      // 끊긴 동안 맡겠다고 한 것이 폰에 닿지 못했다. 다시 닿았을 때 다른 기기(폰)가 재생 중이면 그쪽을 따르고 (폰이 기준),
+      // 아무도 재생하고 있지 않으면 이 기기가 맡았다고 다시 알린다 (F-15.4)
+      if (this._claimLost) {
+        this._claimLost = false;
+        if (!this.owner || this.owner === this.dev || !s.playing) { this._claim(); return; }
+      }
       if (this.owner && this.owner !== this.dev) {
-        // 다른 기기가 소리를 맡았다: 이쪽 소리는 멈추고 저쪽 상태를 비춘다
-        if (!wasRemote && this.local.playing) this.local.pause();
+        // 다른 기기가 소리를 맡았다: 이쪽 소리는 멈추고 저쪽 상태를 비춘다.
+        // 끊긴 곡을 다시 이으려고 기다리는 중(소리는 안 나도 재생할 생각)이어도 멈춘다
+        if (!wasRemote && (this.local.playing || this.local._want)) this.local.pause();
         const qc = this.remote.apply(s);
         const mc = JSON.stringify({ ctx: s.ctx || null, shuffle: !!s.shuffle, orig: s.orig || null }) !== JSON.stringify(this._meta());
         this._adoptMeta({ ctx: s.ctx, shuffle: s.shuffle, orig: s.orig });
@@ -466,7 +479,8 @@
         let fails = 0;
         for (;;) {
           try {
-            this._onNow(await API.now(this._ver, this._ver >= 0));
+            // 끊겼다가 다시 묻는 첫 요청은 기다리지 않는다: 그 사이 바뀐 것이 없어도 바로 맞춰 봐야 한다 (F-15.4)
+            this._onNow(await API.now(this._ver, this._ver >= 0 && !fails));
             if (fails) this.emit("relink"); // 폰과 끊겼다가 다시 닿았다 (폰 앱을 다시 켜거나 업데이트한 경우 등)
             fails = 0;
           }
