@@ -396,6 +396,9 @@ def main():
                     hiddenApp: !vis('#view'), fits: document.querySelector('#fullplayer .np-deck').scrollHeight <= innerHeight + 1 };
                 }""")
                 check("F-20.1 미니 창: 재생기 없이 왼쪽 영역만 보임", view["mini"] and view["noPlayer"] and not view["shown"] and view["hiddenApp"] and view["fits"], str(view))
+                mv.evaluate("Mini.apply({ playing: true, pos: 65000, dur: 200000, vol: 0.5 })"); mv.wait_for_timeout(200)
+                times = mv.evaluate("[...document.querySelectorAll('#fullplayer [data-time]')].map((e) => e.dataset.time + '=' + e.textContent)")
+                check("F-20.4 미니 창: 재생 위치·길이 숫자가 모두 따라감", times and all(t in ("pos=1:05", "dur=3:20") for t in times) and "pos=1:05" in times, str(times))
                 mv.click("#fullplayer .np-ctrl .np-play"); mv.click('#fullplayer [data-act="next"]')
                 mv.click("#fullplayer .np-tape-wrap .tape"); mv.click("#fullplayer .np-meta > div > span a")
                 acts = [c.get("act") for c in mv.evaluate("window.__cmd")]

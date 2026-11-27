@@ -63,6 +63,8 @@
   // ───────── 미니 창 (본 창의 모습만 비춘다) ─────────
   let cur = { key: null, pos: 0, dur: 0, vol: 1 };
   const $f = (s) => fp.querySelector(s);
+  // 재생 위치·길이 숫자는 카세트 라벨과 재생 위치 막대 아래 두 곳에 있다 (하나만 고치면 다른 쪽이 멈춰 보인다)
+  const setTimes = (k, ms) => fp.querySelectorAll(`[data-time="${k}"]`).forEach((e) => (e.textContent = U.fmtDur(ms)));
   function apply(s) {
     if (!s) return;
     if (s.html && s.key !== cur.key) {
@@ -70,7 +72,7 @@
       cur.key = s.key;
       U.tintFrom(API.artUrl(s.art, 64), s.tint).then((c) => fp.style.setProperty("--fp", c)).catch(() => {});
       const seek = $f('[data-range="seek"]'), vol = $f('[data-range="vol"]');
-      if (seek) bindRange(seek, () => (cur.dur ? cur.pos / cur.dur : 0), (f) => send("mini_cmd", JSON.stringify({ act: "seek", f })), (f) => { const p = $f('[data-time="pos"]'); if (p) p.textContent = U.fmtDur(f * cur.dur); });
+      if (seek) bindRange(seek, () => (cur.dur ? cur.pos / cur.dur : 0), (f) => send("mini_cmd", JSON.stringify({ act: "seek", f })), (f) => setTimes("pos", f * cur.dur));
       if (vol) bindRange(vol, () => cur.vol, (f) => send("mini_cmd", JSON.stringify({ act: "vol", f })), (f) => send("mini_cmd", JSON.stringify({ act: "vol", f })));
       requestAnimationFrame(() => marquee($f(".np-meta b")));
     }
@@ -80,10 +82,9 @@
     const sh = $f('[data-np="shuffle"]'); if (sh) sh.classList.toggle("on", !!s.shuffle);
     const rp = $f('[data-np="repeat"]'); if (rp) { rp.classList.toggle("on", s.repeat !== "off"); rp.firstElementChild.className = "ic " + (s.repeat === "one" ? "ic-repeat1" : "ic-repeat"); }
     fp.querySelectorAll(".tape.big").forEach((tp) => { tp.classList.add("now"); tp.classList.toggle("paused", !s.playing); });
-    const ps = $f('[data-time="pos"]'), ds = $f('[data-time="dur"]');
     const seek = $f('[data-range="seek"]'), vol = $f('[data-range="vol"]');
-    if (ps && !(seek && seek.classList.contains("drag"))) ps.textContent = U.fmtDur(s.pos);
-    if (ds) ds.textContent = U.fmtDur(s.dur);
+    if (!(seek && seek.classList.contains("drag"))) setTimes("pos", s.pos);
+    setTimes("dur", s.dur);
     if (seek && !seek.classList.contains("drag")) setRange(seek, s.dur ? Math.min(1, s.pos / s.dur) : 0);
     if (vol && !vol.classList.contains("drag")) setRange(vol, s.vol);
   }
