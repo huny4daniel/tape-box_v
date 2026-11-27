@@ -348,6 +348,18 @@ def main():
                 full = pg.evaluate("P.volume")
                 pg.evaluate("closeFull(); window.scrollTo(0, 0)"); pg.wait_for_timeout(200)
                 check("F-11.4 음량 막대 위 휠로 음량 (재생바·재생 화면)", abs(up - 0.55) < 1e-6 and abs(down - 0.45) < 1e-6 and abs(full - 0.5) < 1e-6, f"위={up} 아래={down} 재생 화면={full}")
+                # 막대 위 휠은 스크롤을 막고(기본 동작 취소), 막대 밖에서는 평소대로 스크롤된다 (막대 탓에 스크롤이 죽지 않았는지 비교)
+                pg.evaluate("""() => { window.__wp = []; window.addEventListener('wheel', (e) => window.__wp.push(e.defaultPrevented), { passive: true });
+                  const v = document.querySelector('#view'); v.scrollTop = 0; }""")
+                pg.hover("#playerbar .pb-vol"); pg.mouse.wheel(0, 300); pg.wait_for_timeout(300)
+                bar = pg.evaluate("({ top: document.querySelector('#view').scrollTop, win: scrollY, prevented: window.__wp.slice() })")
+                vb = pg.evaluate("(() => { const r = document.querySelector('#view').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()")
+                pg.mouse.move(vb["x"], vb["y"]); pg.mouse.wheel(0, 300); pg.wait_for_timeout(300)
+                off = pg.evaluate("({ top: document.querySelector('#view').scrollTop, prevented: window.__wp.slice(bar.length) })".replace("bar.length", str(len(bar["prevented"]))))
+                pg.evaluate("document.querySelector('#view').scrollTop = 0")
+                check("F-11.4 음량 막대 위 휠은 페이지를 스크롤하지 않음",
+                      bar["top"] == 0 and bar["win"] == 0 and bar["prevented"] and all(bar["prevented"]) and off["top"] > 0 and not any(off["prevented"]),
+                      f"막대 위={bar} 막대 밖={off}")
                 host = pg.evaluate("""async () => {
                   window.__push = [];
                   window.pywebview = { api: { mini_push: (j) => { window.__push.push(JSON.parse(j)); return Promise.resolve(); } } };
@@ -404,6 +416,23 @@ def main():
                 mv.close()
                 pg.evaluate("() => { P.eject && P.eject(); }"); pg.wait_for_timeout(200)
                 check("F-20 곡이 없으면 미니를 띄우지 않음", pg.evaluate("P.current ? true : !Mini.can()"), "곡이 없는데 띄움")
+            # F-14.4 쓰던 중 끊김: 폰이 답하지 않으면 끊겼다고 알리고, 다시 답하면 다시 연결됐다고 알린다
+            link = pg.evaluate("""async () => {
+              const seen = [], box = document.querySelector('#toast');
+              const mo = new MutationObserver(() => seen.push(box.textContent)); mo.observe(box, { childList: true, characterData: true, subtree: true });
+              if (!P.current) P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0);
+              await new Promise((r) => setTimeout(r, 300));
+              const eng = P.local, status = API.status;
+              API.status = () => Promise.reject(new Error('폰에 닿지 않음'));
+              eng._fails = 0; eng._recover();
+              await new Promise((r) => setTimeout(r, 500));
+              const lost = seen.some((t) => t.includes('폰 연결이 끊겼어요'));
+              API.status = status; eng._fails = 0;
+              await new Promise((r) => setTimeout(r, 3000));  // 다시 묻는 간격(2초)을 지나
+              mo.disconnect();
+              return { lost, back: seen.some((t) => t.includes('폰과 다시 연결됐어요')), seen };
+            }""")
+            check("F-14.4 끊기면 화면에 알리고, 다시 닿으면 다시 연결됐다고 알림", link["lost"] and link["back"], str(link["seen"]))
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
             pg.close()
