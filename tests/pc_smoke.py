@@ -15,9 +15,26 @@ sys.path.insert(0, os.path.join(ROOT, "pc"))
 calls = []
 
 
+class FakeEvent:
+    def __init__(self): self.handlers = []
+    def __iadd__(self, f): self.handlers.append(f); return self
+    def fire(self): [f() for f in self.handlers]
+
+
 class FakeWindow:
+    """pywebview 창 대신. 미니 재생바(F-20) 시험을 위해 크기·자리·늘 위·JS 호출을 기록한다"""
+    def __init__(self):
+        self.x, self.y, self.width, self.height, self.on_top = 100, 80, 1280, 820, False
+        self.events = types.SimpleNamespace(minimized=FakeEvent())
+        self.has_track = True
+        self.js = []
     def load_url(self, url): calls.append(("load_url", url))
-    def evaluate_js(self, *a, **k): pass
+    def evaluate_js(self, code, *a, **k):
+        self.js.append(code)
+        return self.has_track if code.startswith("Mini.can") else None
+    def restore(self): self.js.append("restore")
+    def resize(self, w, h): self.width, self.height = w, h
+    def move(self, x, y): self.x, self.y = x, y
 
 
 wv = types.ModuleType("webview")
@@ -54,6 +71,30 @@ def check_parse_addr(tp):
     print("  ok  폰 주소 직접 넣기 해석")
 
 
+def check_mini(tp):
+    """F-20 미니 재생바: 창 크기·자리 바꾸기 (WinForms가 없는 가짜 창에서는 pywebview 기능만으로)"""
+    work = (0, 0, 1920, 1040)  # 작업 표시줄을 뺀 화면
+    assert tp.mini_pos(work, (480, 150), 16) == (1920 - 480 - 16, 1040 - 150 - 16)
+    assert tp.clamp_pos((-50, 2000), work, (480, 150)) == (0, 1040 - 150)  # F-20.2 화면 밖으로 나가지 않음
+    w = FakeWindow()
+    m = tp.Mini(w, work_area=lambda: work)
+    w.events.minimized += m.on_minimized
+    w.has_track = False
+    w.events.minimized.fire()
+    assert not m.active and (w.width, w.height) == (1280, 820), "곡이 없는데 미니로 바뀜"
+    w.has_track = True
+    w.events.minimized.fire()  # F-20.1
+    assert m.active and w.on_top and (w.width, w.height) == tp.MINI_SIZE, (w.width, w.height, w.on_top)
+    assert (w.x, w.y) == tp.mini_pos(work, tp.MINI_SIZE, tp.MINI_MARGIN) and "restore" in w.js and "Mini.enter()" in w.js
+    m.move(-5000, 0)  # F-20.2
+    assert (w.x, w.y) == (0, tp.mini_pos(work, tp.MINI_SIZE, tp.MINI_MARGIN)[1]), (w.x, w.y)
+    m.exit()  # F-20.3
+    assert not m.active and not w.on_top and (w.x, w.y, w.width, w.height) == (100, 80, 1280, 820) and "Mini.leave()" in w.js
+    m.move(10, 10)
+    assert (w.x, w.y) == (100, 80), "미니가 아닐 때 창이 움직임"
+    print("  ok  F-20.1·F-20.2·F-20.3 미니 재생바 창 바꾸기")
+
+
 def check_refind(tp):
     """F-14.4 쓰던 중 끊김: 같은 인증서의 폰만 다시 찾는다 (지난 주소 먼저, 없으면 훑기)"""
     phones = {"192.168.0.5": ("ready", "fp1"), "192.168.0.9": ("ready", "fp1"), "192.168.0.7": ("ready", "other")}
@@ -73,5 +114,6 @@ if __name__ == "__main__":
     tp = run([])
     check_parse_addr(tp)
     check_refind(tp)
+    check_mini(tp)
     run(["--debug"])
     print("PC 프로그램 시작 시험 통과")

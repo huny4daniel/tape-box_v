@@ -352,13 +352,199 @@ class Finder:
             self.relay.set_target(host, PORT, cfg[FP_KEY])
 
 
+# ───── 미니 재생바 (F-20, ADR-0007) ─────
+MINI_SIZE = (400, 150)  # 가로 막대. 96dpi 기준 (화면 배율만큼 키운다)
+MINI_MARGIN = 16        # 작업 영역 오른쪽 아래에서 띄우는 거리
+
+
+def mini_pos(work, size, margin):
+    """작업 영역(x, y, 폭, 높이)의 오른쪽 아래 자리"""
+    x, y, w, h = work
+    return x + w - size[0] - margin, y + h - size[1] - margin
+
+
+def clamp_pos(pos, work, size):
+    """창이 작업 영역 밖으로 나가지 않게 (F-20.2)"""
+    x, y, w, h = work
+    return (min(max(pos[0], x), x + w - size[0]), min(max(pos[1], y), y + h - size[1]))
+
+
+def _work_area():
+    """작업 표시줄을 뺀 주 화면. Windows가 아니면 첫 화면 전체"""
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            r = wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0):  # SPI_GETWORKAREA
+                return r.left, r.top, r.right - r.left, r.bottom - r.top
+        except Exception as e:
+            print("작업 영역을 읽지 못함:", e, file=sys.stderr)
+    s = webview.screens[0]
+    return 0, 0, s.width, s.height
+
+
+class _WinForm:
+    """Windows 창 객체(WinForms)로 테두리·최소 크기·자리를 바꾼다. pywebview는 테두리 없는 창을 만들 때만 정할 수 있어서다.
+    크기·자리는 모두 실제 화면 픽셀로 다룬다 (pywebview의 x·y·width는 화면 배율에 따라 단위가 섞인다)"""
+
+    def __init__(self, form):
+        from System import Func, Type
+        from System.Drawing import Point, Rectangle, Size
+        from System.Windows.Forms import FormBorderStyle, FormWindowState, Screen
+        self.form, self.Func, self.Type = form, Func, Type
+        self.Point, self.Rectangle, self.Size = Point, Rectangle, Size
+        self.Border, self.State, self.Screen = FormBorderStyle, FormWindowState, Screen
+        self.saved = None
+
+    def _ui(self, f):
+        out = []
+        self.form.Invoke(self.Func[self.Type](lambda: out.append(f())))
+        return out[0] if out else None
+
+    def _k(self):
+        return self.form.DeviceDpi / 96.0
+
+    def enter(self):
+        def f():
+            fm = self.form
+            normal = fm.RestoreBounds if fm.WindowState != self.State.Normal else fm.Bounds
+            self.saved = (normal, fm.MinimumSize, fm.FormBorderStyle)
+            fm.WindowState = self.State.Normal
+            fm.FormBorderStyle = getattr(self.Border, "None")
+            fm.MinimumSize = self.Size(0, 0)
+            k = self._k()
+            size = (int(MINI_SIZE[0] * k), int(MINI_SIZE[1] * k))
+            a = self.Screen.FromRectangle(normal).WorkingArea
+            x, y = mini_pos((a.X, a.Y, a.Width, a.Height), size, int(MINI_MARGIN * k))
+            fm.Bounds = self.Rectangle(x, y, size[0], size[1])
+            fm.TopMost = True
+        self._ui(f)
+
+    def leave(self):
+        def f():
+            fm = self.form
+            fm.TopMost = False
+            if self.saved:
+                bounds, min_size, border = self.saved
+                fm.FormBorderStyle = border
+                fm.MinimumSize = min_size
+                fm.Bounds = bounds
+        self._ui(f)
+
+    def move(self, dx, dy):
+        def f():
+            fm, k = self.form, self._k()
+            a = self.Screen.FromControl(fm).WorkingArea
+            x, y = clamp_pos((fm.Left + int(dx * k), fm.Top + int(dy * k)), (a.X, a.Y, a.Width, a.Height), (fm.Width, fm.Height))
+            fm.Location = self.Point(x, y)
+        self._ui(f)
+
+    def restore(self):
+        self._ui(lambda: setattr(self.form, "WindowState", self.State.Normal))
+
+
+class _Generic:
+    """WinForms가 없을 때 (시험의 가짜 창 등): pywebview 기능만으로. 테두리는 그대로 둔다"""
+
+    def __init__(self, window, work_area):
+        self.w, self.work_area, self.saved = window, work_area, None
+
+    def enter(self):
+        w = self.w
+        w.restore()
+        self.saved = (w.x, w.y, w.width, w.height)
+        w.resize(*MINI_SIZE)
+        w.move(*mini_pos(self.work_area(), MINI_SIZE, MINI_MARGIN))
+        w.on_top = True
+
+    def leave(self):
+        w = self.w
+        w.on_top = False
+        if self.saved:
+            x, y, width, height = self.saved
+            w.resize(width, height)
+            w.move(x, y)
+
+    def move(self, dx, dy):
+        w = self.w
+        w.move(*clamp_pos((w.x + dx, w.y + dy), self.work_area(), MINI_SIZE))
+
+    def restore(self):
+        self.w.restore()
+
+
+class Mini:
+    """창을 내리면 (화면에 지금 곡이 있을 때) 본 창을 미니 재생바로 바꾸고, 카세트를 누르면 되돌린다"""
+
+    def __init__(self, window, work_area=None):
+        self.window = window
+        self.active = False
+        self._lock = threading.Lock()
+        self._work_area = work_area or _work_area
+        self._shape = None
+
+    @property
+    def shape(self):
+        # 창 객체(window.native)는 창이 뜬 뒤에 생기므로 처음 쓸 때 고른다
+        if self._shape is None:
+            native = getattr(self.window, "native", None) if os.name == "nt" else None
+            if native is not None and hasattr(native, "FormBorderStyle"):
+                try:
+                    self._shape = _WinForm(native)
+                except Exception as e:
+                    print("WinForms를 쓰지 못해 테두리를 그대로 둔다:", e, file=sys.stderr)
+            if self._shape is None:
+                self._shape = _Generic(self.window, self._work_area)
+        return self._shape
+
+    def on_minimized(self):
+        with self._lock:
+            if self.active:  # 미니인데 내려갔다 (Win+D 등) → 미니로 다시 보인다
+                self.shape.restore()
+                return
+            try:
+                ok = self.window.evaluate_js("Mini.can()")
+            except Exception as e:  # 연결 화면(폰 찾는 중)에는 Mini가 없다
+                print("미니 재생바 확인 실패:", e, file=sys.stderr)
+                ok = False
+            if not ok:
+                return  # 곡이 없으면 보통 창처럼 내려 둔다
+            self.shape.enter()
+            self.active = True
+            self.window.evaluate_js("Mini.enter()")
+
+    def exit(self):
+        with self._lock:
+            if not self.active:
+                return
+            self.active = False
+            self.window.evaluate_js("Mini.leave()")
+            self.shape.leave()
+
+    def move(self, dx, dy):
+        if self.active:
+            self.shape.move(dx, dy)
+
+
 class Api:
     """폰 화면(설정 · 연결)이 window.pywebview.api로 부르는 PC 쪽 기능. 재생목록 추가하기와 싱크 가사 생성기"""
 
     def __init__(self):
         self._window = None
         self._finder = None
+        self._mini = None
         self._ls = LyricSync(load_config, save_config)
+
+    def mini_exit(self):
+        """미니 재생바의 카세트를 눌렀다 → 본 창으로 (F-20.3)"""
+        if self._mini:
+            threading.Thread(target=self._mini.exit, daemon=True).start()  # JS 호출 안에서 다시 JS를 부르지 않게
+
+    def mini_move(self, dx, dy):
+        """미니 재생바를 끌었다 (F-20.2). dx·dy는 화면(CSS) 픽셀"""
+        if self._mini:
+            self._mini.move(float(dx), float(dy))
 
     def app_version(self):
         """PC 프로그램 버전 (설정 화면). 소스로 돌리면 None"""
@@ -501,6 +687,9 @@ def main():
     window = webview.create_window(APP_TITLE, html=STATUS_HTML, width=1280, height=820,
                                    min_size=(720, 520), background_color="#0d0c0b", js_api=api)
     api._window = window
+    mini = Mini(window)
+    window.events.minimized += mini.on_minimized
+    api._mini = mini
     relay = phonelink.Relay(RELAY_PORT)
     finder = Finder(window, relay)
     api._finder = finder

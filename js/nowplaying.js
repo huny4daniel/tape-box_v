@@ -246,7 +246,7 @@ function renderFull() {
           <div class="np-memo ${memoTheme}" data-act="memo-close">${memoThemeBtn()}<div class="np-memo-page"><div data-lyr></div></div></div></div>
         <div class="np-gap"></div>
         <div class="np-meta">
-          <div><b>${esc(t.title)}</b><span>${artistLinks(t)}</span></div>
+          <div><b><span>${esc(t.title)}</span></b><span>${artistLinks(t)}</span></div>
           ${P.native ? "" : `<div class="np-vol" title="음량"><i class="ic ic-volume dim"></i><div class="range" data-range="vol"><div class="track"><div class="fill"></div></div><div class="knob"></div></div></div>`}
           <button class="icon-btn np-q-btn" data-act="mini-queue" title="대기열"><i class="ic ic-queue"></i></button>
         </div>

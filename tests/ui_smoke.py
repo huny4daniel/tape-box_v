@@ -335,6 +335,43 @@ def main():
             pg.click('[data-act="mixex-del"]'); pg.wait_for_timeout(300)
             gone = pg.evaluate("mixExclude().length === 0 && !document.querySelector('.mixex-row')")
             check("설정: 오늘의 믹스에서 뺄 곡", empty and cnt and mx and gone, f"genre={g} 빈칸안내={empty} 개수={cnt} 빠짐={mx} 지움={gone}")
+            if not mobile:  # PC 미니 재생바 (F-20): PC 프로그램 창(pywebview)이 내릴 때 Mini.enter, 카세트를 누르면 mini_exit
+                pg.evaluate("() => { P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); }"); pg.wait_for_timeout(500)
+                pg.evaluate("closeFull()")  # 곡 목록 화면에서 내린 경우 (틀면 재생 화면이 열리므로 닫아 둔다)
+                pg.set_viewport_size({"width": 400, "height": 150})
+                mini = pg.evaluate("""async () => {
+                  window.__exit = 0;
+                  window.pywebview = { api: { mini_exit: () => { window.__exit++; return Promise.resolve(); }, mini_move: () => Promise.resolve() } };
+                  const ok = Mini.enter(); await new Promise((r) => setTimeout(r, 400));
+                  const vis = (s) => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+                    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight; };
+                  return { ok, mini: document.documentElement.classList.contains('mini'),
+                    shown: ['.np-tape-wrap .tape', '.np-meta b', '.np-vol', '.np-seek', '.np-ctrl .np-play'].filter((s) => !vis('#fullplayer ' + s)),
+                    hidden: ['.np-top', '.np-side'].filter((s) => vis('#fullplayer ' + s)),
+                    fits: document.querySelector('#fullplayer .np-deck').scrollHeight <= innerHeight + 1 };
+                }""")
+                check("F-20.1 미니 재생바: 왼쪽 영역만 보임", mini["ok"] and mini["mini"] and not mini["shown"] and not mini["hidden"] and mini["fits"], str(mini))
+                mq = pg.evaluate("""async () => {
+                  const t = P.current, title = t.title, b = () => document.querySelector('#fullplayer .np-meta b');
+                  t.title = '아주 아주 긴 곡 제목이 미니 재생바의 칸을 넘어가는 경우를 보려고 일부러 길게 쓴 제목'; npId = null; renderFull();
+                  await new Promise((r) => setTimeout(r, 300));
+                  const long = b().classList.contains('mq-run') && getComputedStyle(b().firstElementChild).animationName === 'pb-mq';
+                  t.title = '짧은 제목'; npId = null; renderFull(); await new Promise((r) => setTimeout(r, 300));
+                  const short = !b().classList.contains('mq-run');
+                  t.title = title; npId = null; renderFull(); await new Promise((r) => setTimeout(r, 200));
+                  return { long, short };
+                }""")
+                check("F-20.1 미니 재생바: 긴 제목만 흘러감", mq["long"] and mq["short"], str(mq))
+                was = pg.evaluate("P.playing")
+                pg.click("#fullplayer .np-ctrl .np-play"); pg.wait_for_timeout(300)
+                check("F-20.4 미니 재생바: 재생 단추가 본 창 재생기를 바꿈", pg.evaluate("P.playing") != was, "재생 상태가 그대로")
+                was = pg.evaluate("P.playing")
+                pg.click("#fullplayer .np-tape-wrap .tape"); pg.wait_for_timeout(300)
+                check("F-20.3 미니 재생바: 카세트를 누르면 창 되돌리기", pg.evaluate("window.__exit") == 1 and pg.evaluate("P.playing") == was, f"exit={pg.evaluate('window.__exit')}, 재생 바뀜={pg.evaluate('P.playing') != was}")
+                pg.evaluate("Mini.leave()"); pg.set_viewport_size(vp); pg.wait_for_timeout(300)
+                check("F-20.3 되돌리면 들어가기 전 화면", pg.evaluate("!document.documentElement.classList.contains('mini') && document.querySelector('#fullplayer').hidden"), "재생 화면이 남았거나 미니 그대로")
+                pg.evaluate("() => { P.eject && P.eject(); }"); pg.wait_for_timeout(200)
+                check("F-20 곡이 없으면 미니로 바꾸지 않음", pg.evaluate("P.current ? true : !Mini.can() && !Mini.enter()"), "곡이 없는데 미니로 바뀜")
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
             pg.close()

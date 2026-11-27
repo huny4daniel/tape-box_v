@@ -76,3 +76,4 @@
 에이전트가 같은 실수를 두 번 하거나, 비직관적인 환경 문제를 발견하면 즉시 한 줄로 추가한다. 형식: `틀린 방법 → 올바른 방법 (이유)`
 
 - 이 PC에서 `./gradlew` 실행 시 "SDK location not found" → `ANDROID_HOME="$LOCALAPPDATA/Android/Sdk"`를 붙이거나 `android/local.properties`에 `sdk.dir` 지정 (local.properties는 커밋하지 않음)
+- 화면(`js/`·`css/`)을 고친 뒤 `python pc/tape_player.py`로 PC 창에서 확인 → PC 창 화면은 폰 앱이 내려주는 파일이라 예전 화면이 뜬다. 폰을 USB로 잇고 `dev.bat`(개발 서버) + `python pc/tape_player.py --debug`(디버그 앱에 붙음)로 보거나, 폰 앱을 새로 빌드해 설치한다
