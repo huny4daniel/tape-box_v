@@ -89,6 +89,7 @@ img { display: block; }
 .ic-shuffle { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h3.5c2 0 3.2 1 4.3 2.6l2.4 3.8c1.1 1.6 2.3 2.6 4.3 2.6H21M3 18h3.5c1.4 0 2.4-.5 3.3-1.4M13.6 7.4c.9-.9 1.9-1.4 3.3-1.4H21M18 3l3 3-3 3M18 12l3 3-3 3'/%3E%3C/svg%3E"); }
 .ic-repeat { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3'/%3E%3C/svg%3E"); }
 .ic-repeat1 { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3M11.5 10.5l1.5-1v5'/%3E%3C/svg%3E"); }
+.ic-clef { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.4 21.6c-1.3.3-2.4-.4-2.3-1.5.1-1 1.5-1.4 2.2-.5L12.4 4c.2-1.7 2.4-1.8 2.3.3-.1 2.4-2.6 4.1-4.6 6.1C8.3 12.3 7 13.8 7 15.7 7 18 8.8 19.5 11 19.5c2.4 0 4-1.5 4-3.4 0-1.9-1.4-3.2-3.2-3.2-1.6 0-2.8 1.1-2.8 2.5'/%3E%3C/svg%3E"); }
 .ic-heart { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7.5-4.6-9-9.3C2 7.3 4.2 4.5 7.3 4.5c2 0 3.6 1.1 4.7 2.8 1.1-1.7 2.7-2.8 4.7-2.8 3.1 0 5.3 2.8 4.3 6.2-1.5 4.7-9 9.3-9 9.3z'/%3E%3C/svg%3E"); }
 .ic-heart-fill { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 20s-7.5-4.6-9-9.3C2 7.3 4.2 4.5 7.3 4.5c2 0 3.6 1.1 4.7 2.8 1.1-1.7 2.7-2.8 4.7-2.8 3.1 0 5.3 2.8 4.3 6.2-1.5 4.7-9 9.3-9 9.3z'/%3E%3C/svg%3E"); }
 .ic-more { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='5' cy='12' r='2'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Ccircle cx='19' cy='12' r='2'/%3E%3C/svg%3E"); }
@@ -232,6 +233,11 @@ body.no-bar #playerbar { display: none; }
   font-weight: 800; color: rgba(255,255,255,.55); font-size: calc(var(--s, 48px) * .38); letter-spacing: -.04em;
 }
 .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+/* 연주 아티스트의 곡·앨범 (F-22.3): 아트 우상단의 작고 흐린 뱃지. NEW 리본과 달리 눈에 띄지 않게 */
+.art .inst-badge, .lp-sleeve .inst-badge { position: absolute; z-index: 3; top: 6px; right: 6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: rgba(0,0,0,.42); color: rgba(255,255,255,.72); pointer-events: none; }
+.art .inst-badge .ic, .lp-sleeve .inst-badge .ic { width: 14px; height: 14px; }
+.t-art .art .inst-badge { top: 2px; right: 2px; width: 14px; height: 14px; border-radius: 3px; }
+.t-art .art .inst-badge .ic { width: 10px; height: 10px; }
 /* 갤러리 카드의 NEW: 아트 우상단 모서리를 가로지르는 대각선 리본(.art의 overflow로 양끝이 잘림) */
 .art .new-ribbon {
   position: absolute; z-index: 2; top: 13px; right: -27px; width: 96px; transform: rotate(45deg);
@@ -345,6 +351,9 @@ body.no-bar #playerbar { display: none; }
 /* 아끼는 곡·팔로우 하트: 머리 영역 오른쪽 위 (위 막대의 ··· 버튼 바로 아래, 노란 재생 버튼과 같은 세로줄) */
 .hero-fav { position: absolute; right: 8px; top: 20px; width: 40px; height: 40px; z-index: 1; }
 .hero-fav .ic { width: 26px; height: 26px; }
+/* 연주 아티스트 표시 (F-22.1): 하트 왼쪽. 누르는 단추가 아니다 */
+.hero-inst { position: absolute; right: 52px; top: 20px; width: 40px; height: 40px; display: grid; place-items: center; color: var(--text-2); z-index: 1; }
+.hero-inst .ic { width: 24px; height: 24px; }
 /* PC: 왼쪽 앨범아트(또는 글만) + 오른쪽 제목인 화면(곡·앨범·아티스트·곡 목록)은 폰처럼
    재생 버튼을 제목 아래 설명 줄(가수·곡 수 등)과 같은 높이 오른쪽 끝에, 셔플은 그 왼쪽에.
    오른쪽에 테이프·상자 그림이 있는 화면(재생목록·아끼는 곡·시대별·장르·상자)은 그림과 겹치니 그대로 */
@@ -831,7 +840,7 @@ body.no-bar #playerbar { display: none; }
   .hero.col-hero { padding-top: 22px; } /* 곡 목록: 제목이 뒤로 버튼에 붙어 보이지 않게 */
   .hero .art, .hero .mosaic { width: min(62vw, 260px); align-self: center; --s: 240px; }
   .hero-art { align-self: center; }
-  .hero-fav { top: 4px; }
+  .hero-fav, .hero-inst { top: 4px; }
   .hero h1 { font-size: 28px; margin: 0 0 6px; }
   .hero h1.long { font-size: 24px; }
   .actions { margin: 16px 0 6px; }

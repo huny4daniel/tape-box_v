@@ -65,6 +65,7 @@ menu.addEventListener("click", (e) => {
     case "artist-play": case "artist-shuffle": { const r = L.artists.get(b.dataset.artist); if (r) P.playList(artistIds(r), 0, { type: "artist", id: r.name, name: r.name }, { shuffle: b.dataset.m === "artist-shuffle", randomStart: b.dataset.m === "artist-shuffle", resume: b.dataset.m === "artist-play" }); break; }
     case "artist-queue": { const r = L.artists.get(b.dataset.artist); if (r) { P.addToQueue(artistIds(r)); toast("대기열에 추가했어요"); } break; }
     case "artist-follow": toggleFollow(b.dataset.artist); break;
+    case "artist-inst": toggleInst(b.dataset.artist); break;
     case "ost-out": if (isOstAlbum(b.dataset.album)) toggleOstAlbum(b.dataset.album); break; // OST인 앨범만 (넣기는 설정의 OST 앨범 고르기에서)
     case "album-queue": { const al = L.albums.get(b.dataset.album); if (al) { P.addToQueue(al.tracks.map((t) => t.id)); toast("대기열에 추가했어요"); } break; }
     case "tape-box": pickBoxModal(b.dataset.pl); break;
@@ -244,7 +245,8 @@ function artistMenu(name, x, y) {
     <button data-m="artist-shuffle" data-artist="${k}"><i class="ic ic-shuffle"></i>셔플 재생</button>
     <button data-m="artist-queue" data-artist="${k}"><i class="ic ic-plus"></i>대기열 맨 뒤에 추가</button>
     <hr>
-    <button data-m="artist-follow" data-artist="${k}"${on ? ' class="on"' : ""}><i class="ic ${on ? "ic-heart-fill" : "ic-heart"}"></i>${on ? "팔로우 그만하기" : "팔로우"}</button>`);
+    <button data-m="artist-follow" data-artist="${k}"${on ? ' class="on"' : ""}><i class="ic ${on ? "ic-heart-fill" : "ic-heart"}"></i>${on ? "팔로우 그만하기" : "팔로우"}</button>
+    <button data-m="artist-inst" data-artist="${k}"><i class="ic ic-clef"></i>${isInst(name) ? "연주 아티스트 지정 풀기" : "연주 아티스트로 지정"}</button>`);
 }
 // 아티스트 곡: 상세 화면 「소장한 모든 곡」과 같은 순서
 const artistIds = (r) => r.tracks.slice().sort(trackCmp(libSort.artistSongs)).map((t) => t.id);

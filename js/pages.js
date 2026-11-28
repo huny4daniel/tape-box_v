@@ -294,7 +294,7 @@ function lpAlbum(a, sub, href) {
   return `<a class="lp wear-${lv}${now ? " now" + (P.playing ? "" : " paused") : ""}" ${href ? `href="${esc(href)}" data-ost="${esc(a.okey || "")}"` : `href="#/album/${encodeURIComponent(a.key)}" data-album="${esc(a.key)}"`}>
     <div class="lp-stage">
       <div class="lp-disc"><div class="lp-center" style="${ph}">${img}</div></div>
-      <div class="lp-sleeve" style="${ph}" data-ini="${esc(U.initial(a.ini || a.title))}">${img}</div>
+      <div class="lp-sleeve" style="${ph}" data-ini="${esc(U.initial(a.ini || a.title))}">${img}${!href && isInstAlbum(a) ? instBadge : ""}</div>
     </div>
     <div class="lp-meta"><b>${esc(a.title)}</b><span>${esc(sub != null ? sub : (a.year ? a.year + " · " : "") + a.artist)}</span></div>
   </a>`;
@@ -550,7 +550,8 @@ function ostSearchCard(w) {
 const isOstTrack = (t, F = ostForce()) => isOstAlbum(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false);
 const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => isOstTrack(t, F)); };
 // 장르 화면의 곡. OST 모드에서는 OST 곡을 원래 장르에서 빼고 「OST」에만 둔다 (곡 상세에 OST로 보이는 것과 맞춤, F-10.3)
-const genreOf = (t, F, om) => (om && isOstTrack(t, F) ? "OST" : t.genre);
+// 연주 아티스트의 곡은 「연주곡」 (F-22.2). OST 모드의 OST 곡은 OST가 우선
+const genreOf = (t, F, om) => (om && isOstTrack(t, F) ? "OST" : isInstTrack(t) ? "연주곡" : t.genre);
 const genreTracks = (g) => { const F = ostForce(), om = ostMode(); return (g === "OST" ? ostTracks() : L.tracks.filter((t) => genreOf(t, F, om) === g)).sort((a, b) => b.n - a.n); };
 function sortedArtists() {
   const R = Array.from(L.artists.values());
@@ -685,7 +686,7 @@ pages.artist = (name) => {
   const firstT = r.tracks.reduce((a, b) => (b.n < a.n ? b : a));
   const songSort = `<label class="select"><select data-act="lib-sort" data-k="artistSongs">${SORTS.filter(([k]) => k !== "artist").map(([k, n]) => `<option value="${k}"${k === libSort.artistSongs ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
   return `<div class="page">
-    <div class="hero round">${followBtn(r.name)}${art(top, 600)}<div class="hero-text">
+    <div class="hero round">${followBtn(r.name)}${isInst(r.name) ? '<span class="hero-inst" title="연주 아티스트"><i class="ic ic-clef"></i></span>' : ""}${art(top, 600)}<div class="hero-text">
       <div class="hero-kicker">아티스트</div><h1>${esc(r.name)}</h1>
       <div class="hero-meta"><b>소장 ${r.tracks.length}곡</b><span class="sep"></span><span>앨범 ${albums.length}장</span><span class="sep"></span><span>${U.num(r.plays)}번 재생</span></div>
     </div></div>
@@ -705,8 +706,7 @@ pages.artist = (name) => {
 // 곡 상세 정보 줄의 장르 (F-02.4). OST 계열 태그는 장르 화면이 「OST」 하나로 모으므로 그쪽으로 보낸다
 // OST 모드에서는 사람이 OST로 정한 앨범의 곡이 원래 태그(발라드 등)와 상관없이 「OST」로 보인다
 function genreLink(t) {
-  if (ostMode() && isOstTrack(t)) return `<span class="sep"></span><a class="track-genre" href="#/genre/OST">OST</a>`;
-  const g = t.genre;
+  const g = genreOf(t, ostForce(), ostMode());
   if (!g || !String(g).trim()) return "";
   // 장르 화면(genreTracks)은 태그를 그대로 비교하므로 링크에도 다듬지 않은 태그를 쓴다
   return `<span class="sep"></span><a class="track-genre" href="#/genre/${encodeURIComponent(Ost.isOstGenre(g) ? "OST" : g)}">${esc(String(g).trim())}</a>`;

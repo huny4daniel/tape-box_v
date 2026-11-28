@@ -168,6 +168,39 @@ def main():
               return { found: true, on, off };
             }""")
             check("F-10.3 OST 모드면 OST 곡은 OST 장르에만", go["found"] and not go["on"]["orig"] and go["on"]["ost"] and go["off"]["orig"] and go["off"]["ost"], str(go))
+            # F-22 연주 아티스트: 메뉴에서 지정·풀기, 장르는 연주곡, 카드·곡 줄에 뱃지(테이프·NEW 제외), 아티스트 화면은 지정됐을 때만 표시
+            ia = pg.evaluate("""() => {
+              const t = L.tracks.find((x) => !isFresh(x) && x.genre && !Ost.isOstGenre(x.genre) && !isOstAlbum(albumKeyOf(x)));
+              const name = t._artists[0], orig = t.genre, box = document.createElement("div");
+              const menuText = () => { artistMenu(name, 10, 10); const b = document.querySelector('#menu [data-m="artist-inst"]'); const s = b && b.textContent; closeMenu(); return s; };
+              const heroMark = () => { box.innerHTML = pages.artist(name); return !!box.querySelector(".hero-inst"); };
+              const r = { before: { menu: menuText(), hero: heroMark(), inst: isInst(name) } };
+              toggleInst(name);
+              const F = ostForce(), om = ostMode();
+              box.innerHTML = pages.track(t.id); const link = box.querySelector(".hero-meta a.track-genre");
+              const al = L.albums.get(t.albumKey);
+              box.innerHTML = albumCard(al) + lpAlbum(al); const albumBadge = box.querySelectorAll(".inst-badge").length === 2;
+              box.innerHTML = trackCard(t); const cardBadge = !!box.querySelector(".inst-badge");
+              box.innerHTML = trackList("x-test", [t], "collection"); const rowBadge = !!box.querySelector(".inst-badge");
+              box.innerHTML = trackList("playlist", [t], "index"); const tapeBadge = !!box.querySelector(".inst-badge");
+              r.on = { menu: menuText(), hero: heroMark(), genre: genreOf(t, F, om), link: link && link.textContent,
+                       inInst: genreTracks("연주곡").includes(t), inOrig: genreTracks(orig).includes(t), albumBadge, cardBadge, rowBadge, tapeBadge };
+              toggleInst(name);
+              r.after = { inst: isInst(name), genre: genreOf(t, ostForce(), ostMode()) === orig };
+              return r;
+            }""")
+            b, o, af = ia["before"], ia["on"], ia["after"]
+            check("F-22.1 연주 아티스트 지정·풀기", b["menu"] == "연주 아티스트로 지정" and not b["hero"] and o["menu"] == "연주 아티스트 지정 풀기" and o["hero"] and not af["inst"], str(ia))
+            check("F-22.2 연주 아티스트 곡은 장르가 연주곡", o["genre"] == "연주곡" and o["link"] == "연주곡" and o["inInst"] and not o["inOrig"] and af["genre"], str(o))
+            check("F-22.3 연주 뱃지 (테이프 화면 제외)", o["albumBadge"] and o["cardBadge"] and o["rowBadge"] and not o["tapeBadge"], str(o))
+            # F-22.3 NEW와 겹치면 NEW만
+            nw = pg.evaluate("""() => {
+              const t = L.tracks.find((x) => isFresh(x)); if (!t) return { found: false };
+              const name = t._artists[0], box = document.createElement("div"); toggleInst(name);
+              box.innerHTML = trackCard(t); const r = { found: true, newR: !!box.querySelector(".new-ribbon"), inst: !!box.querySelector(".inst-badge") };
+              toggleInst(name); return r;
+            }""")
+            check("F-22.3 NEW와 겹치면 NEW만", nw["found"] and nw["newR"] and not nw["inst"], str(nw))
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")

@@ -77,7 +77,8 @@ const artistLinks = (t) => t._artists.map((a) => `<a href="#/artist/${encodeURIC
 const albumHref = (t) => "#/album/" + encodeURIComponent(t.albumKey || "none:" + t.album);
 
 // 곡 한 줄. mode: "album"(트랙 번호) | "collection"·"index"(순번) | "plays"(순번, 길이 자리에 들은 횟수) | "edit"(재생목록 편집)
-function row(t, i, mode) {
+// plain: 테이프 화면의 곡 줄 — 연주 뱃지를 달지 않는다 (F-22)
+function row(t, i, mode, plain) {
   const now = P && P.currentId === t.id;
   let first;
   if (mode === "album") first = `<span>${t.track || i + 1}</span>`;
@@ -90,7 +91,7 @@ function row(t, i, mode) {
     : `<button class="icon-btn more" data-act="more" title="더 보기"><i class="ic ic-more"></i></button>`;
   return `<div class="row${now ? " now" + (P.playing ? "" : " paused") : ""}" data-id="${esc(t.id)}" data-i="${i}">
     <span class="ck${mode === "edit" ? " off" : ""}"></span>${lead}
-    <div class="t"><span class="t-art">${art(t, 120)}${mode === "edit" ? "" : '<span class="play" title="재생"><i class="ic ic-play"></i></span>'}</span><div><b>${isFresh(t) ? '<span class="new-badge">NEW</span>' : ""}${esc(t.title)}${t.memo ? '<span class="memo-dot" title="메모가 있어요"></span>' : ""}</b><span>${artistLinks(t)}</span></div></div>
+    <div class="t"><span class="t-art">${art(t, 120, "", plain || isFresh(t) || !isInstTrack(t) ? "" : instBadge)}${mode === "edit" ? "" : '<span class="play" title="재생"><i class="ic ic-play"></i></span>'}</span><div><b>${isFresh(t) ? '<span class="new-badge">NEW</span>' : ""}${esc(t.title)}${t.memo ? '<span class="memo-dot" title="메모가 있어요"></span>' : ""}</b><span>${artistLinks(t)}</span></div></div>
     <span class="alb"><a href="${albumHref(t)}" data-stop>${esc(t.album)}</a></span>
     <span class="dur">${mode === "plays" ? U.num(t.plays || 0) : U.fmtDur(t.duration)}</span>
     <button class="icon-btn fav${t.fav ? " on" : ""}" data-act="fav" title="${t.fav ? "아끼는 곡에서 빼기" : "아끼는 곡으로"}"><i class="ic ${t.fav ? "ic-heart-fill" : "ic-heart"}"></i></button>
@@ -101,17 +102,17 @@ const tlHead = (mode, tool) => `<div class="tl-head">${mode === "edit" ? '<span 
 // tool: 머리줄 오른쪽 끝 칸에 넣을 버튼 (재생목록의 편집 연필)
 function trackList(name, tracks, mode, tool) {
   lists[name] = tracks.map((t) => t.id);
-  return `<div class="tracklist${mode === "plays" ? " tl-rank" : ""}" data-list="${esc(name)}">${tlHead(mode, tool)}${tracks.map((t, i) => row(t, i, mode)).join("")}</div>`;
+  return `<div class="tracklist${mode === "plays" ? " tl-rank" : ""}" data-list="${esc(name)}">${tlHead(mode, tool)}${tracks.map((t, i) => row(t, i, mode, name === "playlist")).join("")}</div>`;
 }
 
 function trackCard(t, sub) {
   return `<a class="card" href="#/track/${encodeURIComponent(t.id)}" data-id="${esc(t.id)}" data-card="track">
-    ${art(t, 300, "", isFresh(t) ? '<span class="new-ribbon">NEW</span>' : "")}
+    ${art(t, 300, "", isFresh(t) ? '<span class="new-ribbon">NEW</span>' : isInstTrack(t) ? instBadge : "")}
     <button class="play-fab fab" data-act="card-play"><i class="ic ic-play"></i></button>
     <b>${esc(t.title)}</b><span>${esc(sub != null ? sub : t.artist)}</span></a>`;
 }
 function albumCard(a, sub) {
-  return `<a class="card" href="#/album/${encodeURIComponent(a.key)}" data-album="${esc(a.key)}">${art(a, 300)}
+  return `<a class="card" href="#/album/${encodeURIComponent(a.key)}" data-album="${esc(a.key)}">${art(a, 300, "", isInstAlbum(a) ? instBadge : "")}
     <button class="play-fab fab" data-act="album-play"><i class="ic ic-play"></i></button>
     <b>${esc(a.title)}</b><span>${esc(sub != null ? sub : (a.year ? a.year + " · " : "") + a.artist)}</span></a>`;
 }
@@ -138,6 +139,19 @@ function toggleFollow(name) {
   $$('[data-act="artist-follow"]').forEach((b) => { if (b.dataset.artist === name) b.outerHTML = followBtn(name); });
 }
 const followBtn = (name) => { const on = isFollowed(name); return `<button class="icon-btn hero-fav${on ? " on" : ""}" data-act="artist-follow" data-artist="${esc(name)}" title="${on ? "팔로우 그만하기" : "팔로우"}"><i class="ic ${on ? "ic-heart-fill" : "ic-heart"}"></i></button>`; };
+// 연주 아티스트 (F-22): 폰 DB(Prefs)에 { 이름: 지정한 시각 } — 폰·PC가 같은 목록을 본다
+// 곡·앨범은 대표 아티스트(첫 아티스트)나 앨범 아티스트로 가린다. feat로만 참여한 곡은 원래 장르 그대로 둔다
+const isInst = (name) => !!(Prefs.get("artistInst", {}) || {})[name];
+const isInstAlbum = (a) => !!a && isInst(splitArtists(a.artist)[0]);
+const isInstTrack = (t) => isInst((t._artists || splitArtists(t.artist))[0]) || isInstAlbum(L.albums.get(t.albumKey));
+const instBadge = '<span class="inst-badge" title="연주곡"><i class="ic ic-clef"></i></span>';
+function toggleInst(name) {
+  if (!L.artists.has(name)) return;
+  const on = !isInst(name);
+  Prefs.set({ artistInst: { [name]: on ? Date.now() : null } });
+  toast(on ? `「${name}」을(를) 연주 아티스트로 정했어요. 곡은 연주곡으로 보여요` : `「${name}」 연주 아티스트 지정을 풀었어요`);
+  rerender(); // 장르·뱃지가 여러 화면에 흩어져 있어 다시 그린다
+}
 const topAlbumOf = (r) => { let best = null; for (const k of r.albums) { const a = L.albums.get(k); if (!best || a.plays > best.plays || (a.plays === best.plays && a.tracks.length > best.tracks.length)) best = a; } return best; };
 // tool: 머리줄 오른쪽에 넣을 것 (정렬 선택 등)
 const section = (title, sub, body, more, tool) => `<section class="section"><div class="section-head${tool ? " with-tool" : ""}"><div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}</div>${tool || ""}${more ? `<a href="${more}">모두 보기</a>` : ""}</div>${body}</section>`;
