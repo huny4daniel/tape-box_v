@@ -46,7 +46,7 @@
 6. 사용자에게 보이는 변경은 `CHANGELOG.md`의 `[Unreleased]`에 기록한다.
 7. 비밀 값(.env, 키스토어, 토큰)은 커밋하지 않는다.
 8. 훅·CI가 실패를 알리면 원인을 고친다. 훅을 끄거나, 테스트를 건너뛰거나 지우거나, `--no-verify`·무시 주석으로 우회하지 않는다. 고칠 수 없으면 이유를 보고하고 [질문]한다.
-9. Git 흐름: 이 프로젝트는 `.claude/process/git-flow.md`의 브랜치+PR 대신 **`main`에 바로 커밋하고 push**한다 (혼자 하는 프로젝트이고 PR CI가 없음). 릴리즈는 `main`에서 태그.
+9. Git 흐름: 이 프로젝트는 `.claude/process/git-flow.md`의 브랜치+PR 대신 **`main`에 바로 커밋하고 push**한다 (혼자 하는 프로젝트이고 PR CI가 없음). 릴리즈는 `main`에서 태그. 기록용 커밋을 따로 만들지 않는 규칙은 git-flow.md 「main 직접 커밋을 쓰는 경우」를 따른다.
 
 ## 아키텍처 제약
 
@@ -84,4 +84,5 @@
 - 연결·동기화 기능의 spec·계획을 정상 경로만 씀 → 끊김·다시 연결 동안 무엇을 보여 주고 막는지도 시나리오로 함께 정한다 (F-14.4·F-15.4가 하루에 세 번 바뀜)
 - 소리·느낌이 중요한 기능을 바로 다 만듦 → 작은 시험판으로 먼저 들어 보게 하고 사람 판단을 받는다 (F-21은 다 만든 뒤 취소)
 - Bash 도구에서 `python - <<'EOF'`로 백틱·따옴표가 많은 JS 문자열을 고치는 스크립트를 넘김 → "unexpected EOF"로 통째로 실패한다. 스크립트를 스크래치 폴더에 파일로 써서 `python 파일`로 실행한다
+- 이력 정리로 옮긴 릴리즈 태그를 그냥 force push → 태그 push마다 release.yml이 다시 돌아 릴리즈를 새로 빌드한다. `gh workflow disable release.yml` → 태그 push → `gh workflow enable release.yml`
 - 모달 안에 새 `<label>`(칩 등)을 넣음 → `.modal-box label`의 블록·위아래 여백이 그대로 먹어 줄 간격이 벌어진다. 그 요소에 display·margin을 직접 정해 준다 (`.rf-chips .rf-chip`)
