@@ -114,7 +114,7 @@ def main():
     assert phonelink.check("127.0.0.1", pport) == ("off", fp)
     Phone.remote_on = True
     assert phonelink.check("127.0.0.1", 1) == (None, None)  # 아무도 없는 포트
-    print("  ok  폰 알아보기 (ready / off / 없음) + 인증서 지문")
+    print("  ok  F-14.1 폰 알아보기 (ready / off / 없음) + 인증서 지문")
 
     # 지문 확인
     try:
@@ -122,7 +122,7 @@ def main():
         raise AssertionError("지문이 다른데 붙었음")
     except phonelink.CertMismatch as e:
         assert e.fp == fp2
-    print("  ok  지문이 다른 기기는 거절")
+    print("  ok  F-14.2 지문이 다른 기기는 거절")
 
     relay = phonelink.Relay(0)
     rport = relay.server.server_address[1]

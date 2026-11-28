@@ -29,6 +29,7 @@ public class NowSyncTest {
         assertEquals(NowSync.PHONE, n.snapshot().getString("owner"));
     }
 
+    // F-15.1 소리는 맡은 한 곳에서만
     @Test public void claimMovesSoundAndFreezesPosition() throws Exception {
         NowSync n = new NowSync();
         n.publish(NowSync.PHONE, st(true, 10_000));
@@ -76,6 +77,7 @@ public class NowSyncTest {
         assertTrue(s.getLong("ver") > v);
     }
 
+    // F-15.3
     @Test public void dataChangeWakesWaitersAndRemembersWho() throws Exception {
         NowSync n = new NowSync();
         long v0 = n.snapshot().getLong("ver");

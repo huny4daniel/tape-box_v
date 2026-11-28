@@ -108,7 +108,7 @@ def main():
             # 동작: 검색, 테이프 재생 → 재생 화면, 곡 메뉴, 테이프 담기 창, 상자에 넣을 테이프 창
             pg.evaluate("location.hash = '#/search'"); pg.wait_for_timeout(200)
             pg.fill("#q", "비"); pg.wait_for_timeout(400)
-            check("검색 결과", pg.locator("#search-res .section").count() > 0, "검색 결과가 없음")
+            check("F-10.1 검색 결과", pg.locator("#search-res .section").count() > 0, "검색 결과가 없음")
             # 곡 추가 검색: 가수 이름을 그대로 적으면 「제목이 똑같은 곡 → 그 가수의 곡 → 나머지」
             order = pg.evaluate("""() => {
               const name = L.tracks[0]._artists[0], q = U.norm(name);
@@ -127,12 +127,12 @@ def main():
             pg.fill("#q", ""); pg.wait_for_timeout(200)
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
-            check("곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")
+            check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")
             pg.select_option('[data-act="track-lang"]', ""); pg.wait_for_timeout(200)
             check("곡 추가 검색: 가수 곡이 앞에", order["ok"] and order["artist"] == order["all"] > 0, str(order))
             pg.evaluate("location.hash = '#/playlist/p1'"); pg.wait_for_timeout(300)
             pg.click('.actions [data-act="list-play"]'); pg.wait_for_timeout(800)
-            check("재생 → 재생 화면", pg.evaluate("!document.querySelector('#fullplayer').hidden && !!document.querySelector('#fullplayer .np-tape-wrap .tape')"), "재생 화면이 안 열림")
+            check("F-11.1 재생 → 재생 화면", pg.evaluate("!document.querySelector('#fullplayer').hidden && !!document.querySelector('#fullplayer .np-tape-wrap .tape')"), "재생 화면이 안 열림")
             pg.evaluate("document.querySelector('[data-act=close-full]')?.click()"); pg.wait_for_timeout(200)
             pg.click('.tracklist[data-list="playlist"] .row >> nth=0', button="right"); pg.wait_for_timeout(200)
             check("곡 메뉴", pg.locator("#menu .menu-box button").count() > 3, "메뉴가 안 열림")
@@ -258,7 +258,7 @@ def main():
                 pg.mouse.move(s0["x"] + s0["width"] / 2, s0["y"] + s0["height"] / 2); pg.mouse.down()
                 pg.mouse.move(t2["x"] + t2["width"] - 8, t2["y"] + t2["height"] / 2, steps=12); pg.mouse.up(); pg.wait_for_timeout(400)
                 after = pg.evaluate("boxTapes(L.boxes[0]).map((p) => p.id)")
-                check("상자: 끌어서 테이프 순서 바꾸기", after == before[1:] + before[:1], f"{before} → {after}")
+                check("F-03.2 상자: 끌어서 테이프 순서 바꾸기", after == before[1:] + before[:1], f"{before} → {after}")
             # OST 목록: 기본 최근 발매순 · 우클릭 좋아요 → 좋아하는 작품만 · 이름 바꾸기 · 작품 등록 · OST에서 해제
             if label == "PC":
                 pg.evaluate("location.hash = '#/osts'"); pg.wait_for_timeout(400)
@@ -321,7 +321,7 @@ def main():
             xf0 = pg.evaluate("!document.querySelector('[data-act=xfade]').classList.contains('on') && !document.querySelector('[data-act=xfade-sec]')")
             pg.click('[data-act="xfade"]'); pg.wait_for_timeout(300)
             xf1 = pg.evaluate("document.querySelector('[data-act=xfade]').classList.contains('on') && !!document.querySelector('[data-act=xfade-sec]') && Prefs.get('xfadeOn') === true")
-            check("설정: 크로스페이드", xf0 and xf1, f"기본 꺼짐={xf0} 켬={xf1}")
+            check("F-11.3 설정: 크로스페이드", xf0 and xf1, f"기본 꺼짐={xf0} 켬={xf1}")
             pg.click('[data-act="xfade"]'); pg.wait_for_timeout(200)
             # 오늘의 믹스에서 뺄 곡: 장르 조건을 더하면 그 장르 곡이 믹스에서 빠지고, 지우면 조건이 없어진다
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)

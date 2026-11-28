@@ -54,7 +54,7 @@ function lib(over) {
   }, over || {});
 }
 
-test("규칙: 상자에 넣을 수 있는 테이프와 상자", () => {
+test("F-03.3 규칙: 상자에 넣을 수 있는 테이프와 상자", () => {
   const w = load();
   const M = w.TapeModel(lib(), w.U);
   assert.equal(M.canBox("p1"), true);
@@ -79,7 +79,7 @@ test("시스템 테이프의 곡", () => {
   eq(M.systemTape("dailymix").items, [...mix], "오늘의 믹스: 같은 날에는 같은 곡");
 });
 
-test("오늘의 믹스: 묶음별 10곡, 최근 7일 곡 제외, 하루 동안 고정", () => {
+test("F-06.1 오늘의 믹스: 묶음별 10곡, 최근 7일 곡 제외, 하루 동안 고정", () => {
   const now = Date.now(), tracks = [];
   let n = 0;
   const add = (pre, k, o) => { for (let i = 0; i < k; i++) tracks.push(Object.assign({ id: pre + i, n: ++n, plays: 0, addedAt: now - 500 * DAY }, o)); };
@@ -102,7 +102,7 @@ test("오늘의 믹스: 묶음별 10곡, 최근 7일 곡 제외, 하루 동안 �
   eq([...M.systemTape("dailymix").items], mix, "그날은 그대로");
 });
 
-test("오늘의 믹스: 못 들은 곡이 없으면 가장 적게 들은 곡에서, 곡이 모자라면 채운다", () => {
+test("F-06.2 오늘의 믹스: 못 들은 곡이 없으면 가장 적게 들은 곡에서, 곡이 모자라면 채운다", () => {
   const now = Date.now(), tracks = [];
   for (let i = 0; i < 12; i++) tracks.push({ id: "t" + i, n: i + 1, plays: i + 1, lastPlayed: now - (i < 6 ? 1 : 30) * DAY, addedAt: now - 400 * DAY });
   const w = load({ setPrefs: () => Promise.resolve({}) });
@@ -112,7 +112,7 @@ test("오늘의 믹스: 못 들은 곡이 없으면 가장 적게 들은 곡에�
   assert.equal(mix.every((x) => +x.slice(1) >= 6), true);
 });
 
-test("오늘의 믹스: 설정에서 뺀 장르·조건의 곡은 넣지 않고, 바꾸면 오늘 목록을 새로 뽑는다", () => {
+test("F-06.3 오늘의 믹스: 설정에서 뺀 장르·조건의 곡은 넣지 않고, 바꾸면 오늘 목록을 새로 뽑는다", () => {
   const now = Date.now(), tracks = [];
   for (let i = 0; i < 40; i++) tracks.push({ id: "t" + i, n: i + 1, plays: i % 4, lastPlayed: i % 4 ? now - 30 * DAY : 0, addedAt: now - 400 * DAY, genre: i % 2 ? "Classical" : "K-Pop", lg: i < 20 ? "ko" : "ja", fav: i % 5 === 0 });
   const w = load({ setPrefs: () => Promise.resolve({}) });
@@ -136,7 +136,7 @@ test("오늘의 믹스: 설정에서 뺀 장르·조건의 곡은 넣지 않고,
   assert.equal(kept.some((x) => byId.get(x).genre === "Classical"), false, "저장된 목록에서도 뺀 곡은 걸러 낸다");
 });
 
-test("히스토리 상자", () => {
+test("F-04.2 히스토리 상자", () => {
   const w = load();
   const M = w.TapeModel(lib(), w.U);
   const box = M.histBox();
@@ -147,7 +147,7 @@ test("히스토리 상자", () => {
   assert.equal(M.histTape("hist-2020-01"), null);
 });
 
-test("히스토리 상자: 연말 결산이 달별 테이프보다 앞, 결산 카드 값", () => {
+test("F-07.1 히스토리 상자: 연말 결산이 달별 테이프보다 앞, 결산 카드 값", () => {
   const w = load();
   const years = [{ year: "2024", items: ["b", "a"], plays: [["b", 30], ["a", 10], ["gone", 4]], months: { "03": 25, "10": 19 } }, { year: "2023", items: [], plays: [], months: {} }];
   const M = w.TapeModel(lib({ years }), w.U);
@@ -167,7 +167,7 @@ test("히스토리 상자: 연말 결산이 달별 테이프보다 앞, 결산 �
   assert.equal(R.months.length, 12);
   assert.equal(M.yearRecap("1999"), null);
 });
-test("히스토리 상자: 올해 연말 결산은 12월부터 보인다", () => {
+test("F-07.2 히스토리 상자: 올해 연말 결산은 12월부터 보인다", () => {
   const w = load();
   const d = new Date(), cur = String(d.getFullYear()), dec = d.getMonth() === 11;
   const years = [{ year: cur, items: ["a"], plays: [["a", 3]], months: {} }, { year: String(+cur - 1), items: ["b"], plays: [["b", 2]], months: {} }];
@@ -177,7 +177,7 @@ test("히스토리 상자: 올해 연말 결산은 12월부터 보인다", () =>
   assert.ok(M.histTape("hist-y" + (+cur - 1)), "지난해 것은 늘 보인다");
 });
 
-test("조건 테이프: 조건을 모두 만족하는 곡, 순서와 곡 수", () => {
+test("F-05.1 조건 테이프: 조건을 모두 만족하는 곡, 순서와 곡 수", () => {
   const w = load();
   const L = lib();
   L.tracks.forEach((t, i) => { t.title = "곡" + (5 - i); t.artist = i < 2 ? "가수A" : "가수B"; t.genre = i % 2 ? "Rock" : "Ballad"; t.year = 2000 + i; t.lg = i < 3 ? "ko" : "ja"; });
@@ -200,7 +200,7 @@ test("조건 테이프: 조건을 모두 만족하는 곡, 순서와 곡 수", (
   eq([...M.ruleSummary({})], ["모든 곡", "많이 들은 순"]);
 });
 
-test("상자 안의 테이프와 어느 상자에 들었는지", () => {
+test("F-03.1 상자 안의 테이프와 어느 상자에 들었는지", () => {
   const w = load();
   const M = w.TapeModel(lib(), w.U);
   const b1 = M.allBoxes().find((b) => b.id === "b1");
@@ -225,7 +225,7 @@ test("상자 숨기기는 화면 상태(Prefs)에 저장되고 목록에서 빠�
   eq(sent, [{ boxHidden: { sys: true } }, { boxHidden: { sys: null } }], "바뀐 부분만 보낸다");
 });
 
-test("화면 상태 합치기: null은 지우고, 객체는 한 단계 아래까지 합친다", () => {
+test("F-17.1 화면 상태 합치기: null은 지우고, 객체는 한 단계 아래까지 합친다", () => {
   const w = load();
   const d = { tapePlayed: { p1: 1 }, libSort: { albums: "recent" } };
   w.Prefs._mergeInto(d, { tapePlayed: { p2: 2 }, libSort: { artists: "plays" }, col: { sort: "title" } });
@@ -234,7 +234,7 @@ test("화면 상태 합치기: null은 지우고, 객체는 한 단계 아래까
   eq(d, { tapePlayed: { p2: 2 }, libSort: { albums: "recent", artists: "plays" } });
 });
 
-test("예전에 이 기기에 저장한 값은 처음 한 번 폰으로 올리고 지운다", async () => {
+test("F-17.2 예전에 이 기기에 저장한 값은 처음 한 번 폰으로 올리고 지운다", async () => {
   let server = { tapePlayed: { p1: 500, p2: 100 }, libSort: { albums: "name" } };
   const ups = [];
   const w = load({
@@ -259,7 +259,7 @@ test("예전 폰 앱(화면 상태 API 없음)이면 이 기기에 있던 값을
   eq(w.Prefs.get("boxHidden"), { sys: true });
 });
 
-test("랜덤 테이프: 꽂기 전까지는 같은 곡, 꽂으면 새로 고른다", () => {
+test("F-04.1 랜덤 테이프: 꽂기 전까지는 같은 곡, 꽂으면 새로 고른다", () => {
   const w = load();
   const tracks = Array.from({ length: 100 }, (_, i) => ({ id: "t" + i, n: i + 1, plays: 0, addedAt: 0 }));
   const M = w.TapeModel(lib({ tracks }), w.U);
@@ -289,7 +289,7 @@ function langLib(tracks) {
   return { albums, artists };
 }
 
-test("언어: 제목 글자로 짐작한다 (한자만 있으면 일본어)", () => {
+test("F-09.1 언어: 제목 글자로 짐작한다 (한자만 있으면 일본어)", () => {
   const { Lang } = load();
   assert.equal(Lang.ofText("밤편지 아이유"), "ko");
   assert.equal(Lang.ofText("マリーゴールド あいみょん"), "ja");
@@ -352,7 +352,7 @@ test("시간대 컬렉션: 시각을 시간대로 묶어 많이 들은 순", () 
 });
 
 // ── OST (js/ost.js) ──
-test("OST: 제목으로 가려내기", () => {
+test("F-08.1 OST: 제목으로 가려내기", () => {
   const { Ost } = load();
   for (const t of ["100일의 거짓말 OST Part.1", "도깨비OST Pt.3", "Frozen (Original Motion Picture Soundtrack)", "La La Land Original Sound Track", "[OST] 그 해 우리는", "O.S.T"]) assert.equal(Ost.isOst(t), true, t);
   for (const t of ["Ghost Stories", "Sound of Silence", "Lost Stars", "Postcard", "Original", "도깨비 OST 커버", "드라마 OST 피아노커버 모음", "Frozen OST (Cover)", "OST Covers Vol.1"]) assert.equal(Ost.isOst(t), false, t);
@@ -394,7 +394,7 @@ test("OST: 괄호 속에 작품 이름이 든 싱글은 괄호 속 작품으로 
   assert.equal(Ost.workName("Frozen (Original Motion Picture Soundtrack)"), "Frozen");
   assert.equal(Ost.workName("Bridgerton Season 3 (Soundtrack from the Netflix Series)"), "Bridgerton Season 3");
 });
-test("OST: 직접 등록·이름을 바꾼 작품은 그 이름으로", () => {
+test("F-08.2 OST: 직접 등록·이름을 바꾼 작품은 그 이름으로", () => {
   const { Ost } = load();
   const A = [["a", "도깨비 OST Part 1"], ["x", "그냥 앨범"]].map(([key, title]) => ({ key, title }));
   const W = Ost.group(A, {}, { x: { w: "m:1" } }, { "w:도깨비": { name: "쓸쓸하고 찬란하神" }, "m:1": { name: "내 작품", made: true } });
@@ -432,7 +432,7 @@ test("OST: 시즌이 달라도 한 작품, 대표는 첫 시즌", () => {
   assert.equal(Ost.seasonOf("Bridgerton Season Two"), 2);
   assert.equal(Ost.seasonOf("슬기로운 의사생활 시즌2"), 2);
 });
-test("OST: 속편 번호는 다른 작품, 표시 없는 앨범도 같은 작품이면 함께, 직접 지정이 먼저", () => {
+test("F-08.3 OST: 속편 번호는 다른 작품, 표시 없는 앨범도 같은 작품이면 함께, 직접 지정이 먼저", () => {
   const { Ost } = load();
   const A = ["Guardians of the Galaxy: Awesome Mix Vol. 1 (Original Motion Picture Soundtrack)", "Guardians of the Galaxy (Original Score)",
     "Guardians of the Galaxy Vol. 2 (Original Score)", "Guardians Of The Galaxy Awesome Mix Vol. 2", "Guardians of the Galaxy: Awesome Mix, Vol. 1",

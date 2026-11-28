@@ -57,6 +57,7 @@ public class DbTest {
         return found;
     }
 
+    // F-03.1
     @Test public void 상자에는_내가_만든_테이프만_한번씩() throws Exception {
         String p1 = db.createPlaylist("하나", arr()).getString("id");
         JSONObject b = db.createBox("상자", arr(p1, "liked", "top", "hist-2026-10", "tmp-1", "없는id", p1));
@@ -104,6 +105,7 @@ public class DbTest {
         assertEquals(1, db.box(db.boxes().getJSONObject(1).getString("id")).getJSONArray("items").length());
     }
 
+    // F-17.1
     @Test public void 화면_상태_합치기() throws Exception {
         db.mergePrefs(new JSONObject("{\"tapePlayed\":{\"p1\":1},\"libSort\":{\"albums\":\"recent\"},\"col\":{\"sort\":\"new\"}}"));
         JSONObject p = db.mergePrefs(new JSONObject("{\"tapePlayed\":{\"p2\":2},\"libSort\":{\"albums\":null,\"artists\":\"plays\"},\"col\":null}"));
@@ -122,6 +124,22 @@ public class DbTest {
         db.resetRecords(false, false, true);
         assertFalse(db.prefs().has("tapePlayed"));
         assertTrue("다른 화면 상태는 그대로", db.prefs().getJSONObject("boxHidden").getBoolean("sys"));
+    }
+
+    // F-02.1 끝까지 들은 곡은 재생 횟수와 달별·시간대별 기록이 오른다. 다 듣지 않은 재생은 들은 시간만
+    @Test public void f02_1_기록이_곡에_붙음() throws Exception {
+        Track t = new Track(); t.id = "t1"; t.addedAt = 1;
+        db.assignNumbers(java.util.Collections.singletonList(t));
+        db.recordPlay("t1", 200000, true);
+        db.recordPlay("t1", 1000, false);
+        Db.Meta m = db.allMeta().get("t1");
+        assertEquals(1, m.plays);
+        assertEquals(201000, m.listenedMs);
+        assertTrue(m.firstPlayed > 0 && m.lastPlayed >= m.firstPlayed);
+        assertEquals(list(new JSONArray().put("t1")), list(db.monthlyTop(30).getJSONObject(0).getJSONArray("items")));
+        JSONArray hours = db.hourPlays().getJSONArray("t1");
+        int sum = 0; for (int i = 0; i < 24; i++) sum += hours.getInt(i);
+        assertEquals(1, sum);
     }
 
     @Test public void 히스토리는_달마다_많이_들은_30곡() throws Exception {

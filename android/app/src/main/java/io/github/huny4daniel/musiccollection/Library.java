@@ -242,8 +242,7 @@ public class Library {
         Id3Lyrics.Result r = t == null ? null : Id3Lyrics.read(ctx, t.uri());
         String plain = r == null || r.plain == null || r.plain.trim().isEmpty() ? null : r.plain;
         // 만든 싱크 가사는 원본 가사가 거의 다 들어 있을 때만 쓴다 (정렬하다 줄이 빠진 것이면 원본을 보여 준다)
-        boolean madeOk = madeLines != null && Id3Lyrics.hasText(madeLines)
-                && (plain == null || Id3Lyrics.letters(madeLines) >= Id3Lyrics.letters(plain) * 0.85);
+        boolean madeOk = Id3Lyrics.useMade(madeLines, plain);
         if (madeOk) {
             JSONArray a = new JSONArray();
             for (Id3Lyrics.Line l : madeLines) a.put(new JSONArray().put(l.ms).put(l.text));

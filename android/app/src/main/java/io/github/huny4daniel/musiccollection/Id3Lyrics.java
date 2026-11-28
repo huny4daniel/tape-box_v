@@ -213,4 +213,10 @@ public class Id3Lyrics {
         out.sort((x, y) -> Long.compare(x.ms, y.ms));
         return out;
     }
+
+    /** PC가 만든 시간 가사를 태그 가사보다 먼저 쓸지 (F-12.1). 원본 가사가 거의 다(85%) 들어 있을 때만:
+     *  정렬하다 줄이 빠진 것이면 원본을 보여 주는 편이 낫다 */
+    public static boolean useMade(List<Line> made, String plain) {
+        return made != null && hasText(made) && (plain == null || letters(made) >= letters(plain) * 0.85);
+    }
 }

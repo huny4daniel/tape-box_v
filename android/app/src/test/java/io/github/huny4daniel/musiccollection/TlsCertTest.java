@@ -42,6 +42,7 @@ public class TlsCertTest {
         assertNotEquals(first, TlsCert.loadOrCreate(dir).fingerprint());
     }
 
+    // F-14.2 폰은 늘 같은 인증서를 내보여 PC가 지문으로 알아본다 (PC 쪽 거절은 phonelink_test)
     @Test public void tlsHandshakePresentsTheSameCert() throws Exception {
         TlsCert c = TlsCert.loadOrCreate(new File(tmp.getRoot(), "tls"));
         try (SSLServerSocket ss = (SSLServerSocket) c.serverSocketFactory().createServerSocket(0)) {

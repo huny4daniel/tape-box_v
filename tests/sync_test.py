@@ -178,7 +178,7 @@ def main():
         a.evaluate("location.hash = '#/playlist/p1'"); a.wait_for_timeout(300)
         a.click('.actions [data-act="list-play"]'); a.wait_for_timeout(2500)
         sa, sb = st(a), st(b)
-        check("A가 소리를 맡음", sa["owner"] == sa["dev"] and sa["audio"], sa)
+        check("F-15.1 A가 소리를 맡음", sa["owner"] == sa["dev"] and sa["audio"], sa)
         check("B가 같은 곡을 비춤", sb["id"] == sa["id"] and sb["playing"] and sb["remote"] == "PC" and not sb["audio"], sb)
         p1 = st(b)["pos"]; b.wait_for_timeout(1500); p2 = st(b)["pos"]
         check("B의 재생 위치가 흐름", p2 > p1 + 800, (p1, p2))
@@ -206,7 +206,7 @@ def main():
         pos_before = st(a)["pos"]
         b.click(btn(b)); b.wait_for_timeout(2000)
         sa, sb = st(a), st(b)
-        check("B가 소리를 넘겨받음", sb["owner"] == sb["dev"] and sb["audio"] and sb["playing"], sb)
+        check("F-15.2 B가 소리를 넘겨받음", sb["owner"] == sb["dev"] and sb["audio"] and sb["playing"], sb)
         check("넘겨준 A에도 멈춤 버튼", "ic-pause" in icon(a), icon(a))
 
         # 이번엔 A(소리 없음)에서 멈춤 → B가 멈추고, A에서 다시 재생 → A에서 소리

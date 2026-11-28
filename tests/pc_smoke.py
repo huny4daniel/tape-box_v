@@ -178,11 +178,37 @@ def check_refind(tp):
     print("  ok  F-14.4 끊긴 뒤 같은 폰 다시 찾기")
 
 
+def check_scan(tp):
+    """F-14.1 폰 찾기: 네트워크를 훑어 폰 앱이 답하는 주소를 찾고, 기억한 지문의 폰을 먼저 고른다"""
+    import asyncio
+    phones = {"192.168.0.7": ("ready", "other"), "192.168.0.9": ("ready", "fp1")}
+
+    class W:
+        def close(self):
+            pass
+
+    async def fake_open(h, port):
+        if h not in phones:
+            raise OSError("닫힌 포트")
+        return None, W()
+    real_open, real_check = asyncio.open_connection, tp.check
+    asyncio.open_connection, tp.check = fake_open, lambda h: phones.get(h, (None, None))
+    try:
+        hosts = [f"192.168.0.{i}" for i in range(2, 20)]
+        assert asyncio.run(tp._scan(hosts, "fp1")) == ("192.168.0.9", "ready", "fp1")  # 기억한 폰이 먼저
+        assert asyncio.run(tp._scan(hosts, "fp-없음")) in (("192.168.0.7", "ready", "other"), ("192.168.0.9", "ready", "fp1"))  # 없으면 다른 폰이라도 (사람이 확인)
+        assert asyncio.run(tp._scan(["192.168.0.3"])) == (None, None, None)
+    finally:
+        asyncio.open_connection, tp.check = real_open, real_check
+    print("  ok  F-14.1 네트워크를 훑어 폰 찾기 (기억한 폰 먼저)")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     os.environ.setdefault("APPDATA", os.path.join(ROOT, ".pc_smoke_data"))  # CI(리눅스)에서 설정 폴더 자리
     tp = run([])
     check_parse_addr(tp)
+    check_scan(tp)
     check_refind(tp)
     check_mini(tp)
     run(["--debug"])
