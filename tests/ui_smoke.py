@@ -157,6 +157,17 @@ def main():
               return { found: true, on, off, keep };
             }""")
             check("F-02.4 OST 모드면 곡 상세 장르가 OST", to["found"] and to["on"] == "OST" and to["off"] == to["keep"], str(to))
+            # F-10.3 OST 모드: OST 앨범의 곡은 원래 장르 화면에서 빠지고 OST에만, 모드를 끄면 원래 장르에도
+            go = pg.evaluate("""() => {
+              const t = L.tracks.find((x) => isOstAlbum(albumKeyOf(x)) && x.genre && !Ost.isOstGenre(x.genre));
+              if (!t) return { found: false };
+              const was = Prefs.get("ostMode", null), has = (g) => genreTracks(g).includes(t);
+              Prefs.set({ ostMode: true }); const on = { orig: has(t.genre), ost: has("OST") };
+              Prefs.set({ ostMode: null }); const off = { orig: has(t.genre), ost: has("OST") };
+              Prefs.set({ ostMode: was });
+              return { found: true, on, off };
+            }""")
+            check("F-10.3 OST 모드면 OST 곡은 OST 장르에만", go["found"] and not go["on"]["orig"] and go["on"]["ost"] and go["off"]["orig"] and go["off"]["ost"], str(go))
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")

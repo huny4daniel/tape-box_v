@@ -549,7 +549,9 @@ function ostSearchCard(w) {
 // 장르 「OST」에 드는 곡: OST 앨범(제목 규칙·직접 고른 앨범)의 곡 + 장르 태그가 OST인 곡 (커버 앨범·직접 뺀 앨범 제외)
 const isOstTrack = (t, F = ostForce()) => isOstAlbum(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false);
 const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => isOstTrack(t, F)); };
-const genreTracks = (g) => (g === "OST" ? ostTracks() : L.tracks.filter((t) => t.genre === g)).sort((a, b) => b.n - a.n);
+// 장르 화면의 곡. OST 모드에서는 OST 곡을 원래 장르에서 빼고 「OST」에만 둔다 (곡 상세에 OST로 보이는 것과 맞춤, F-10.3)
+const genreOf = (t, F, om) => (om && isOstTrack(t, F) ? "OST" : t.genre);
+const genreTracks = (g) => { const F = ostForce(), om = ostMode(); return (g === "OST" ? ostTracks() : L.tracks.filter((t) => genreOf(t, F, om) === g)).sort((a, b) => b.n - a.n); };
 function sortedArtists() {
   const R = Array.from(L.artists.values());
   const s = libSort.artists;
@@ -940,7 +942,8 @@ function search(q, opts) {
 }
 pages.search = () => {
   $("#topbar-title").textContent = "검색";
-  const genres = {}; L.tracks.forEach((t) => { if (t.genre && !Ost.isOstGenre(t.genre)) (genres[t.genre] = genres[t.genre] || []).push(t); });
+  const F = ostForce(), om = ostMode(), genres = {};
+  L.tracks.forEach((t) => { const g = genreOf(t, F, om); if (g && g !== "OST" && !Ost.isOstGenre(g)) (genres[g] = genres[g] || []).push(t); });
   const OT = ostTracks(); if (OT.length) genres.OST = OT; // OST는 장르 태그 + 제목이 OST인 앨범의 곡
   const G = Object.keys(genres).sort((a, b) => genres[b].length - genres[a].length); // 모든 장르 (F-10.3, 적게 든 장르도 찾아 들을 수 있게)
   const LG = langCollections().filter((x) => x.tracks.length); // 장르 태그와 별개로 언어로 묶은 갈래 (한국어 곡·일본어 곡·영어 곡)
