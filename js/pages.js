@@ -546,7 +546,9 @@ function ostSearchCard(w) {
   return `<a class="card" data-ost="${esc(w.key)}" href="#/ost/${encodeURIComponent(w.key)}">${art(w.rep, 300)}<b>${esc(w.name)}</b><span>${y || ""}</span></a>`;
 }
 // 장르 「OST」: 장르 태그가 OST인 곡 + OST 앨범의 곡 (커버 앨범의 곡은 태그가 OST여도 뺀다)
-const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => isOstAlbum(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false)); };
+// 장르 「OST」에 드는 곡: OST 앨범(제목 규칙·직접 고른 앨범)의 곡 + 장르 태그가 OST인 곡 (커버 앨범·직접 뺀 앨범 제외)
+const isOstTrack = (t, F = ostForce()) => isOstAlbum(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false);
+const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => isOstTrack(t, F)); };
 const genreTracks = (g) => (g === "OST" ? ostTracks() : L.tracks.filter((t) => t.genre === g)).sort((a, b) => b.n - a.n);
 function sortedArtists() {
   const R = Array.from(L.artists.values());
@@ -699,7 +701,9 @@ pages.artist = (name) => {
 
 // ───────── 페이지: 곡 상세보기 ─────────
 // 곡 상세 정보 줄의 장르 (F-02.4). OST 계열 태그는 장르 화면이 「OST」 하나로 모으므로 그쪽으로 보낸다
+// OST 모드에서는 사람이 OST로 정한 앨범의 곡이 원래 태그(발라드 등)와 상관없이 「OST」로 보인다
 function genreLink(t) {
+  if (ostMode() && isOstTrack(t)) return `<span class="sep"></span><a class="track-genre" href="#/genre/OST">OST</a>`;
   const g = t.genre;
   if (!g || !String(g).trim()) return "";
   // 장르 화면(genreTracks)은 태그를 그대로 비교하므로 링크에도 다듬지 않은 태그를 쓴다

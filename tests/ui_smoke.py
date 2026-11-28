@@ -145,6 +145,18 @@ def main():
                        ost: !o || (!!b && b.getAttribute("href") === "#/genre/OST"), none: !none };
             }""")
             check("F-02.4 곡 상세 장르", tg["plain"] and tg["ost"] and tg["none"], str(tg))
+            # F-02.4 OST 모드: OST 앨범의 곡은 원래 태그가 아니라 「OST」, 모드를 끄면 원래 태그
+            to = pg.evaluate("""() => {
+              const box = document.createElement("div"), one = (t) => { box.innerHTML = pages.track(t.id); const a = box.querySelector(".hero-meta a.track-genre"); return a && a.textContent; };
+              const t = L.tracks.find((x) => isOstAlbum(albumKeyOf(x)) && x.genre && !Ost.isOstGenre(x.genre));
+              if (!t) return { found: false };
+              const was = Prefs.get("ostMode", null), keep = t.genre;
+              Prefs.set({ ostMode: true }); const on = one(t);
+              Prefs.set({ ostMode: null }); const off = one(t);
+              Prefs.set({ ostMode: was });
+              return { found: true, on, off, keep };
+            }""")
+            check("F-02.4 OST 모드면 곡 상세 장르가 OST", to["found"] and to["on"] == "OST" and to["off"] == to["keep"], str(to))
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")
