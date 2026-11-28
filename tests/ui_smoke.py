@@ -124,7 +124,16 @@ def main():
             pg.evaluate("location.hash = '#/search'"); pg.wait_for_timeout(200)
             pg.fill("#q", "케이팝"); pg.wait_for_timeout(400)
             check("언어 검색", pg.evaluate("document.querySelector('#search-res .section h2')?.textContent.startsWith('한국어 곡')"), "언어 곡 갈래가 맨 위에 없음")
+            # F-10.4 장르 이름으로 찾으면 그 장르 갈래가 맨 위에, 모두 보기는 장르 화면
+            gq = pg.evaluate("allGenres().map((x) => x.name).find((g) => g !== 'OST' && U.norm(g).length >= 2 && !Lang.fromQuery(U.norm(g)))")
+            pg.fill("#q", gq); pg.wait_for_timeout(400)
+            gs1 = pg.evaluate("g => { const h = document.querySelector('#search-res .section'); const a = h && h.querySelector('.section-head a'); return { head: h && h.querySelector('h2').textContent, n: genreTracks(g).length, more: a && a.getAttribute('href') }; }", gq)
+            check("F-10.4 장르 검색", gs1["head"] == f"{gq} {gs1['n']:,}곡" and (gs1["n"] <= 5 or gs1["more"] == "#/genre/" + __import__("urllib.parse").parse.quote(gq, safe="~()*!.'")), f"{gq} {gs1}")
             pg.fill("#q", ""); pg.wait_for_timeout(200)
+            # F-10.3 검색 탭으로 들어오면 검색창에 커서가 없다
+            pg.evaluate("location.hash = '#/'"); pg.wait_for_timeout(300)
+            pg.evaluate("location.hash = '#/search'"); pg.wait_for_timeout(400)
+            check("F-10.3 검색 탭에서 커서 두지 않기", pg.evaluate("document.activeElement !== document.querySelector('#q')"), "검색창에 커서가 있음")
             # F-10.3 장르가 16개보다 많아도 모두 나온다 (가짜 곡의 장르를 잠깐 20개로 늘려 그려 본다)
             gb = pg.evaluate("""() => {
               const keep = L.tracks.map((t) => t.genre);
@@ -399,18 +408,34 @@ def main():
             xf1 = pg.evaluate("document.querySelector('[data-act=xfade]').classList.contains('on') && !!document.querySelector('[data-act=xfade-sec]') && Prefs.get('xfadeOn') === true")
             check("F-11.3 설정: 크로스페이드", xf0 and xf1, f"기본 꺼짐={xf0} 켬={xf1}")
             pg.click('[data-act="xfade"]'); pg.wait_for_timeout(200)
-            # 오늘의 믹스에서 뺄 곡: 장르 조건을 더하면 그 장르 곡이 믹스에서 빠지고, 지우면 조건이 없어진다
+            # 오늘의 믹스에서 뺄 곡: 장르 칩 두 개를 고르면(F-05.3) 두 장르 곡이 믹스에서 빠지고, 지우면 조건이 없어진다
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
-            g = pg.evaluate("(systemTape('dailymix').items.map((id) => L.byId.get(id)).find((t) => t && t.genre) || {}).genre || ''")
+            gs = pg.evaluate("allGenres().map((x) => x.name).filter((g) => g !== 'OST').slice(0, 2)")
             pg.click('[data-act="mixex-add"]'); pg.wait_for_timeout(200)
             empty = "하나 이상" in pg.inner_text("#rule-count")
-            pg.fill("#rule-form [name=genre]", g or "zzz"); pg.wait_for_timeout(250)
+            for g in gs:
+                pg.click(f'#rule-form .rf-chip:has(input[value="{g}"]) span'); pg.wait_for_timeout(150)
+            pg.wait_for_timeout(250)
             cnt = "걸리는 곡" in pg.inner_text("#rule-count")
             pg.click("#rule-form .btn.primary"); pg.wait_for_timeout(300)
-            mx = pg.evaluate("g => { const n = U.norm(g); return mixExclude().length === 1 && systemTape('dailymix').items.every((id) => !U.norm((L.byId.get(id) || {}).genre || '').includes(n)) && document.querySelectorAll('.mixex-row').length === 1; }", g or "zzz")
+            mx = pg.evaluate("gs => { const ex = mixExclude(); return ex.length === 1 && JSON.stringify(ex[0].genres) === JSON.stringify(gs) && systemTape('dailymix').items.every((id) => !gs.includes((L.byId.get(id) || {}).genre)) && document.querySelectorAll('.mixex-row').length === 1; }", gs)
             pg.click('[data-act="mixex-del"]'); pg.wait_for_timeout(300)
             gone = pg.evaluate("mixExclude().length === 0 && !document.querySelector('.mixex-row')")
-            check("설정: 오늘의 믹스에서 뺄 곡", empty and cnt and mx and gone, f"genre={g} 빈칸안내={empty} 개수={cnt} 빠짐={mx} 지움={gone}")
+            check("설정: 오늘의 믹스에서 뺄 곡", len(gs) == 2 and empty and cnt and mx and gone, f"genres={gs} 빈칸안내={empty} 개수={cnt} 빠짐={mx} 지움={gone}")
+            # F-05.3 장르 칩: 조건은 화면에 보이는 장르로 — 연주 아티스트 곡은 「연주곡」 칩에 걸리고 원래 장르 칩에는 안 걸린다. 예전 글자 조건도 보이는 장르로
+            gc = pg.evaluate("""() => {
+              const t = L.tracks.find((x) => x.genre && !Ost.isOstGenre(x.genre) && !isOstAlbum(albumKeyOf(x))), name = t._artists[0], orig = t.genre;
+              toggleInst(name);
+              const all = L.tracks.filter((x) => isInstTrack(x)).length;
+              const r = { all, chip: L.tracks.filter(ruleMatch({ genres: ["연주곡"] })).length, old: L.tracks.filter(ruleMatch({ genre: "연주" })).length,
+                          origHas: ruleMatch({ genres: [orig] })(t), two: L.tracks.filter(ruleMatch({ genres: ["연주곡", orig] })).length,
+                          sum: L.tracks.filter((x) => isInstTrack(x) || genreOf(x, ostForce(), ostMode()) === orig).length,
+                          summary: ruleSummary({ genres: ["연주곡", orig] }, true)[0] };
+              mixExcludeModal(); const chips = [...document.querySelectorAll('#rule-form .rf-chip input')].map((i) => i.value); closeModal();
+              r.chipList = chips.includes("연주곡") && chips.includes("OST") === !!ostTracks().length;
+              toggleInst(name); r.orig = orig; return r;
+            }""")
+            check("F-05.3 장르 칩", gc["all"] > 1 and gc["chip"] == gc["all"] and gc["old"] == gc["all"] and not gc["origHas"] and gc["two"] == gc["sum"] and gc["chipList"] and gc["summary"] == f"장르 「연주곡·{gc['orig']}」", str(gc))
             if not mobile:  # PC 미니 재생바 (F-20, js/mini.js): 본 창은 모습·상태를 보내고 조작을 받는다. 미니 창은 ?mini=1로 연 같은 화면
                 pg.evaluate("() => { P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); }"); pg.wait_for_timeout(500)
                 pg.evaluate("closeFull(); location.hash = '#/'"); pg.wait_for_timeout(200)

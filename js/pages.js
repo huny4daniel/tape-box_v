@@ -552,7 +552,16 @@ const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => is
 // 장르 화면의 곡. OST 모드에서는 OST 곡을 원래 장르에서 빼고 「OST」에만 둔다 (곡 상세에 OST로 보이는 것과 맞춤, F-10.3)
 // 연주 아티스트의 곡은 「연주곡」 (F-22.2). OST 모드의 OST 곡은 OST가 우선
 const genreOf = (t, F, om) => (om && isOstTrack(t, F) ? "OST" : isInstTrack(t) ? "연주곡" : t.genre);
-const genreTracks = (g) => { const F = ostForce(), om = ostMode(); return (g === "OST" ? ostTracks() : L.tracks.filter((t) => genreOf(t, F, om) === g)).sort((a, b) => b.n - a.n); };
+// 장르 g에 드는가: 「OST」는 OST 곡 모두(태그 + OST 앨범), 그 밖은 화면에 보이는 장르가 같은 곡. 장르 화면·조건·검색이 같이 쓴다
+const genreHas = (t, g, F, om) => (g === "OST" ? isOstTrack(t, F) : genreOf(t, F, om) === g);
+const genreTracks = (g) => { const F = ostForce(), om = ostMode(); return L.tracks.filter((t) => genreHas(t, g, F, om)).sort((a, b) => b.n - a.n); };
+// 모든 장르와 그 곡 (곡 수가 많은 순). OST 계열 태그는 「OST」 하나로 모은다
+function allGenres() {
+  const F = ostForce(), om = ostMode(), m = {};
+  L.tracks.forEach((t) => { const g = genreOf(t, F, om); if (g && String(g).trim() && g !== "OST" && !Ost.isOstGenre(g)) (m[g] = m[g] || []).push(t); });
+  const OT = ostTracks(); if (OT.length) m.OST = OT;
+  return Object.keys(m).map((name) => ({ name, tracks: m[name] })).sort((a, b) => b.tracks.length - a.tracks.length);
+}
 function sortedArtists() {
   const R = Array.from(L.artists.values());
   const s = libSort.artists;
@@ -938,14 +947,16 @@ function search(q, opts) {
   // 「jpop」·「일본」·「팝송」처럼 언어 이름을 적었으면 그 언어 곡 (검색 결과 맨 위에)
   const lk = Lang.fromQuery(q);
   const lang = lk ? Object.assign({ tracks: langTracks(lk).sort((a, b) => b.plays - a.plays || b.n - a.n) }, Lang.INFO[lk]) : null;
-  return { tracks, artists, albums, osts, tapes, boxes, lang };
+  // 장르 이름에 검색어가 들었으면 그 장르 곡 (F-10.4). 한 글자는 너무 많이 걸려 두 글자부터
+  const genres = q.length < 2 ? [] : allGenres().filter((x) => { const n = U.norm(x.name); return (cho ? U.chosung(n) : n).includes(q); })
+    .sort((a, b) => score(0, a.name) - score(0, b.name) || b.tracks.length - a.tracks.length).slice(0, 3)
+    .map((x) => ({ name: x.name, tracks: x.tracks.slice().sort((a, b) => b.plays - a.plays || b.n - a.n) }));
+  return { tracks, artists, albums, osts, tapes, boxes, lang, genres };
 }
 pages.search = () => {
   $("#topbar-title").textContent = "검색";
-  const F = ostForce(), om = ostMode(), genres = {};
-  L.tracks.forEach((t) => { const g = genreOf(t, F, om); if (g && g !== "OST" && !Ost.isOstGenre(g)) (genres[g] = genres[g] || []).push(t); });
-  const OT = ostTracks(); if (OT.length) genres.OST = OT; // OST는 장르 태그 + 제목이 OST인 앨범의 곡
-  const G = Object.keys(genres).sort((a, b) => genres[b].length - genres[a].length); // 모든 장르 (F-10.3, 적게 든 장르도 찾아 들을 수 있게)
+  const genres = {}; allGenres().forEach((x) => { genres[x.name] = x.tracks; });
+  const G = Object.keys(genres); // 모든 장르 (F-10.3, 적게 든 장르도 찾아 들을 수 있게)
   const LG = langCollections().filter((x) => x.tracks.length); // 장르 태그와 별개로 언어로 묶은 갈래 (한국어 곡·일본어 곡·영어 곡)
   return `<div class="page">
     <div class="search-box" style="width:min(480px,100%)"><i class="ic ic-search"></i><input id="q" type="search" placeholder="무엇을 듣고 싶으세요? (초성도 돼요)" value="${esc(lastQuery)}" autocomplete="off"><div class="search-hist" id="search-hist" hidden></div></div>
@@ -980,7 +991,7 @@ pages.search.after = () => {
     const box = $("#search-res");
     if (!r) { box.innerHTML = ""; return; }
     const lang = r.lang && r.lang.tracks.length ? r.lang : null;
-    if (!lang && !r.tracks.length && !r.artists.length && !r.albums.length && !r.osts.length && !r.tapes.length && !r.boxes.length) { box.innerHTML = `<div class="empty"><b>테이프 박스에 「${esc(inp.value)}」에 맞는 곡이 없어요</b>철자를 확인하거나 다른 말로 찾아보세요.</div>`; return; }
+    if (!lang && !r.genres.length && !r.tracks.length && !r.artists.length && !r.albums.length && !r.osts.length && !r.tapes.length && !r.boxes.length) { box.innerHTML = `<div class="empty"><b>테이프 박스에 「${esc(inp.value)}」에 맞는 곡이 없어요</b>철자를 확인하거나 다른 말로 찾아보세요.</div>`; return; }
     // 곡 → 테이프 → 앨범 → 아티스트 순. 검색어가 아티스트 이름과 딱 맞으면 아티스트를 맨 위로
     const parts = [
       r.tracks.length ? part("tracks", "곡", r.tracks, (l) => trackList("search", l, "collection")) : "",
@@ -991,6 +1002,8 @@ pages.search.after = () => {
     ];
     const nq = U.norm(inp.value);
     if (r.artists.some((a) => U.norm(a.name) === nq)) parts.unshift(parts.splice(parts.length - 1, 1)[0]);
+    // 장르 갈래는 언어 갈래 다음, 다른 갈래보다 앞에. 「모두 보기」는 그 장르 화면으로
+    r.genres.slice().reverse().forEach((g, i) => parts.unshift(section(`${g.name} ${U.num(g.tracks.length)}곡`, null, trackList("search-genre-" + i, g.tracks.slice(0, SHOW), "collection"), g.tracks.length > SHOW ? "#/genre/" + encodeURIComponent(g.name) : null)));
     if (lang) parts.unshift(part("lang", `${lang.name} ${U.num(lang.tracks.length)}곡`, lang.tracks, (l) => trackList("search-lang", l, "collection")));
     box.innerHTML = `<div style="margin-top:26px">${parts.join("")}</div>`;
     if (SEL.on) syncSel();
@@ -1042,7 +1055,7 @@ pages.search.after = () => {
   // 결과를 눌렀으면(재생·이동·모두 보기) 그 검색어를 기록에 남긴다
   $("#search-res").addEventListener("click", () => rememberSearch(inp.value), true);
   if (lastQuery) run();
-  if (!isMobile() || !lastQuery) setTimeout(() => inp.focus(), 50);
+  // 검색 탭으로 들어와도 검색창에 커서를 두지 않는다: 장르로 둘러보러 온 것일 수 있다 (F-10.3)
 };
 // 검색 결과 모두 보기: #/search-all/갈래/검색어 (주소에 검색어가 있어 뒤로 가기·새로고침에도 같은 결과)
 const SEARCH_KINDS = { tracks: "곡", tapes: "테이프", albums: "앨범", osts: "OST", artists: "아티스트", lang: "" };

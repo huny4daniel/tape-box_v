@@ -177,6 +177,22 @@ test("F-07.2 히스토리 상자: 올해 연말 결산은 12월부터 보인다"
   assert.ok(M.histTape("hist-y" + (+cur - 1)), "지난해 것은 늘 보인다");
 });
 
+test("F-05.3 장르 여러 개: 하나라도 맞으면 걸리고, 화면에 보이는 장르로 따진다", () => {
+  const w = load();
+  const L = lib();
+  L.tracks.forEach((t, i) => { t.genre = ["Rock", "Ballad", "Jazz", "Rock", "Ballad"][i]; });
+  // 화면 쪽 장르: e는 연주 아티스트 곡이라 「연주곡」으로 보인다 (태그는 Ballad 그대로)
+  const shown = (t) => (t.id === "e" ? "연주곡" : t.genre);
+  const M = w.TapeModel(L, w.U, { genre: () => ({ of: shown, has: (t, g) => shown(t) === g }) });
+  eq(M.ruleItems({ genres: ["Rock", "Jazz"], sort: "no" }), ["a", "c", "d"], "고른 장르 중 하나라도");
+  eq(M.ruleItems({ genres: ["Ballad"], sort: "no" }), ["b"], "연주곡으로 보이는 곡은 원래 태그로 걸리지 않음");
+  eq(M.ruleItems({ genres: ["연주곡"], sort: "no" }), ["e"]);
+  eq(M.ruleItems({ genre: "연주", sort: "no" }), ["e"], "예전 글자 조건도 보이는 장르로");
+  eq(L.tracks.find((t) => t.id === "e").genre, "Ballad", "태그 자체는 그대로");
+  assert.equal(M.ruleHasCond({ genres: [] }), false, "빈 장르 목록은 조건이 아니다");
+  eq(M.ruleSummary({ genres: ["Rock", "Jazz"] }, true), ["장르 「Rock·Jazz」"]);
+});
+
 test("F-05.1 조건 테이프: 조건을 모두 만족하는 곡, 순서와 곡 수", () => {
   const w = load();
   const L = lib();

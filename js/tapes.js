@@ -7,6 +7,7 @@
   "use strict";
   window.TapeModel = function (L, U, hooks) {
     const H = hooks || {}; // H.isOst(): 「OST만」 조건에 쓸 판별 함수를 돌려준다 (OST 앨범 목록은 화면 쪽이 안다)
+    // H.genre(): { of(t) 화면에 보이는 장르, has(t, g) 장르 g에 드는가 } — 연주곡·OST 모드처럼 태그와 다르게 보이는 장르는 화면 쪽이 안다. 없으면 태그 그대로
     const likedPl = () => ({ id: "liked", name: "아끼는 곡", items: L.tracks.filter((t) => t.fav).sort((a, b) => (b.favAt || b.n) - (a.favAt || a.n)).map((t) => t.id) });
 
     // ── 시스템 상자: 사용자가 만들지 않아도 늘 있는 상자. 기록으로 저절로 채워지는 테이프들이 들어 있다 ──
@@ -153,10 +154,14 @@
     function ruleMatch(rule, isOst) {
       const r = rule || {}, now = Date.now();
       const genre = U.norm(r.genre || ""), artist = U.norm(r.artist || "");
+      const genres = Array.isArray(r.genres) ? r.genres.filter(Boolean) : [];
+      const G = (genre || genres.length) && H.genre ? H.genre() : null;
+      const gOf = G ? G.of : (t) => t.genre, gHas = G ? G.has : (t, g) => t.genre === g;
       const yFrom = num(r.yearFrom), yTo = num(r.yearTo), pMin = num(r.playsMin), pMax = num(r.playsMax), added = num(r.addedDays), idle = num(r.idleDays);
       return (t) => {
         if (r.lang && t.lg !== r.lang) return false;
-        if (genre && !U.norm(t.genre || "").includes(genre)) return false;
+        if (genre && !U.norm(gOf(t) || "").includes(genre)) return false; // 예전 글자 조건 (고치면 칩으로 바뀐다)
+        if (genres.length && !genres.some((g) => gHas(t, g))) return false; // 고른 장르 중 하나라도
         if (r.ost && !(isOst && isOst(t))) return false;
         if (artist && !U.norm(t.artist || "").includes(artist)) return false;
         if ((yFrom != null || yTo != null) && (!t.year || (yFrom != null && t.year < yFrom) || (yTo != null && t.year > yTo))) return false;
@@ -189,6 +194,7 @@
       if (r.lang) out.push(langs[r.lang] || r.lang);
       if (r.ost) out.push("OST");
       if (r.genre) out.push(`장르 「${r.genre}」`);
+      if (Array.isArray(r.genres) && r.genres.length) out.push(`장르 「${r.genres.join("·")}」`);
       if (r.artist) out.push(`아티스트 「${r.artist}」`);
       if (has(r.yearFrom) || has(r.yearTo)) out.push(has(r.yearFrom) && has(r.yearTo) ? (+r.yearFrom === +r.yearTo ? `${r.yearFrom}년 발매` : `${r.yearFrom}~${r.yearTo}년 발매`) : has(r.yearFrom) ? `${r.yearFrom}년 이후 발매` : `${r.yearTo}년 이전 발매`);
       if (has(r.playsMin) && has(r.playsMax)) out.push(`${r.playsMin}~${r.playsMax}번 들은 곡`); else if (has(r.playsMin)) out.push(`${r.playsMin}번 이상 들은 곡`); else if (has(r.playsMax)) out.push(`${r.playsMax}번 이하 들은 곡`);
@@ -201,8 +207,8 @@
       return out.concat(sort + (num(r.limit) > 0 ? ` ${r.limit}곡까지` : ""));
     }
     // 곡을 거르는 조건 칸 (순서·곡 수는 거르지 않는다). 하나도 안 걸린 조건은 모든 곡에 맞으므로 제외 조건으로 두지 않는다
-    const RULE_KEYS = ["lang", "genre", "ost", "artist", "yearFrom", "yearTo", "playsMin", "playsMax", "fav", "addedDays", "idleDays"];
-    const ruleHasCond = (r) => !!r && RULE_KEYS.some((k) => r[k] != null && r[k] !== "" && r[k] !== false);
+    const RULE_KEYS = ["lang", "genre", "genres", "ost", "artist", "yearFrom", "yearTo", "playsMin", "playsMax", "fav", "addedDays", "idleDays"];
+    const ruleHasCond = (r) => !!r && RULE_KEYS.some((k) => r[k] != null && r[k] !== "" && r[k] !== false && !(Array.isArray(r[k]) && !r[k].length));
     // 오늘의 믹스에서 뺄 곡 조건 목록 (폰 DB에 두어 폰·PC가 같이 본다). 조건 하나 안의 칸은 모두 만족해야 맞고, 조건끼리는 하나라도 맞으면 빠진다
     const mixExclude = () => { const v = Prefs.get("mixExclude", []); return Array.isArray(v) ? v.filter(ruleHasCond) : []; };
     function mixExcluded() {

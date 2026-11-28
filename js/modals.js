@@ -384,12 +384,15 @@ function playlistModal(p, thenAdd, intoBox, name) {
 // 조건 칸 (조건 테이프와 오늘의 믹스 제외 조건이 같이 쓴다). 순서·곡 수 칸은 조건 테이프에서만
 function ruleFields(r, withSort) {
   const v = (k) => (r[k] == null ? "" : esc(String(r[k])));
-  const genres = [...new Set(L.tracks.map((t) => String(t.genre || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+  // 장르는 화면에 보이는 장르(연주곡·OST 포함)를 칩으로. 예전 글자 조건(r.genre)은 그 글자가 든 장르를 골라 둔 칩으로 바꾼다
+  const genres = allGenres().map((x) => x.name), pick = Array.isArray(r.genres) ? r.genres.slice() : [];
+  if (r.genre) { const n = U.norm(r.genre); genres.forEach((g) => { if (U.norm(g).includes(n) && !pick.includes(g)) pick.push(g); }); }
+  pick.forEach((g) => { if (!genres.includes(g)) genres.push(g); }); // 지금은 곡이 없는 장르도 고른 채로 보이게
   const langOpt = [["", "상관없음"], ["ko", "한국어"], ["ja", "일본어"], ["en", "영어"], ["etc", "기타"]];
   const numIn = (k, ph) => `<input class="field" type="number" inputmode="numeric" min="0" name="${k}" value="${v(k)}" placeholder="${ph}">`;
   return `<label><span>언어</span><span class="select"><select name="lang">${langOpt.map(([k, n]) => `<option value="${k}"${(r.lang || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
       <div class="rf-checks"><label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label><label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label></div>
-      <label><span>장르</span><input class="field" name="genre" value="${v("genre")}" list="rule-genres" placeholder="이 글자가 든 장르" autocomplete="off"><datalist id="rule-genres">${genres.map((g) => `<option value="${esc(g)}">`).join("")}</datalist></label>
+      <div class="rf-wide rf-genres"><span>장르 <small>여러 개 고르면 그중 하나라도 맞는 곡</small></span><div class="rf-chips">${genres.map((g) => `<label class="rf-chip"><input type="checkbox" name="genres" value="${esc(g)}"${pick.includes(g) ? " checked" : ""}><span>${esc(g)}</span></label>`).join("")}</div></div>
       <label><span>아티스트</span><input class="field" name="artist" value="${v("artist")}" placeholder="이 글자가 든 아티스트" autocomplete="off"></label>
       <div class="rf-range"><span>발매 연도</span>${numIn("yearFrom", "부터")}<i>~</i>${numIn("yearTo", "까지")}</div>
       <div class="rf-range"><span>들은 횟수</span>${numIn("playsMin", "이상")}<i>~</i>${numIn("playsMax", "이하")}</div>
@@ -401,7 +404,8 @@ function ruleFields(r, withSort) {
 // 조건 칸에서 고른 값 (비워 둔 칸은 넣지 않는다)
 function readRuleForm(form) {
   const fd = new FormData(form), out = {};
-  for (const k of ["lang", "genre", "artist", "sort"]) { const x = String(fd.get(k) || "").trim(); if (x) out[k] = x; }
+  const gs = fd.getAll("genres").map(String).filter(Boolean); if (gs.length) out.genres = gs;
+  for (const k of ["lang", "artist", "sort"]) { const x = String(fd.get(k) || "").trim(); if (x) out[k] = x; }
   for (const k of ["yearFrom", "yearTo", "playsMin", "playsMax", "addedDays", "idleDays", "limit"]) { const x = String(fd.get(k) || "").trim(); if (x !== "" && !isNaN(+x) && +x >= 0) out[k] = Math.floor(+x); }
   if (fd.get("ost")) out.ost = true;
   if (fd.get("fav")) out.fav = true;
@@ -450,7 +454,7 @@ function ruleModal(p, opts) {
 function mixExcludeModal(i) {
   const list = mixExclude(), edit = i != null && list[i], r = edit || {};
   openModal(`<h3>${edit ? "뺄 곡 조건 고치기" : "믹스에서 뺄 곡"}</h3>
-    <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">걸어 둔 칸을 모두 만족하는 곡은 오늘의 믹스에 넣지 않아요. 장르 하나만 빼려면 장르 칸만 채우세요</p>
+    <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">걸어 둔 칸을 모두 만족하는 곡은 오늘의 믹스에 넣지 않아요. 장르만 빼려면 장르 칩만 고르세요 (여러 개 고를 수 있어요)</p>
     <form id="rule-form" class="rule-form">
       ${ruleFields(r, false)}
       <p class="rf-count rf-wide" id="rule-count"></p>
