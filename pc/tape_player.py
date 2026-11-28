@@ -393,11 +393,10 @@ def snap_pos(pos, size, work, margin=MINI_MARGIN, dist=SNAP_DIST):
 
 
 def nearest_edge(rect, work):
-    """창(x, y, 폭, 높이)에서 가장 가까운 화면 가장자리"""
+    """창(x, y, 폭, 높이)에서 가까운 왼쪽·오른쪽 가장자리 (F-20.7: 위아래에는 접지 않는다)"""
     x, y, w, h = rect
     wx, wy, ww, wh = work
-    d = {"left": x - wx, "right": wx + ww - (x + w), "top": y - wy, "bottom": wy + wh - (y + h)}
-    return min(d, key=d.get)
+    return "left" if x - wx < wx + ww - (x + w) else "right"
 
 
 def handle_rect(edge, rect, work, size):
@@ -405,11 +404,8 @@ def handle_rect(edge, rect, work, size):
     x, y, w, h = rect
     wx, wy, ww, wh = work
     thick, long = size
-    if edge in ("left", "right"):
-        hy = min(max(y + h // 2 - long // 2, wy), wy + wh - long)
-        return (wx if edge == "left" else wx + ww - thick, hy, thick, long)
-    hx = min(max(x + w // 2 - long // 2, wx), wx + ww - long)
-    return (hx, wy if edge == "top" else wy + wh - thick, long, thick)
+    hy = min(max(y + h // 2 - long // 2, wy), wy + wh - long)
+    return (wx if edge == "left" else wx + ww - thick, hy, thick, long)
 
 
 def _round_corners(hwnd, size, small=False):
@@ -590,9 +586,7 @@ class _NativeHandle:
                 pen.StartCap = pen.EndCap = LineCap.Round
                 cx, cy, a = w / 2, h / 2, 5 * k
                 pts = {"right": [(cx + a / 2, cy - a), (cx - a / 2, cy), (cx + a / 2, cy + a)],
-                       "left": [(cx - a / 2, cy - a), (cx + a / 2, cy), (cx - a / 2, cy + a)],
-                       "bottom": [(cx - a, cy + a / 2), (cx, cy - a / 2), (cx + a, cy + a / 2)],
-                       "top": [(cx - a, cy - a / 2), (cx, cy + a / 2), (cx + a, cy - a / 2)]}[self.edge]
+                       "left": [(cx - a / 2, cy - a), (cx + a / 2, cy), (cx - a / 2, cy + a)]}[self.edge]
                 for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
                     g.DrawLine(pen, float(x1), float(y1), float(x2), float(y2))
                 pen.Dispose()
@@ -672,6 +666,7 @@ class Mini:
         self._work_area = work_area or _work_area
         self._shapes = {}
         self._raw = None      # 끄는 동안 달라붙기 전의 자리 (붙었다가도 계속 끌면 떨어지게)
+        self._side = None     # 미니 접기 단추가 가리키는 쪽 (접으면 숨을 가장자리)
 
     def _shape(self, w, size):
         # 창 객체(window.native)는 창이 뜬 뒤에 생기므로 처음 쓸 때 고른다
@@ -726,6 +721,8 @@ class Mini:
             s.set_rect(*mini_pos(s.primary_work(), size, int(MINI_MARGIN * k)), *size)  # 늘 오른쪽 아래에서 시작
             self.view.show()
             self.shown, self.tucked = True, False
+            self._side = None
+            self._tell_side()
             self._js(self.main, "Mini.host(true)")
 
     def on_restored(self):
@@ -742,6 +739,15 @@ class Mini:
     def exit(self):
         self.on_restored()
         self.main.restore()
+
+    def _tell_side(self):
+        """접기 단추의 화살표가 접으면 숨을 쪽(가까운 왼쪽·오른쪽 가장자리)을 가리키게 한다 (F-20.7)"""
+        s = self.vshape
+        r = s.rect()
+        side = nearest_edge(r, s.work_at(r[0] + r[2] // 2, r[1] + r[3] // 2))
+        if side != self._side:
+            self._side = side
+            self._js(self.view, f"Mini.setSide({json.dumps(side)})")
 
     def tuck(self):
         """미니를 접고 가장 가까운 가장자리에 손잡이만 남긴다 (F-20.7)"""
@@ -807,6 +813,7 @@ class Mini:
         nx, ny = snap_pos(tuple(self._raw), (w, h), work, int(MINI_MARGIN * k), int(SNAP_DIST * k))
         if (nx, ny) != (x, y):
             s.set_rect(nx, ny, w, h)
+            self._tell_side()
 
     def close(self):
         for w in (self.view, self._h or self.handle):
@@ -827,7 +834,7 @@ svg{width:18px;height:18px}
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path id="a" d="M15 5l-7 7 7 7"/></svg>
 <script>
 // 화살표는 화면 안쪽(미니가 다시 나올 쪽)을 가리킨다
-function setEdge(e){document.getElementById('a').setAttribute('d',{right:'M15 5l-7 7 7 7',left:'M9 5l7 7-7 7',bottom:'M5 15l7-7 7 7',top:'M5 9l7 7 7-7'}[e]);}
+function setEdge(e){document.getElementById('a').setAttribute('d',{right:'M15 5l-7 7 7 7',left:'M9 5l7 7-7 7'}[e]);}
 </script></body></html>"""
 
 

@@ -409,6 +409,8 @@ def main():
                 mv.click(".mini-tuck"); mv.click(".mini-quit")
                 mv.hover("#fullplayer .np-vol .range"); mv.mouse.wheel(0, -100); mv.wait_for_timeout(150)
                 cmds = mv.evaluate("window.__cmd")
+                arrows = mv.evaluate("() => { const d = () => document.querySelector('.mini-tuck path').getAttribute('d'); const r = d(); Mini.setSide('left'); const l = d(); Mini.setSide('right'); return [r, l, d()]; }")
+                check("F-20.7 미니 창: 접기 화살표는 숨을 쪽 (오른쪽 >, 왼쪽 <)", arrows == ["M9 5l7 7-7 7", "M15 5l-7 7 7 7", "M9 5l7 7-7 7"], str(arrows))
                 check("F-20.7·F-20.9 미니 창: 왼쪽 위 접기·오른쪽 위 끄기", all(btn) and [c.get("act") for c in cmds[:2]] == ["tuck", "quit"], f"보임={btn} {cmds[:2]}")
                 check("F-11.4 미니 창: 음량 막대 위 휠을 본 창으로", len(cmds) == 3 and cmds[2].get("act") == "vol" and cmds[2].get("f", 0) > 0, str(cmds[2:]))
                 mv.evaluate("s => Mini.apply(JSON.parse(s))", long); mv.wait_for_timeout(500)

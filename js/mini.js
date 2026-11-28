@@ -99,12 +99,19 @@
     send("mini_cmd", JSON.stringify({ act: "vol", f: cur.vol }));
   }
 
+  // 접기 단추는 접으면 숨을 쪽을 가리킨다: 오른쪽 가장자리 가까이면 >, 왼쪽이면 < (F-20.7). PC 프로그램이 알려 준다
+  const TUCK = { right: "M9 5l7 7-7 7", left: "M15 5l-7 7 7 7" };
+  function setSide(side) {
+    const p = document.querySelector(".mini-tuck path");
+    if (p && TUCK[side]) p.setAttribute("d", TUCK[side]);
+  }
+
   function startView() {
     root.classList.add("mini");
     fp.hidden = false; fp.innerHTML = "";
     // 왼쪽 위 접기(>), 오른쪽 위 끄기(X). 재생 화면(fp)은 곡이 바뀔 때마다 새로 그려지므로 그 밖에 둔다
     document.body.insertAdjacentHTML("beforeend",
-      `<button class="mini-btn mini-tuck" data-mini="tuck" title="접어 두기"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>` +
+      `<button class="mini-btn mini-tuck" data-mini="tuck" title="접어 두기"><svg viewBox="0 0 24 24"><path d="${TUCK.right}"/></svg></button>` +
       `<button class="mini-btn mini-quit" data-mini="quit" title="프로그램 끄기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
       `<div class="mini-off" role="alert"><span class="lc-spin"></span><span><b>폰과 연결이 끊겼어요</b><small>다시 찾는 중이에요</small></span></div>`);
     // 누른 것은 모두 여기서 받아 본 창으로 보낸다 (이 창에는 재생기가 없어 원래의 클릭 처리를 거치면 안 된다)
@@ -147,5 +154,5 @@
     document.addEventListener("pointercancel", stop);
   }
 
-  window.Mini = { view: VIEW, can, snapshot: () => JSON.stringify(snapshot()), host, cmd, apply, startView, wheelVol };
+  window.Mini = { view: VIEW, can, snapshot: () => JSON.stringify(snapshot()), host, cmd, apply, startView, wheelVol, setSide };
 })();

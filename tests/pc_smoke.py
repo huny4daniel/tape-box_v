@@ -101,6 +101,7 @@ def check_mini(tp):
     main.events.minimized.fire()  # F-20.1
     assert view.visible and not main.visible and m.shown, "내렸는데 미니가 안 뜸"
     assert (view.x, view.y) == tp.mini_pos(work, tp.MINI_SIZE, tp.MINI_MARGIN) and "Mini.host(true)" in main.js
+    assert 'Mini.setSide("right")' in view.js  # F-20.7 오른쪽 아래에서 시작 → 접기 화살표는 >
     m.push('{"playing": true}')
     assert view.js[-1] == 'Mini.apply({"playing": true})'
     m.cmd({"act": "next"})  # F-20.4 미니에서 누른 것은 본 창으로
@@ -139,6 +140,8 @@ def check_mini(tp):
 
     # F-20.7 접어 두기: 가장 가까운 가장자리(왼쪽)에 손잡이, 미니는 숨김
     assert tp.nearest_edge((16, 400, 400, 164), work) == "left"
+    assert tp.nearest_edge((300, 16, 400, 164), work) == "left" and tp.nearest_edge((1300, 860, 400, 164), work) == "right"  # 위·아래 가장자리 가까이여도 왼쪽·오른쪽에만
+    assert 'Mini.setSide("left")' in view.js, "왼쪽으로 옮겼는데 접기 화살표를 바꾸지 않음"
     assert tp.handle_rect("right", (1500, 860, 400, 164), work, (26, 84)) == (1920 - 26, 860 + 82 - 42, 26, 84)
     m.cmd({"act": "tuck"})
     assert m.tucked and handle.visible and not view.visible and 'setEdge("left")' in handle.js
