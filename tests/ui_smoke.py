@@ -125,6 +125,26 @@ def main():
             pg.fill("#q", "케이팝"); pg.wait_for_timeout(400)
             check("언어 검색", pg.evaluate("document.querySelector('#search-res .section h2')?.textContent.startsWith('한국어 곡')"), "언어 곡 갈래가 맨 위에 없음")
             pg.fill("#q", ""); pg.wait_for_timeout(200)
+            # F-10.3 장르가 16개보다 많아도 모두 나온다 (가짜 곡의 장르를 잠깐 20개로 늘려 그려 본다)
+            gb = pg.evaluate("""() => {
+              const keep = L.tracks.map((t) => t.genre);
+              L.tracks.forEach((t, i) => { t.genre = "장르" + (i % 20); });
+              const box = document.createElement("div"); box.innerHTML = pages.search();
+              const n = box.querySelectorAll("#search-browse a.genre[href^='#/genre/']").length;
+              L.tracks.forEach((t, i) => { t.genre = keep[i]; });
+              const ost = (() => { L.tracks.forEach((t, i) => { t.genre = "장르" + (i % 20); }); const k = ostTracks().length ? 1 : 0; L.tracks.forEach((t, i) => { t.genre = keep[i]; }); return k; })(); // 제목이 OST인 앨범은 장르 「OST」로 따로 잡힌다
+              return { n, want: new Set(L.tracks.map((t, i) => i % 20)).size + ost };
+            }""")
+            check("F-10.3 장르로 둘러보기", gb["n"] == gb["want"] and gb["n"] > 16, f"보인 장르 {gb['n']} / 있는 장르 {gb['want']}")
+            # F-02.4 곡 상세에 장르: 누르면 그 장르 화면, OST 계열은 「OST」, 태그가 없으면 안 나옴
+            tg = pg.evaluate("""() => {
+              const box = document.createElement("div"), one = (t) => { box.innerHTML = pages.track(t.id); return box.querySelector(".hero-meta a.track-genre"); };
+              const t = L.tracks.find((x) => x.genre && !Ost.isOstGenre(x.genre)), o = L.tracks.find((x) => x.genre && Ost.isOstGenre(x.genre));
+              const a = one(t), b = o ? one(o) : null, keep = t.genre; t.genre = ""; const none = one(t); t.genre = keep;
+              return { plain: !!a && a.textContent === t.genre && a.getAttribute("href") === "#/genre/" + encodeURIComponent(t.genre),
+                       ost: !o || (!!b && b.getAttribute("href") === "#/genre/OST"), none: !none };
+            }""")
+            check("F-02.4 곡 상세 장르", tg["plain"] and tg["ost"] and tg["none"], str(tg))
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")

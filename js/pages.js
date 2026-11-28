@@ -698,6 +698,13 @@ pages.artist = (name) => {
 };
 
 // ───────── 페이지: 곡 상세보기 ─────────
+// 곡 상세 정보 줄의 장르 (F-02.4). OST 계열 태그는 장르 화면이 「OST」 하나로 모으므로 그쪽으로 보낸다
+function genreLink(t) {
+  const g = t.genre;
+  if (!g || !String(g).trim()) return "";
+  // 장르 화면(genreTracks)은 태그를 그대로 비교하므로 링크에도 다듬지 않은 태그를 쓴다
+  return `<span class="sep"></span><a class="track-genre" href="#/genre/${encodeURIComponent(Ost.isOstGenre(g) ? "OST" : g)}">${esc(String(g).trim())}</a>`;
+}
 pages.track = (id) => {
   const t = L.byId.get(id);
   if (!t) return notFound();
@@ -710,7 +717,7 @@ pages.track = (id) => {
   return `<div class="page">
     <div class="hero"><button class="icon-btn hero-fav${t.fav ? " on" : ""}" data-act="fav" data-id="${esc(t.id)}" title="${t.fav ? "아끼는 곡에서 빼기" : "아끼는 곡으로"}"><i class="ic ${t.fav ? "ic-heart-fill" : "ic-heart"}"></i></button><div class="hero-art">${art(t, 600)}</div><div class="hero-text">
       <div class="hero-kicker">곡</div><h1 class="${t.title.length > 22 ? "long" : ""}">${esc(t.title)}</h1>
-      <div class="hero-meta"><b>${artistLinks(t)}</b>${t.album ? `<span class="sep"></span><a href="${albumHref(t)}">${esc(t.album)}</a>` : ""}${t.year ? `<span class="sep"></span><span>${t.year}</span>` : ""}<span class="sep"></span><span>${U.fmtDur(t.duration)}</span></div>
+      <div class="hero-meta"><b>${artistLinks(t)}</b>${t.album ? `<span class="sep"></span><a href="${albumHref(t)}">${esc(t.album)}</a>` : ""}${t.year ? `<span class="sep"></span><span>${t.year}</span>` : ""}${genreLink(t)}<span class="sep"></span><span>${U.fmtDur(t.duration)}</span></div>
     </div></div>
     <div class="actions">
       <button class="play-fab" data-act="track-play" data-id="${esc(t.id)}"><i class="ic ic-play"></i></button>
@@ -931,7 +938,7 @@ pages.search = () => {
   $("#topbar-title").textContent = "검색";
   const genres = {}; L.tracks.forEach((t) => { if (t.genre && !Ost.isOstGenre(t.genre)) (genres[t.genre] = genres[t.genre] || []).push(t); });
   const OT = ostTracks(); if (OT.length) genres.OST = OT; // OST는 장르 태그 + 제목이 OST인 앨범의 곡
-  const G = Object.keys(genres).sort((a, b) => genres[b].length - genres[a].length).slice(0, 16);
+  const G = Object.keys(genres).sort((a, b) => genres[b].length - genres[a].length); // 모든 장르 (F-10.3, 적게 든 장르도 찾아 들을 수 있게)
   const LG = langCollections().filter((x) => x.tracks.length); // 장르 태그와 별개로 언어로 묶은 갈래 (한국어 곡·일본어 곡·영어 곡)
   return `<div class="page">
     <div class="search-box" style="width:min(480px,100%)"><i class="ic ic-search"></i><input id="q" type="search" placeholder="무엇을 듣고 싶으세요? (초성도 돼요)" value="${esc(lastQuery)}" autocomplete="off"><div class="search-hist" id="search-hist" hidden></div></div>
