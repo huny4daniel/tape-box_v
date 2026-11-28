@@ -15,7 +15,7 @@
   const can = () => typeof P !== "undefined" && !!P && !!P.current;
 
   function state() {
-    return { playing: !!P.playing, shuffle: !!P.shuffle, repeat: P.repeat, pos: P.pos || 0, dur: P.dur || 0, vol: P.volume, remote: remoteTag() };
+    return { playing: !!P.playing, shuffle: !!P.shuffle, repeat: P.repeat, pos: P.pos || 0, dur: P.dur || 0, vol: P.volume, remote: remoteTag(), link: P.linkOk !== false };
   }
   // 곡(또는 테이프)이 바뀌었을 때만 모습(HTML)을 다시 보낸다. 나머지는 상태만
   const keyOf = () => { const t = P.current, c = P.context; return t ? t.id + "|" + (c ? [c.type, c.id || "", c.name || ""].join("/") : "") + "|" + (t.fav ? 1 : 0) : ""; };
@@ -40,13 +40,14 @@
     hosting = !!on; sentKey = null;
     if (hosting && !bound && typeof P !== "undefined" && P) {
       bound = true;
-      ["state", "time", "queue", "played"].forEach((ev) => P.on(ev, push));
+      ["state", "time", "queue", "played", "link"].forEach((ev) => P.on(ev, push));
     }
     if (hosting) push();
   }
   // 미니에서 누른 것 (PC 프로그램이 넘겨준다)
   function cmd(c) {
     if (!c || typeof P === "undefined" || !P) return;
+    if (P.linkOk === false) return push(); // 폰과 끊긴 동안은 조작을 받지 않는다 (F-14.4, 본 창은 덮개로 막혀 있다)
     switch (c.act) {
       case "toggle": P.toggle(); break;
       case "prev": P.prev(); break;
@@ -77,6 +78,7 @@
       requestAnimationFrame(() => marquee($f(".np-meta b")));
     }
     Object.assign(cur, { pos: s.pos, dur: s.dur, vol: s.vol });
+    root.classList.toggle("link-off", s.link === false); // 끊김 (F-14.4): 제목 자리에 알리고 단추·막대를 막는다
     const pi = $f(".np-play .ic"); if (pi) pi.className = "ic " + (s.playing ? "ic-pause" : "ic-play");
     const pb = $f(".np-play"); if (pb) pb.dataset.remote = s.remote || "";
     const sh = $f('[data-np="shuffle"]'); if (sh) sh.classList.toggle("on", !!s.shuffle);
@@ -91,6 +93,7 @@
 
   // 휠로 음량 (F-11.4): 바로 막대에 보이고 본 창으로 보낸다
   function wheelVol(d) {
+    if (root.classList.contains("link-off")) return;
     cur.vol = Math.max(0, Math.min(1, Math.round((cur.vol + d) * 100) / 100));
     const vol = $f('[data-range="vol"]'); if (vol) setRange(vol, cur.vol);
     send("mini_cmd", JSON.stringify({ act: "vol", f: cur.vol }));
@@ -102,7 +105,8 @@
     // 왼쪽 위 접기(>), 오른쪽 위 끄기(X). 재생 화면(fp)은 곡이 바뀔 때마다 새로 그려지므로 그 밖에 둔다
     document.body.insertAdjacentHTML("beforeend",
       `<button class="mini-btn mini-tuck" data-mini="tuck" title="접어 두기"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>` +
-      `<button class="mini-btn mini-quit" data-mini="quit" title="프로그램 끄기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`);
+      `<button class="mini-btn mini-quit" data-mini="quit" title="프로그램 끄기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
+      `<div class="mini-off" role="alert"><span class="lc-spin"></span><span><b>폰과 연결이 끊겼어요</b><small>다시 찾는 중이에요</small></span></div>`);
     // 누른 것은 모두 여기서 받아 본 창으로 보낸다 (이 창에는 재생기가 없어 원래의 클릭 처리를 거치면 안 된다)
     document.addEventListener("click", (e) => {
       const t = e.target;
@@ -111,6 +115,7 @@
       const mb = t.closest(".mini-btn");
       if (mb) return send("mini_cmd", JSON.stringify({ act: mb.dataset.mini })); // 접기 (F-20.7), 끄기 (F-20.9)
       if (t.closest(".np-tape-wrap")) return send("mini_cmd", JSON.stringify({ act: "exit" })); // 카세트 → 본 창 (F-20.3)
+      if (root.classList.contains("link-off")) return; // 끊긴 동안 (F-14.4). 접기·끄기·본 창 열기·끌어 옮기기만 된다
       const link = t.closest('a[href^="#"]');
       if (link) return send("mini_cmd", JSON.stringify({ act: "link", href: link.getAttribute("href") })); // F-20.5
       const b = t.closest("[data-act]");

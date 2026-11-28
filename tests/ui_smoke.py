@@ -414,28 +414,51 @@ def main():
                 mv.evaluate("s => Mini.apply(JSON.parse(s))", long); mv.wait_for_timeout(500)
                 mq = mv.evaluate("(() => { const b = document.querySelector('#fullplayer .np-meta b'); return b.classList.contains('mq-run') && getComputedStyle(b.firstElementChild).animationName === 'pb-mq'; })()")
                 check("F-20.1 미니 창: 긴 제목은 흘러감", mq, "흐르지 않음")
+                # F-14.4 끊긴 동안: 제목 자리에 알리고 단추·휠은 막음. 카세트(본 창 열기)·접기는 됨
+                mv.evaluate("() => { window.__cmd = []; Mini.apply({ playing: false, pos: 65000, dur: 200000, vol: 0.5, link: false }); }"); mv.wait_for_timeout(200)
+                off = mv.evaluate("""() => { const o = document.querySelector('.mini-off'), r = o.getBoundingClientRect(), t = document.querySelector('#fullplayer .np-meta b').getBoundingClientRect();
+                  document.querySelector('#fullplayer .np-ctrl .np-play').click(); document.querySelector('#fullplayer [data-act="next"]').click();
+                  Mini.wheelVol(0.05); document.querySelector('#fullplayer .np-tape-wrap .tape').click(); document.querySelector('.mini-tuck').click();
+                  return { shown: getComputedStyle(o).display !== 'none' && r.width > 0, overTitle: r.left <= t.left + 1 && r.bottom >= t.top && r.top <= t.bottom,
+                    ctrlOff: getComputedStyle(document.querySelector('#fullplayer .np-ctrl')).pointerEvents === 'none', acts: window.__cmd.map((c) => c.act) }; }""")
+                check("F-14.4 미니 창: 끊긴 동안 제목 자리에 알리고 단추·휠을 막음", off["shown"] and off["overTitle"] and off["ctrlOff"] and off["acts"] == ["exit", "tuck"], str(off))
+                mv.evaluate("Mini.apply({ playing: false, pos: 65000, dur: 200000, vol: 0.5, link: true })"); mv.wait_for_timeout(100)
+                check("F-14.5 미니 창: 다시 연결되면 알림을 거둠", mv.evaluate("getComputedStyle(document.querySelector('.mini-off')).display === 'none' && !document.documentElement.classList.contains('link-off')"), "남아 있음")
                 if verr:
                     fails.append(f"[미니 창] 스크립트 오류 {verr[:2]}")
                 mv.close()
                 pg.evaluate("() => { P.eject && P.eject(); }"); pg.wait_for_timeout(200)
                 check("F-20 곡이 없으면 미니를 띄우지 않음", pg.evaluate("P.current ? true : !Mini.can()"), "곡이 없는데 띄움")
-            # F-14.4 쓰던 중 끊김: 폰이 답하지 않으면 끊겼다고 알리고, 다시 답하면 다시 연결됐다고 알린다
+            # F-14.4 쓰던 중 끊김: 재생 중이면 멈추고 화면 전체를 덮개로 막는다 / F-14.5 다시 닿으면 거두고 끊긴 자리부터 잇는다
             link = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms));
               const seen = [], box = document.querySelector('#toast');
               const mo = new MutationObserver(() => seen.push(box.textContent)); mo.observe(box, { childList: true, characterData: true, subtree: true });
-              if (!P.current) P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0);
-              await new Promise((r) => setTimeout(r, 300));
-              const eng = P.local, status = API.status;
+              P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); await wait(1500);
+              const id = P.currentId, pos = P.local.pos, was = !!P.local._want;
+              const status = API.status;
               API.status = () => Promise.reject(new Error('폰에 닿지 않음'));
-              eng._fails = 0; eng._recover();
-              await new Promise((r) => setTimeout(r, 500));
-              const lost = seen.some((t) => t.includes('폰 연결이 끊겼어요'));
-              API.status = status; eng._fails = 0;
-              await new Promise((r) => setTimeout(r, 3000));  // 다시 묻는 간격(2초)을 지나
+              let t0 = performance.now();
+              while (!document.querySelector('#link-cover') && performance.now() - t0 < 8000) await wait(100);
+              const lostMs = Math.round(performance.now() - t0);
+              const stopped = !P.local._want && P.local.audio.paused;
+              const top = document.elementFromPoint(innerWidth / 2, innerHeight - 40); // 재생바 자리
+              const covered = !!(top && top.closest('#link-cover'));
+              P.toggle(); Mini.cmd({ act: 'toggle' }); await wait(200);
+              const blocked = !P.local._want && P.local.audio.paused;
+              const miniOff = JSON.parse(Mini.snapshot()).link === false;
+              API.status = status;
+              t0 = performance.now();
+              while (document.querySelector('#link-cover') && performance.now() - t0 < 8000) await wait(100);
+              const backMs = Math.round(performance.now() - t0);
+              await wait(800);
               mo.disconnect();
-              return { lost, back: seen.some((t) => t.includes('폰과 다시 연결됐어요')), seen };
+              return { was, lostMs, stopped, covered, blocked, miniOff, backMs, gone: !document.querySelector('#link-cover'),
+                resumed: !!P.local._want, same: P.currentId === id, posKept: P.local.pos >= pos - 500, pos, now: P.local.pos,
+                back: seen.some((t) => t.includes('폰과 다시 연결됐어요')) };
             }""")
-            check("F-14.4 끊기면 화면에 알리고, 다시 닿으면 다시 연결됐다고 알림", link["lost"] and link["back"], str(link["seen"]))
+            check("F-14.4 끊기면 5초 안에 멈추고 덮개로 막음 (재생·미니 조작도 막힘)", link["was"] and link["lostMs"] < 5500 and link["stopped"] and link["covered"] and link["blocked"] and link["miniOff"], str(link))
+            check("F-14.5 다시 닿으면 5초 안에 덮개를 거두고 끊긴 자리부터 이어 재생", link["gone"] and link["backMs"] < 5000 and link["back"] and link["resumed"] and link["same"] and link["posKept"], str(link))
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
             pg.close()

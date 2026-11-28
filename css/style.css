@@ -716,6 +716,15 @@ body.no-bar #playerbar { display: none; }
 
 #toast { position: fixed; left: 50%; bottom: calc(var(--bar-h) + 24px); transform: translate(-50%, 20px); background: #f4efe8; color: #111; padding: 10px 16px; border-radius: 8px; font-weight: 600; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; z-index: 70; max-width: calc(100% - 32px); text-align: center; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* 폰과 끊긴 동안 화면 전체를 막는 덮개 (F-14.4, js/boot.js). 토스트(다시 연결됨)보다 아래 */
+#link-cover { position: fixed; inset: 0; z-index: 65; display: flex; align-items: center; justify-content: center; background: rgba(13, 12, 11, .72); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: lc-in .2s ease-out; }
+#link-cover .lc-box { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: min(360px, calc(100% - 32px)); padding: 22px 24px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); text-align: center; }
+#link-cover .lc-box b { font-size: 16px; color: var(--text); }
+#link-cover .lc-box small { font-size: 13px; color: var(--text-2); line-height: 1.5; }
+.lc-spin { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2px solid var(--surface-3); border-top-color: var(--accent); animation: lc-spin .9s linear infinite; }
+@keyframes lc-spin { to { transform: rotate(360deg); } }
+@keyframes lc-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lc-spin { animation-duration: 3s; } #link-cover { animation: none; } }
 
 /* 처음 접속(PIN) 화면 */
 #gate { position: fixed; inset: 0; z-index: 80; background: radial-gradient(circle at 50% 30%, #2a2116, var(--bg) 70%); display: grid; place-items: center; padding: 20px; }

@@ -787,3 +787,9 @@ html.mini #fullplayer .np-play[data-remote]:not([data-remote=""])::before { font
 .mini-btn svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .mini-tuck { left: 6px; }
 .mini-quit { right: 6px; }
+/* 폰과 끊긴 동안 (F-14.4, js/mini.js): 제목 자리에 알리고 단추·막대는 막는다. 카세트(본 창 열기)·접기·끄기는 된다 */
+html.mini .mini-off { display: none; }
+html.mini.link-off .mini-off { display: flex; align-items: center; gap: 10px; position: fixed; left: 152px; right: 40px; top: 14px; padding: 8px 10px; border-radius: 8px; background: rgba(13, 12, 11, .88); border: 1px solid var(--line); z-index: 5; pointer-events: none; }
+html.mini.link-off .mini-off b { display: block; font-size: 13px; color: var(--text); }
+html.mini.link-off .mini-off small { display: block; font-size: 11px; color: var(--text-2); margin-top: 1px; }
+html.mini.link-off #fullplayer .np-meta, html.mini.link-off #fullplayer .np-seek, html.mini.link-off #fullplayer .np-ctrl { opacity: .35; pointer-events: none; }

@@ -153,10 +153,23 @@ async function boot() {
   P.on("played", U.debounce(() => { if (refreshRuleTapes() && route().name === "playlist") rerender(); }, 1500)); // 들은 횟수가 조건인 테이프
   P.on("listened", ({ id, ms }) => { const t = L.byId.get(id); if (t) t.listenedMs += ms; });
   P.on("error", () => toast("이 곡을 재생하지 못했어요"));
-  let linkLost = false;
+  // 폰과 끊긴 동안은 화면 전체를 덮어 조작을 막는다 (F-14.4). 받아 둔 데이터로 듣거나 바꾸면 폰과 어긋난다
+  let cover = null;
+  const eatKey = (e) => { e.stopPropagation(); e.preventDefault(); };
   P.on("link", ({ ok }) => {
-    if (!ok && !linkLost) { linkLost = true; toast("폰 연결이 끊겼어요. 다시 연결되면 이어서 재생해요"); }
-    else if (ok && linkLost) { linkLost = false; toast("폰과 다시 연결됐어요"); checkPhoneVer(); } // 폰 앱을 업데이트하면 연결이 잠깐 끊긴다
+    if (!ok && !cover) {
+      cover = document.createElement("div");
+      cover.id = "link-cover"; cover.setAttribute("role", "alert");
+      cover.innerHTML = `<div class="lc-box"><span class="lc-spin"></span><b>폰과 연결이 끊겼어요</b><small>다시 찾는 중이에요 · 폰과 PC가 같은 Wi-Fi에 있는지 확인해 주세요</small></div>`;
+      document.body.appendChild(cover);
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      window.addEventListener("keydown", eatKey, true); // 단축키(스페이스 등)도
+    } else if (ok && cover) {
+      cover.remove(); cover = null;
+      window.removeEventListener("keydown", eatKey, true);
+      toast("폰과 다시 연결됐어요");
+      checkPhoneVer(); // 폰 앱을 업데이트하면 연결이 잠깐 끊긴다
+    }
   });
   P.on("native", (m) => { if (m.type === "exportdir") { if (route().name === "settings") rerender(); toast("고른 폴더에 테이프를 저장해요"); } if (m.type === "library") reloadLibrary(); if (m.type === "data") reloadSoon(); if (m.type === "resume") reloadLibrary().catch(() => {}); });
   renderSidebar();

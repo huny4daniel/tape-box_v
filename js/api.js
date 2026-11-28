@@ -7,8 +7,10 @@
   // 이 화면(창)의 이름표. 바꾸는 요청에 붙여 보내면, 폰이 「누가 바꿨는지」를 재생 동기화에 실어 다른 화면만 다시 읽게 한다
   const CLIENT = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
-  async function req(method, path, body) {
+  // signal: 끊김을 알아챈 화면이 기다리던 요청을 거둘 때 (F-14.4)
+  async function req(method, path, body, signal) {
     const opt = { method, headers: { "X-Client": CLIENT }, credentials: "same-origin" };
+    if (signal) opt.signal = signal;
     if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
     const res = await fetch(path, opt);
     if (res.status === 401) throw new Unauthorized("PIN이 필요해요");
@@ -22,7 +24,7 @@
   }
 
   const real = {
-    status: () => req("GET", "/api/status"),
+    status: (signal) => req("GET", "/api/status", undefined, signal),
     pair: (pin) => req("POST", "/api/pair", { pin }),
     library: () => req("GET", "/api/library"),
     lyrics: (id) => req("GET", "/api/lyrics/" + encodeURIComponent(id)),
@@ -37,7 +39,7 @@
     setPrefs: (patch) => req("PUT", "/api/prefs", patch), // 바뀐 부분만. 폰이 합쳐서 전체를 돌려준다
     resetRecords: (what) => req("POST", "/api/reset-records", what), // { plays, favs, history }
     // PC·폰 재생 동기화: 지금 재생 상태 (wait면 바뀔 때까지 최대 20초 기다림), 상태 알리기, 소리 가져오기, 조작 보내기
-    now: (ver, wait) => req("GET", "/api/now?ver=" + (ver == null ? -1 : ver) + (wait ? "&wait=1" : "")),
+    now: (ver, wait, signal) => req("GET", "/api/now?ver=" + (ver == null ? -1 : ver) + (wait ? "&wait=1" : ""), undefined, signal),
     nowPublish: (b) => req("POST", "/api/now", b),
     nowClaim: (b) => req("POST", "/api/now/claim", b),
     nowCmd: (b) => req("POST", "/api/now/cmd", b),

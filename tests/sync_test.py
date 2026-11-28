@@ -238,49 +238,41 @@ def main():
         sa, sb = st(a), st(b)
         check("새로 재생한 쪽이 소리를 맡음", sa["audio"] and not sb["audio"] and sb["id"] == sa["id"] and sb["q"] == 5, (sa, sb))
 
-        # F-15.4 끊겼다가 다시 만나면 기준(여기서는 B를 폰으로 본다)을 따른다. A만 /api/now에 닿지 않게 끊는다
+        # F-15.4 끊겼다가 다시 만나면 기준(여기서는 B를 폰으로 본다)을 따른다. A만 /api/now·연결 확인에 닿지 않게 끊는다
         def cut(pg):
             pg.route("**/api/now**", lambda r: r.abort())
             pg.evaluate("() => { window.__st = API.status; API.status = () => Promise.reject(new Error('끊김')); }")
             with NOW.cv:
                 NOW._bump()  # 끊기 전에 걸어 둔 기다림(롱 폴링)을 끝내, 다음 요청부터 끊기게
-            pg.wait_for_timeout(300)
+            pg.wait_for_function("P.linkOk === false", timeout=8000)  # F-14.4: 끊김을 알아채고 멈춤
 
         def link(pg):
             pg.unroute("**/api/now**")
             pg.evaluate("() => { API.status = window.__st; }")
-            pg.wait_for_timeout(7000)  # 다시 묻는 간격을 지나 다시 닿을 때까지
+            pg.wait_for_function("P.linkOk === true", timeout=6000)  # F-14.5
+            pg.wait_for_timeout(1500)  # 폰 상태를 받아 보고 이어 틀기까지
 
         ids_b = a.evaluate("L.tracks.slice(5, 8).map(t => t.id)")
-        # 1) A는 계속 소리를 내고, 끊긴 사이 B가 다른 곡을 재생 → 다시 만나면 A는 멈추고 B를 비춤
+        # 1) A가 소리를 내다 끊기면 멈추고 틀 수 없다. 끊긴 사이 B가 다른 곡을 재생 → 다시 만나면 A는 이어 틀지 않고 B를 비춤
         cut(a)
-        b.evaluate("ids => P.playList(ids, 0)", ids_b); b.wait_for_timeout(1500)
+        a.evaluate("P.play()"); a.wait_for_timeout(300)
         sa = st(a)
-        check("F-15.4 끊긴 동안은 A도 따로 재생", sa["audio"] and sa["owner"] == sa["dev"], sa)
+        check("F-14.4 끊기면 A는 멈추고, 재생을 눌러도 틀지 않음", not sa["audio"] and not a.evaluate("P.local._want"), sa)
+        b.evaluate("ids => P.playList(ids, 0)", ids_b); b.wait_for_timeout(1500)
         link(a)
         sa, sb = st(a), st(b)
-        check("F-15.4 다시 만나면 A는 멈추고 B의 곡을 비춤", not sa["audio"] and sb["audio"] and sa["id"] == sb["id"] == ids_b[0] and sa["remote"] == "PC", (sa, sb))
+        check("F-15.4 다시 만나면 A는 이어 틀지 않고 B의 곡을 비춤", not sa["audio"] and not a.evaluate("P.local._want") and sb["audio"] and sa["id"] == sb["id"] == ids_b[0] and sa["remote"] == "PC", (sa, sb))
 
-        # 2) 끊긴 동안 A에서 다른 곡을 틀면 곡을 받지 못해 다시 닿기를 기다린다. 그 사이 B가 재생 → 다시 닿아도 A는 다시 틀지 않음
+        # 2) A가 소리를 내다 끊겼고 그동안 B는 멈춰 있음 → 다시 만나면 A가 끊긴 자리부터 이어서 맡고 B가 A를 비춤
         b.evaluate("P.pause()"); b.wait_for_timeout(1000)
+        a.evaluate("ids => P.playList(ids, 1)", ids_b); a.wait_for_timeout(2000)
         cut(a)
-        a.evaluate("() => { window.__su = API.streamUrl; API.streamUrl = () => 'http://127.0.0.1:1/끊김'; P.local._fails = 0; }")  # 폰에서 곡을 받지 못함
-        a.evaluate("ids => P.playList(ids, 1)", ids_b); a.wait_for_timeout(1500)
-        b.evaluate("ids => P.playList(ids, 2)", ids_b); b.wait_for_timeout(1000)
-        a.evaluate("() => { API.streamUrl = window.__su; }")
+        pos_cut = st(a)["pos"]
         link(a)
         sa, sb = st(a), st(b)
-        # 가짜 음원은 다시 열 때(?r=) 소리가 나지 않으므로, 소리 대신 A가 다시 틀려고 하는지(_want)를 본다
+        # 가짜 음원은 다시 열 때 소리가 나지 않을 수 있어, 소리 대신 A가 다시 틀려고 하는지(_want)를 본다
         want = a.evaluate("P.local._want")
-        check("F-15.4 다시 이으려던 A도 다시 틀지 않고 B를 비춤", not want and not sa["audio"] and sb["audio"] and sa["id"] == sb["id"] == ids_b[2], (want, sa, sb))
-
-        # 3) 끊긴 동안 A에서 새 곡을 틀었고 B는 그대로 멈춤 → 다시 닿으면 A가 맡았다고 알리고 B가 A를 비춤
-        b.evaluate("P.pause()"); b.wait_for_timeout(1000)
-        cut(a)
-        a.evaluate("ids => P.playList(ids, 0)", ids_b); a.wait_for_timeout(1000)
-        link(a)
-        sa, sb = st(a), st(b)
-        check("F-15.4 기준이 멈춰 있었으면 A가 이어서 맡음", sa["audio"] and sa["owner"] == sa["dev"] and sb["owner"] == sa["dev"] and sb["id"] == ids_b[0] and not sb["audio"], (sa, sb))
+        check("F-14.5·F-15.4 기준이 멈춰 있었으면 A가 끊긴 자리부터 이어서 맡음", want and sa["owner"] == sa["dev"] and sa["id"] == ids_b[1] and sa["pos"] >= pos_cut - 500 and sb["owner"] == sa["dev"] and sb["id"] == ids_b[1] and not sb["audio"], (want, pos_cut, sa, sb))
 
         check("스크립트 오류 없음", not errors, errors[:3])
         browser.close()

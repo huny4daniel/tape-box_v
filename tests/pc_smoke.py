@@ -173,6 +173,8 @@ def check_refind(tp):
     assert tp.refind("fp1", "192.168.0.1", chk, scan_of("192.168.0.9")) == "192.168.0.9"  # 주소가 바뀜
     assert tp.refind("fp1", "192.168.0.1", chk, scan_of("192.168.0.7")) is None  # 다른 인증서는 따라가지 않음
     assert tp.refind("fp1", "192.168.0.1", chk, scan_of(None)) is None  # 아직 없음
+    # F-14.5 폰이 돌아오면 몇 초 안에 이어 쓴다: 다시 찾기 사이 쉼과 중계가 새로 붙는 시간이 짧다
+    assert tp.REFIND_GAP <= 1 and tp.phonelink.Relay.CONNECT_S <= 2
     print("  ok  F-14.4 끊긴 뒤 같은 폰 다시 찾기")
 
 

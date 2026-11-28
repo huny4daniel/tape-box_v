@@ -56,6 +56,7 @@ PENDING = os.path.join(DATA_DIR, "pending_playlists_debug.json" if DEBUG else "p
 PENDING_MAX = 2 * 1024 * 1024  # 재생목록 파일 하나의 상한 (폰 서버가 받는 요청 크기 안에 들게)
 
 CONNECT_TIMEOUT = 0.6   # 포트 하나 두드려 보는 시간
+REFIND_GAP = 1          # 쓰던 중 끊긴 폰을 다시 찾는 사이 쉬는 시간 (F-14.5: 폰이 돌아오면 몇 초 안에 이어 쓴다)
 CONCURRENCY = 384       # 한꺼번에 두드리는 수
 MAX_HOSTS = 8192        # 네트워크가 아주 넓을 때 훑는 상한
 VIRTUAL_IF = ("vethernet", "vmware", "virtualbox", "hyper-v", "wsl", "docker")  # 폰이 있을 리 없는 가상 어댑터
@@ -347,7 +348,7 @@ class Finder:
             self.relay.lost.wait()
             host = refind(cfg[FP_KEY], cfg.get(HOST_KEY))
             if not host:
-                time.sleep(3)  # 폰이 아직 Wi-Fi에 없다 (화면의 요청이 다시 실패하면 계속 찾는다)
+                time.sleep(REFIND_GAP)  # 폰이 아직 Wi-Fi에 없다 (화면이 1초마다 묻는 연결 확인이 실패하는 동안 계속 찾는다)
                 continue
             if host != cfg.get(HOST_KEY):
                 cfg[HOST_KEY] = host

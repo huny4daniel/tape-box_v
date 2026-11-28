@@ -5,6 +5,18 @@
 (function () {
   "use strict";
 
+  // 폰에 닿는지 짧게 물어 본다 (F-14.4): LINK_WAIT 안에 답이 없으면 닿지 않는 것으로 본다. PIN을 묻는 답도 닿은 것이다
+  const LINK_EVERY = 1000, LINK_WAIT = 2000;
+  async function linkProbe() {
+    const ac = typeof AbortController === "function" ? new AbortController() : null;
+    let t = 0;
+    try {
+      await Promise.race([API.status(ac && ac.signal), new Promise((_, no) => { t = setTimeout(() => { if (ac) ac.abort(); no(new Error("늦음")); }, LINK_WAIT); })]);
+      return true;
+    } catch (e) { return !!(API.Unauthorized && e instanceof API.Unauthorized); }
+    finally { clearTimeout(t); }
+  }
+
   // 한 번 들은 것으로 치는 기준: 30초 또는 곡 길이의 절반 중 짧은 쪽
   const countThreshold = (dur) => Math.min(30000, Math.max(5000, (dur || 0) * 0.5));
 
@@ -104,11 +116,11 @@
       const on = (ev, f) => a.addEventListener(ev, (e) => { if (a === this.audio) f(e); });
       on("play", () => { this.playing = true; this._lisReset(); this._state(); });
       on("pause", () => { this._tickListen(); this.playing = false; this._state(); });
-      on("timeupdate", () => { this.pos = a.currentTime * 1000; this._tickListen(); this.emit("time", { pos: this.pos, dur: this.dur }); this._maybeXfade(); });
+      on("timeupdate", () => { if (!a.src) return; /* suspend()로 비울 때 0으로 돌아가는 것은 위치가 아니다 */ this.pos = a.currentTime * 1000; this._tickListen(); this.emit("time", { pos: this.pos, dur: this.dur }); this._maybeXfade(); });
       on("durationchange", () => { if (isFinite(a.duration)) this.dur = a.duration * 1000; this._state(); });
       on("ended", () => { this._tickListen(); this.next(true); });
       on("error", () => this._recover());
-      on("playing", () => { this._fails = 0; this.emit("link", { ok: true }); });
+      on("playing", () => { this._fails = 0; });
       return a;
     }
     // 곡 끝이 가까우면 다음 곡을 새 <audio>로 틀고, 지금 곡은 그대로 두었다가 다음 곡이 소리를 내기 시작하면 서로 엇갈려 줄이고 키운다
@@ -157,7 +169,6 @@
           try { await Promise.race([API.status(), new Promise((_, no) => setTimeout(no, 5000))]); up = true; } catch (e) {}
           if (this.currentId !== id) return;
           if (up) {
-            this.emit("link", { ok: true });
             // 끊긴 사이 다른 기기(폰)가 소리를 맡았을 수 있다: 그 소식을 먼저 받아 보고, 그래도 재생할 생각일 때만 다시 튼다 (F-15.4).
             // 멈췄으면 여기서 다시 열지 않는다 (나중에 재생을 누르면 play()가 오류를 보고 다시 연다)
             if (this.beforeResume) await this.beforeResume();
@@ -166,12 +177,12 @@
             this._reopen(pos, true);
             return;
           }
-          if (tries === 0) this.emit("link", { ok: false });
           await new Promise((r) => setTimeout(r, Math.min(10000, 2000 + tries * 1000)));
         }
       } finally { this._recovering = false; }
     }
     _reopen(pos, autoplay) {
+      if (this.blocked) return;
       const a = this.audio;
       a.src = API.streamUrl(this.currentId) + "?r=" + Date.now();
       if (pos) a.addEventListener("loadedmetadata", () => { a.currentTime = pos / 1000; }, { once: true });
@@ -182,6 +193,7 @@
       const id = this.currentId; const t = id && this.getTrack(id);
       if (!t) return;
       if (this._tail && this._tail.timer) this._endFade(); // 겹치는 중에 다른 곡으로 넘기면 앞 곡은 바로 멈춘다
+      if (this.blocked) autoplay = false; // 폰과 끊긴 동안은 틀지 않는다 (F-14.4)
       this.dur = t.duration || 0; this.pos = pos; this._want = !!autoplay; this._fails = 0;
       this.audio.src = API.streamUrl(id);
       if (pos) this.audio.addEventListener("loadedmetadata", () => { this.audio.currentTime = pos / 1000; }, { once: true });
@@ -190,12 +202,23 @@
       this._state();
     }
     play() {
+      if (this.blocked) return; // 폰과 끊긴 동안 (미디어 키 등 화면 밖에서 눌러도)
       if (!this.audio.src && this.currentId) return this._open(this.pos, true);
       this._want = true;
       if (this.audio.error) return this._recover();
       this.audio.play().catch(() => {});
     }
     pause() { this._want = false; this._endFade(); this.audio.pause(); }
+    // 폰과 끊겼다 (F-14.4): 받아 둔 데이터가 남아 있어도 멈추고, 곡을 받던 연결도 놓는다.
+    // 브라우저는 한 곳에 동시에 여는 연결 수가 정해져 있어, 끊긴 연결을 붙잡고 있으면 다시 닿아도 요청이 밀린다.
+    // 위치는 그대로 두므로 다시 틀면(play → _open) 끊긴 자리부터 받는다. 재생할 생각이었는지 돌려준다
+    suspend() {
+      const was = this.playing || this._want;
+      this._tickListen();
+      this.pause();
+      try { const a = this.audio; a.removeAttribute("src"); a.load(); } catch (e) {}
+      return was;
+    }
     toggle() { this.audio.paused ? this.play() : this.pause(); }
     seek(ms) { this.pos = ms; if (this.audio.src) this.audio.currentTime = ms / 1000; this.emit("time", { pos: ms, dur: this.dur }); }
     get volume() { return this._vol; }
@@ -341,7 +364,7 @@
       this.local.on("played", (p) => this.emit("played", p));
       this.local.on("listened", (p) => this.emit("listened", p));
       this.local.on("error", (p) => this.emit("error", p));
-      this.local.on("link", (p) => this.emit("link", p));
+      this.linkOk = true; // 폰에 닿는지 (F-14.4). 폰 화면은 늘 true
       this.local.on("native", (p) => this.emit("native", p));
       this.on("queue", () => this._pub());
       // PC가 소리를 낼 때: 재생 중이면 가끔 위치를 다시 알린다 (창을 닫으면 폰이 멈춘 것으로 본다)
@@ -479,17 +502,57 @@
         let fails = 0;
         for (;;) {
           try {
+            const ac = typeof AbortController === "function" ? new AbortController() : null;
+            this._syncAbort = ac; // 끊기면 기다리던 요청을 거둔다 (_linkDown)
             // 끊겼다가 다시 묻는 첫 요청은 기다리지 않는다: 그 사이 바뀐 것이 없어도 바로 맞춰 봐야 한다 (F-15.4)
-            this._onNow(await API.now(this._ver, this._ver >= 0 && !fails));
+            this._onNow(await API.now(this._ver, this._ver >= 0 && !fails, ac && ac.signal));
             if (fails) this.emit("relink"); // 폰과 끊겼다가 다시 닿았다 (폰 앱을 다시 켜거나 업데이트한 경우 등)
             fails = 0;
           }
           catch (e) {
             if (API.Unauthorized && e instanceof API.Unauthorized) return;
-            await new Promise((r) => setTimeout(r, Math.min(10000, 1000 * ++fails)));
+            fails++;
+            // 끊긴 동안만 점점 뜸하게 묻는다. 다시 닿으면 _linkUp이 기다림을 끝내 바로 묻는다 (F-14.5)
+            await new Promise((r) => { this._syncWake = r; setTimeout(r, this.linkOk ? 1000 : Math.min(10000, 1000 * fails)); });
+            this._syncWake = null;
           }
         }
       })();
+      if (!this.native) this._watchLink();
+    }
+    // ───── 폰과의 연결 (F-14.4·F-14.5). PC 화면만: 폰 화면은 같은 폰 안의 서버라 끊길 일이 없다 ─────
+    // 재생 동기화의 기다림이나 곡 받기는 끊겨도 한참 뒤에야 실패하므로, 짧은 확인을 따로 자주 보낸다
+    _watchLink() {
+      let miss = 0;
+      const tick = async () => {
+        if (await linkProbe()) { miss = 0; if (!this.linkOk) this._linkUp(); }
+        else if (++miss < 2) { tick(); return; } // 한 번 늦은 것은 바로 다시 물어 본다 (잠깐 늦었는지 끊겼는지)
+        else if (this.linkOk) this._linkDown();
+        setTimeout(tick, LINK_EVERY);
+      };
+      tick();
+    }
+    _linkDown() {
+      this.linkOk = false;
+      const L = this.local;
+      this._resume = this.eng === L && L.suspend ? L.suspend() : false;
+      L.blocked = true;
+      if (this._syncAbort) this._syncAbort.abort();
+      this.emit("link", { ok: false });
+      this.emit("state", {});
+    }
+    async _linkUp() {
+      this.linkOk = true;
+      this.local.blocked = false;
+      const resume = this._resume; this._resume = false;
+      if (this._syncWake) this._syncWake();
+      this.emit("link", { ok: true });
+      this.emit("state", {});
+      if (!resume) return;
+      // 끊긴 동안 폰이 소리를 맡았을 수 있다: 폰 상태를 먼저 받아 보고, 아무도 맡지 않았으면 끊긴 자리부터 잇는다 (F-15.4)
+      try { this._onNow(await API.now(this._ver, false)); } catch (e) { return; } // 또 끊겼다 → 다음 _linkUp에서
+      if (!this.linkOk) { this._resume = true; return; }
+      if (this.eng === this.local && this.local.currentId) this.local.play();
     }
     // 폰: 셔플 상태는 앱(위젯과 공유)이 기억한다. 화면에서 바꿀 땐 대기열을 바꾸기 전에 먼저 알린다
     _tellShuffle() {
