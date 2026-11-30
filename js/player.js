@@ -569,6 +569,8 @@
       // 끊긴 동안 폰이 소리를 맡았을 수 있다: 폰 상태를 먼저 받아 보고, 아무도 맡지 않았으면 끊긴 자리부터 잇는다 (F-15.4)
       try { this._onNow(await API.now(this._ver, false)); } catch (e) { return; } // 또 끊겼다 → 다음 _linkUp에서
       if (!this.linkOk) { this._resume = true; return; }
+      // 라디오는 끊긴 자리가 아니라 지금 방송 지점부터 (끊긴 동안 흐른 만큼 건너뜀, F-23.9)
+      if (this.radio && this.eng === this.local) { this.playRadio(this.radio).catch(() => {}); return; }
       if (this.eng === this.local && this.local.currentId) this.local.play();
     }
     // 폰: 셔플 상태는 앱(위젯과 공유)이 기억한다. 화면에서 바꿀 땐 대기열을 바꾸기 전에 먼저 알린다

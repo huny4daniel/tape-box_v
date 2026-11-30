@@ -60,6 +60,8 @@ async function reloadLibrary() {
   applyPrefs();
   indexLibrary(lib.tracks || []); L.playlists = pls || []; L.boxes = bxs;
   refreshRuleTapes(); // 조건 테이프: 바뀐 기록·곡으로 다시 채운다
+  // 라디오: 빠진 곡이 편성에 있으면 그 뒤를 다시 짜고, 듣는 중이면 새 편성으로 다시 맞춘다 (지금 곡이 빠졌으면 바로 다음 곡, F-23.10)
+  if (P.radio) { const ch = P.radio; Radio.prune(ch).then((r) => { if (r && P.radio === ch && P.playing) P.playRadio(ch); }).catch(() => {}); }
   // 곡이 새로 들어와 저절로 다시 읽을 때도 적던 검색창은 그대로 (커서 자리까지)
   const ae = document.activeElement, fid = ae && ae.id && ae.matches("#view input") ? ae.id : null;
   const caret = fid ? [ae.selectionStart, ae.selectionEnd] : null;

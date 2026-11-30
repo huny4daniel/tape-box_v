@@ -120,7 +120,13 @@ document.addEventListener("click", (e) => {
       case "ost-pick": ostPickModal(); return;
       case "inst-pick": instPickModal(a.dataset.kind); return;
       case "radio-play": // 채널 듣기 (F-23.1): 흐르고 있는 편성의 지금 곡을 그 지점부터
-        P.playRadio(a.dataset.ch).then((ok) => { if (!ok) toast("지금은 이 채널을 들을 수 없어요"); else rerender(true); }).catch((err) => toast("채널을 틀지 못했어요: " + err.message));
+        // 못 틀면 까닭을: 방송 시간이 아님(F-23.12) / 조건에 맞는 곡이 없음(F-23.11)
+        P.playRadio(a.dataset.ch).then((ok) => {
+          if (ok) { rerender(true); return; }
+          const c = Radio.channel(a.dataset.ch), t = Radio.now(), next = c ? Radio.onAirFrom(c.hours)(t) : t;
+          if (!c || P.radio === a.dataset.ch) return; // 지운 채널, 또는 기다리는 사이 다른 화면이 같은 채널을 틀었다
+          toast(next > t ? `방송 시간이 아니에요 · ${new Date(next).getHours()}시에 시작해요` : "편성할 곡이 없어요");
+        }).catch((err) => toast("채널을 틀지 못했어요: " + err.message));
         return;
       case "radio-new": radioModal(); return;
       case "radio-edit": radioModal(a.dataset.ch); return;

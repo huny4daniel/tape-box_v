@@ -274,6 +274,24 @@ def main():
         want = a.evaluate("P.local._want")
         check("F-14.5·F-15.4 기준이 멈춰 있었으면 A가 끊긴 자리부터 이어서 맡음", want and sa["owner"] == sa["dev"] and sa["id"] == ids_b[1] and sa["pos"] >= pos_cut - 500 and sb["owner"] == sa["dev"] and sb["id"] == ids_b[1] and not sb["audio"], (want, pos_cut, sa, sb))
 
+        # F-23.8 라디오: A가 채널을 들으면 B도 같은 곡의 같은 지점을 보인다 (B에도 같은 채널 설정이 있다 — 폰의 Prefs를 같이 보는 것과 같게)
+        ch = a.evaluate("() => { const id = Radio.create('동기화 채널', {}, null); return [id, Prefs.get('radioCh')[id]]; }")
+        b.evaluate("([id, c]) => Prefs.set({ radioCh: { [id]: c } })", ch)
+        a.evaluate("id => P.playRadio(id)", ch[0]); a.wait_for_timeout(2500)
+        sa, sb = st(a), st(b)
+        same = b.evaluate("id => P.radio === id", ch[0])
+        check("F-23.8 폰·PC가 같은 채널이면 같은 곡의 같은 지점", same and sa["audio"] and sa["id"] == sb["id"] and abs(sa["pos"] - sb["pos"]) < 1000, (same, sa, sb))
+
+        # F-23.9 라디오를 듣다 끊기면 멈추고, 다시 연결되면 끊긴 자리가 아니라 그 순간 방송 중인 지점부터
+        cut(a)
+        sa = st(a)
+        check("F-23.9 끊기면 라디오도 멈춤", not sa["audio"] and not a.evaluate("P.local._want"), sa)
+        pos_cut, id_cut = sa["pos"], sa["id"]
+        a.wait_for_timeout(4000)  # 끊긴 동안 방송은 흐른다
+        link(a)
+        r = a.evaluate("""async (ch) => { const lv = await Radio.live(ch); return { want: P.local._want, radio: P.radio === ch, id: P.local.currentId, pos: P.local.pos, liveId: lv && lv.items[0][1], livePos: lv && lv.pos }; }""", ch[0])
+        check("F-23.9 다시 연결되면 지금 방송 지점부터 (끊긴 동안 흐른 만큼 건너뜀)", r["want"] and r["radio"] and r["id"] == r["liveId"] and abs(r["pos"] - r["livePos"]) < 1500 and (r["pos"] > pos_cut + 3000 or r["id"] != id_cut), (pos_cut, r))
+
         check("스크립트 오류 없음", not errors, errors[:3])
         browser.close()
     srv.shutdown()

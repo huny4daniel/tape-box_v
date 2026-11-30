@@ -412,6 +412,29 @@ def main():
             check("F-23.7 라디오는 최근 들은 테이프에 넣지 않음", rn["noRecent"], str(rn))
             check("F-23.10 조건을 고치면 지금 곡 다음부터 다시 짬, 이름만은 그대로", rn["renameNoCut"] and rn["recut"], str(rn))
             check("F-23.5 고치기: 다른 채널 번호로는 못 바꿈, 듣던 채널 지우면 라디오 끝", rn["editNo"] == "6" and rn["nameMax"] == 10 and rn["noOpts"] and rn["exChip"] and rn["exclude"] and rn["editDupBlocked"] and rn["delArmed"] and rn["deleted"], str(rn))
+            # F-23.11 맞는 곡이 없는 채널, F-23.10 지금 곡 파일이 없어지면 바로 다음 곡
+            rx = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
+              const none = Radio.create("빈 채널", { genres: ["이런 장르는 없음"] }, null);
+              location.hash = "#/radio"; await wait(800);
+              const n = document.querySelector(`[data-ch-live="${none}"]`);
+              r.none = { text: n.textContent, title: n.title, off: n.closest(".radio-ch").classList.contains("off") };
+              document.querySelector(`[data-act="radio-play"][data-ch="${none}"]`).click(); await wait(300);
+              r.none.toast = document.querySelector("#toast").textContent; r.none.notPlaying = P.radio !== none;
+              // 듣는 중에 지금 곡이 라이브러리에서 빠짐 (폰에서 파일을 지우고 다시 읽음)
+              const all = Radio.create("모든 곡", {}, null);
+              await P.playRadio(all); await wait(500);
+              const gone = P.currentId, lib = API.library;
+              API.library = () => lib().then((o) => Object.assign({}, o, { tracks: o.tracks.filter((t) => t.id !== gone) }));
+              await reloadLibrary(); await wait(800);
+              const lv = await Radio.live(all), t = Radio.now(), air = (await API.radio(all, t, t + Radio.AHEAD)).items;
+              r.gone = { radio: P.radio === all, moved: !!P.currentId && P.currentId !== gone, fromNow: P.local.pos < 2500 && lv.pos < 2500, notInAir: !air.some((x) => x[1] === gone) };
+              API.library = lib; await reloadLibrary();
+              P.eject(); Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
+              return r;
+            }""")
+            check("F-23.11 맞는 곡이 없는 채널은 「곡 없음」, 누르면 「편성할 곡이 없어요」", rx["none"]["text"] == "곡 없음" and rx["none"]["title"] == "편성할 곡이 없어요" and rx["none"]["off"] and rx["none"]["toast"] == "편성할 곡이 없어요" and rx["none"]["notPlaying"], str(rx["none"]))
+            check("F-23.10 지금 곡 파일이 없어지면 지금부터 다음 곡, 편성에서도 빠짐", all(rx["gone"].values()), str(rx["gone"]))
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")

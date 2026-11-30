@@ -142,6 +142,7 @@ const Radio = (() => {
         if (I[k + 1][0] === I[k][0] + I[k][2]) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); break; }
       }
     }
+    const p = await prune(ch, r, t); if (p) r = p;
     for (let tries = 0; r.end < now() + AHEAD && tries < 3; tries++) {
       t = now();
       const c = channel(ch), start = Math.max(r.end, t);
@@ -151,6 +152,20 @@ const Radio = (() => {
       r = await fetchAir(ch, t - DAY, t + AHEAD);
     }
     return r.items;
+  }
+
+  // 라이브러리에서 빠진 곡(파일이 없어짐)이 지금 곡이나 그 뒤 편성에 있으면, 그 곡부터 뒤를 지운다 → 이어 짜기가 남은 곡으로 다시 짠다.
+  // 지금 곡이 빠졌으면 지금 시각부터 다음 곡이 나온다 (F-23.10). 지웠으면 다시 읽은 편성, 아니면 null
+  // r: 이미 읽은 편성 (없으면 읽는다). 라이브러리를 아직 읽지 않았으면 모든 곡이 빠진 것처럼 보이므로 하지 않는다
+  async function prune(ch, r, t) {
+    if (!L.loaded) return null;
+    t = t || now();
+    if (!r) r = await fetchAir(ch, t - DAY, t + AHEAD);
+    const I = r.items, i = at(I, t), k0 = i >= 0 ? i : I.findIndex((x) => x[0] > t);
+    const k = k0 < 0 ? -1 : I.findIndex((x, j) => j >= k0 && !L.byId.has(x[1]));
+    if (k < 0) return null;
+    await API.radioCut(ch, I[k][0]);
+    return fetchAir(ch, t - DAY, t + AHEAD);
   }
 
   // 지금 방송 중인 곡과 그 지점: { items(지금 곡부터), pos }. 편성이 없으면 null
@@ -215,5 +230,5 @@ const Radio = (() => {
     return null;
   }
 
-  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, at, gapAfter, numbered, around, now, channels, channel, ensure, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
+  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, at, gapAfter, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
 })();
