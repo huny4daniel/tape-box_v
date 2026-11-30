@@ -159,4 +159,33 @@ public class DbTest {
         db.resetRecords(true, false, false);
         assertEquals("들은 횟수를 지우면 히스토리도", 0, db.monthlyTop(30).length());
     }
+
+    // F-23 라디오 편성표: 저장된 끝이 내가 본 끝과 같을 때만 이어 붙는다 (두 화면이 같이 짜도 하나로 남는다)
+    private static JSONArray air(long... sid) { // start, dur 쌍 (곡 id는 순서대로 t0, t1 …)
+        JSONArray a = new JSONArray();
+        for (int i = 0; i + 1 < sid.length; i += 2) a.put(new JSONArray().put(sid[i]).put("t" + i / 2).put(sid[i + 1]));
+        return a;
+    }
+
+    @Test public void f23_1_radioExtendOnlyFromSeenEnd() throws Exception {
+        assertEquals(0, db.radioEnd("c1"));
+        assertTrue(db.radioExtend("c1", 0, air(1000, 180_000, 181_000, 200_000)));
+        assertEquals(381_000, db.radioEnd("c1"));
+        assertFalse("다른 화면이 먼저 붙였는데 또 붙임", db.radioExtend("c1", 0, air(1000, 100_000)));
+        assertTrue(db.radioExtend("c1", 381_000, air(381_000, 60_000)));
+        assertEquals(0, db.radioEnd("c2")); // 채널마다 따로
+        // 구간 읽기: 걸쳐 있는 곡도 (2분 지점은 첫 곡 안)
+        JSONArray r = db.radioRange("c1", 120_000, 200_000);
+        assertEquals(2, r.length());
+        assertEquals("t0", r.getJSONArray(0).getString(1));
+        assertEquals(1000, r.getJSONArray(0).getLong(0));
+        assertEquals(180_000, r.getJSONArray(0).getLong(2));
+    }
+
+    @Test public void f23_1_radioCutKeepsEarlier() throws Exception {
+        db.radioExtend("c1", 0, air(0, 100, 100, 100, 200, 100));
+        db.radioCut("c1", 100); // 지금 곡(0~100) 다음부터 다시 짜려고 자른다
+        assertEquals(100, db.radioEnd("c1"));
+        assertEquals(1, db.radioRange("c1", 0, 1000).length());
+    }
 }

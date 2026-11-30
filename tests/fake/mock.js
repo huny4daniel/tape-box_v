@@ -15,6 +15,7 @@
 
   const tracks = [];
   const prefs = {}; // 폰 DB의 화면 상태 (/api/prefs)
+  const air = {}; // 라디오 편성표 (/api/radio)
   const now = Date.now();
   const start = new Date(2015, 2, 3).getTime();
   let albumNo = 0;
@@ -95,6 +96,10 @@
     years: () => { const y = new Date().getFullYear(), yr = (k, list) => ({ year: String(k), items: list.slice(0, 30).map((t) => t.id), plays: list.map((t, i) => [t.id, 40 - i]), months: { "01": 12, "03": 30, "07": 55, "12": 8 } }); return ok([yr(y, tracks.slice(0, 40)), yr(y - 1, tracks.slice(30, 60))]); },
     // 시간대 컬렉션: 앞쪽 40곡을 시각마다 고루 (곡마다 다른 시각에 몰리게)
     hours: () => ok(Object.fromEntries(tracks.slice(0, 40).map((t, i) => [t.id, Array.from({ length: 24 }, (_, h) => ((h + i) % 6 === 0 ? 1 + (i % 3) : 0))]))),
+    // 라디오 편성표 (폰 DB radio_air와 같은 규칙: 내가 본 끝에서만 이어 붙는다)
+    radio: (ch, from, to) => { const A = air[ch] || []; return ok({ end: A.length ? A[A.length - 1][0] + A[A.length - 1][2] : 0, items: A.filter(([s, , d]) => s + d > from && s < to), now: Date.now() }); },
+    radioExtend: (ch, after, items) => { const A = air[ch] || (air[ch] = []), end = A.length ? A[A.length - 1][0] + A[A.length - 1][2] : 0; if (end !== after) return ok({ ok: false, end }); A.push(...items); return ok({ ok: true }); },
+    radioCut: (ch, from) => { air[ch] = (air[ch] || []).filter(([s]) => s < from); return ok({ ok: true }); },
     resetRecords: () => ok({ ok: true }),
     syncFiles: () => ok({ changed: false }),
     prefs: () => ok(JSON.parse(JSON.stringify(prefs))),

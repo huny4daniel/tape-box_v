@@ -246,6 +246,26 @@ public class WebServer extends NanoHTTPD {
                 else break;
                 return json(Response.Status.OK, app.now.snapshot().toString());
             }
+            case "radio": { // 라디오 편성표 (F-23, ADR-0009). 짜는 것은 화면이 하고 여기서는 저장·읽기만
+                if (arg == null && m == Method.GET) {
+                    String ch = first(s, "ch");
+                    if (ch == null) return json(Response.Status.BAD_REQUEST, "{\"error\":\"no ch\"}");
+                    JSONObject o = new JSONObject();
+                    o.put("end", app.db.radioEnd(ch));
+                    o.put("items", app.db.radioRange(ch, Long.parseLong(first(s, "from")), Long.parseLong(first(s, "to"))));
+                    o.put("now", System.currentTimeMillis()); // 화면이 폰 시계에 맞춘다 (폰·PC가 같은 지점, F-23.8)
+                    return json(Response.Status.OK, o.toString());
+                }
+                if (m != Method.POST || arg == null) break;
+                JSONObject b = body(s);
+                String ch = b.getString("ch");
+                if (arg.equals("extend")) {
+                    boolean done = app.db.radioExtend(ch, b.getLong("after"), b.getJSONArray("items"));
+                    return json(Response.Status.OK, new JSONObject().put("ok", done).put("end", app.db.radioEnd(ch)).toString());
+                }
+                if (arg.equals("cut")) { app.db.radioCut(ch, b.getLong("from")); return ok(); }
+                break;
+            }
             case "history": // 히스토리 상자: 달마다 가장 많이 들은 30곡
                 return json(Response.Status.OK, app.db.monthlyTop(30).toString());
             case "years": // 연말 결산: 해마다 곡별·달별로 들은 횟수와 가장 많이 들은 30곡

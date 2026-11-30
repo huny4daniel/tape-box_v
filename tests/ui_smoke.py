@@ -229,6 +229,58 @@ def main():
               toggleInst(name); return r;
             }""")
             check("F-22.3 NEW와 겹치면 NEW만", nw["found"] and nw["newR"] and not nw["inst"], str(nw))
+            # F-23 라디오: 설정에서 채널 만들기 → 라디오 탭 → 흐르는 편성에 끼어들기, 멈춤은 소리만, 기록 없음
+            rd = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), vis = (s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0; };
+              const r = {};
+              location.hash = "#/settings"; await wait(300);
+              document.querySelector('[data-act="radio-new"]').click(); await wait(80);
+              const f = document.querySelector("#rule-form");
+              f.name.value = "시험 채널"; f.querySelector('input[name="genres"]').click(); await wait(250);
+              r.count = document.querySelector("#rule-count").textContent;
+              f.requestSubmit(); await wait(200);
+              const C = Radio.channels(); r.made = C.length === 1 && C[0].name === "시험 채널" && !!(C[0].rule.genres || []).length;
+              const ch = C[0].id;
+              location.hash = "#/radio"; await wait(1500);
+              const now = document.querySelector(`[data-ch-now="${ch}"]`).textContent;
+              const lv = await Radio.live(ch), cur = L.byId.get(lv.items[0][1]);
+              r.tab = { now, want: cur.title, cards: document.querySelectorAll(".radio-ch").length, noSchedule: !document.body.textContent.includes(L.byId.get(lv.items[1][1]).title + " · ") };
+              // 2분째 방송 중인 곡에 끼어들면 그 지점부터 (F-23.1)
+              const loads = []; const ld = P.local.load.bind(P.local); P.local.load = (q, i, pos, ap) => { loads.push({ id: q[i], pos }); return ld(q, i, pos, ap); };
+              const plays = []; const rp = API.reportPlay; API.reportPlay = (...a) => { plays.push(a); return rp(...a); };
+              document.querySelector(`[data-act="radio-play"][data-ch="${ch}"]`).click(); await wait(600);
+              const l0 = loads[loads.length - 1], live0 = await Radio.live(ch);
+              r.join = { radio: P.radio === ch, id: l0 && l0.id === live0.items[0][1], pos: l0 ? Math.abs(l0.pos - live0.pos) : -1 };
+              r.look = { on: document.documentElement.classList.contains("radio-on"), seek: vis('#playerbar [data-range="seek"]'), prev: vis('#playerbar [data-act="prev"]') || vis('#playerbar .pb-mini [data-act="prev"]'), next: vis('#playerbar [data-act="next"]'),
+                         play: vis("#playerbar .pb-play") || vis("#playerbar .pb-mini-play"), title: vis("#playerbar .pb-now b"), tag: document.querySelector("#playerbar .radio-tag em").textContent };
+              // 이전·다음·탐색은 듣지 않는다
+              const i0 = P.index; P.next(); P.seek(0); await wait(100); r.locked = P.index === i0;
+              // 멈추면 채널만 (F-23.2), 다시 틀면 그동안 흐른 만큼 건너뛴 지금 방송 지점부터
+              P.pause(); await wait(200);
+              r.paused = { cls: document.documentElement.classList.contains("radio-paused"), title: vis("#playerbar .pb-now b"), time: vis('#playerbar [data-time="pos"]'), tag: document.querySelector("#playerbar .radio-tag em").textContent };
+              const n0 = loads.length; await wait(1200); P.toggle(); await wait(600);
+              const l1 = loads[loads.length - 1], live1 = await Radio.live(ch);
+              r.rejoin = loads.length > n0 && l1.id === live1.items[0][1] && Math.abs(l1.pos - live1.pos) < 1500 && l1.pos > l0.pos;
+              // 기록에 넣지 않는다 (F-23.7): 한참 들은 것처럼 시간을 흘려도 보내지 않는다
+              P.local._lis = { id: P.currentId, ms: 600000, counted: false, last: performance.now() - 2000 }; P.local._tickListen(); P.local._finishListen();
+              r.noRecord = plays.length === 0;
+              // 곡이나 테이프를 틀면 라디오는 끝
+              P.playList(L.tracks.slice(0, 2).map((t) => t.id), 0, null, { autoplay: false }); await wait(200);
+              r.exit = !P.radio && !document.documentElement.classList.contains("radio-on") && vis('#playerbar [data-act="next"]') + vis('#playerbar .pb-mini [data-act="next"]') > 0;
+              closeFull();
+              P.local.load = ld; API.reportPlay = rp;
+              Prefs.set({ radioCh: { [ch]: null } }); location.hash = "#/"; await wait(200);
+              return r;
+            }""")
+            check("F-23.5 설정에서 채널 만들기 (맞는 곡 수·시간 보임)", rd["made"] and "곡" in rd["count"] and "시간" in rd["count"], str(rd))
+            check("F-23.4 라디오 탭: 채널과 지금 나오는 곡만", rd["tab"]["cards"] == 1 and rd["tab"]["want"] in rd["tab"]["now"] and rd["tab"]["noSchedule"], str(rd["tab"]))
+            check("F-23.1 틀면 지금 방송 중인 곡의 그 지점부터", rd["join"]["radio"] and rd["join"]["id"] and 0 <= rd["join"]["pos"] < 1500, str(rd["join"]))
+            lk = rd["look"]
+            check("F-23.3 라디오 모습: 막대·이전·다음 없이 재생 단추와 곡 정보", lk["on"] and not lk["seek"] and not lk["prev"] and not lk["next"] and lk["play"] and lk["title"] and lk["tag"] == "시험 채널" and rd["locked"], str(lk))
+            pz = rd["paused"]
+            check("F-23.2 멈추면 채널만, 다시 틀면 흐른 만큼 건너뛴 지점부터", pz["cls"] and not pz["title"] and not pz["time"] and "소리를 껐어요" in pz["tag"] and rd["rejoin"], str(rd))
+            check("F-23.7 라디오로 들은 곡은 기록에 넣지 않음", rd["noRecord"], str(rd))
+            check("F-23 곡·테이프를 틀면 라디오는 끝", rd["exit"], str(rd))
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")

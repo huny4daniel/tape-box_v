@@ -35,6 +35,7 @@
       this.queue = []; this.index = -1; this.repeat = "off";
       this.playing = false; this.pos = 0; this.dur = 0;
       this._lis = null;
+      this.radio = false; // 라디오 채널을 듣는 중 (F-23): 기록·크로스페이드를 하지 않는다
     }
     get currentId() { return this.queue[this.index]; }
     load(queue, index, pos, autoplay) {
@@ -63,7 +64,7 @@
     _state() { this.emit("state", { index: this.index, playing: this.playing, pos: this.pos, dur: this.dur }); }
     // 재생 중에 흐른 실제 시간만 센다 (탐색은 들은 시간에 넣지 않음)
     _tickListen() {
-      const id = this.currentId; if (!id) return;
+      const id = this.currentId; if (!id || this.radio) return; // 라디오로 들은 곡은 기록에 넣지 않는다 (F-23.7)
       const now = performance.now();
       if (!this._lis || this._lis.id !== id) this._lis = { id, ms: 0, counted: false, last: now };
       const L = this._lis;
@@ -78,6 +79,7 @@
     }
     _finishListen() {
       const L = this._lis; this._lis = null;
+      if (this.radio) return;
       if (L && L.ms > 1500) API.reportPlay(L.id, L.ms, false).catch(() => {});
       if (L) this.emit("listened", { id: L.id, ms: L.ms });
     }
@@ -125,7 +127,7 @@
     }
     // 곡 끝이 가까우면 다음 곡을 새 <audio>로 틀고, 지금 곡은 그대로 두었다가 다음 곡이 소리를 내기 시작하면 서로 엇갈려 줄이고 키운다
     _maybeXfade() {
-      const ms = xfadeMs(); if (!ms || this._tail || !this.playing || !this._want) return;
+      const ms = this.radio ? 0 : xfadeMs(); if (!ms || this._tail || !this.playing || !this._want) return;
       const left = this.dur - this.pos;
       if (!(this.dur > ms * 2) || left > ms || left < 400 || this.repeat === "one") return;
       let i = this.index + 1;
@@ -278,6 +280,7 @@
     load(queue, index, pos, autoplay) { this.queue = queue.slice(); this.index = index; this.pos = pos || 0; this._at = performance.now(); this.N.setQueue(JSON.stringify(queue), index, Math.round(pos || 0), autoplay !== false); }
     sync(queue, index) { this.queue = queue.slice(); this.index = index; this.N.syncQueue(JSON.stringify(queue), index); }
     jump(i) { this.index = i; this.N.jump(i); }
+    radioPlay(ch) { if (this.N.radioPlay) this.N.radioPlay(ch); } // 지금 방송 지점은 재생 서비스가 폰 DB의 편성에서 찾는다
     play() { this.N.play(); }
     pause() { this.N.pause(); }
     toggle() { this.playing ? this.pause() : this.play(); }
@@ -354,6 +357,7 @@
       // 지금 보여 주는 엔진의 소식만 화면에 넘긴다
       this.local.on("state", (s) => {
         if (this.eng !== this.local) return;
+        if (this.radio) setTimeout(() => this._radioCheck(), 0);
         this._adoptShuffle();
         if (s && s.playing && this._syncOn && this.owner !== this.dev) this._claim(); // 이 기기에서 소리가 나기 시작했다
         this.emit("state", s); this._save(); this._pub();
@@ -369,6 +373,7 @@
       this.on("queue", () => this._pub());
       // PC가 소리를 낼 때: 재생 중이면 가끔 위치를 다시 알린다 (창을 닫으면 폰이 멈춘 것으로 본다)
       setInterval(() => { if (!this.native && this.owner === this.dev && this.local.playing) this._pub(true); }, 5000);
+      setInterval(() => this._radioCheck(), 5000);
       this._restore();
     }
     // 소리를 내는 기기면 이 기기의 엔진, 다른 기기면 그 상태를 비추는 엔진
@@ -576,8 +581,43 @@
     get volume() { return this.eng.volume; }
     set volume(v) { this.eng.volume = v; }
 
+    // ───── 라디오 (F-23, js/radio.js) ─────
+    // 듣는 채널 id (라디오가 아니면 null). 어디서 재생 중(context)으로 다른 기기에도 알려진다
+    get radio() { return this.context && this.context.type === "radio" ? this.context.id : null; }
+    // 채널을 튼다: 흐르고 있는 편성의 지금 곡을 그 지점부터. 멈췄다 다시 틀 때도 이것으로 (그동안 흐른 만큼 건너뜀, F-23.2)
+    async playRadio(ch) {
+      const c = Radio.channel(ch); if (!c) return false;
+      const tok = this._radioTok = (this._radioTok || 0) + 1;
+      const lv = await Radio.live(ch); // 편성이 비어 있으면 여기서 이어 짠다
+      if (tok !== this._radioTok) return false; // 기다리는 사이 다른 곡·테이프·채널을 틀었다 → 늦게 온 편성으로 라디오를 다시 켜지 않는다
+      if (!lv) return false; // 방송 시간이 아니거나 맞는 곡이 없다
+      this.context = { type: "radio", id: ch, name: c.name };
+      this.shuffle = false; this.original = null; this._tellShuffle();
+      if (this.native) { this.local.radioPlay(ch); this.emit("queue"); return true; }
+      this._radioAir = lv.items;
+      this.local.radio = true;
+      this.owner = this.dev;
+      this.local.setRepeat("off");
+      this.local.load(lv.items.map((x) => x[1]), 0, lv.pos, true);
+      this._claim();
+      this.emit("queue"); this.emit("state", {});
+      return true;
+    }
+    // PC에서 듣는 동안: 곡이 바뀔 때·가끔, 편성과 1.5초 넘게 어긋났거나 대기열이 바닥나 가면 지금 방송 지점으로 다시 맞춘다
+    // (곡 길이 정보가 실제와 조금 달라 쌓이는 어긋남, 끊김·느린 받기로 밀린 것). 폰은 재생 서비스가 같은 일을 한다
+    _radioCheck() {
+      const ch = this.radio, L = this.local, A = this._radioAir;
+      if (!ch || this.native || this.eng !== L || !L.playing || !A || this._radioBusy) return;
+      const i = L.index, a = A[i], t = Radio.now();
+      if (a && a[1] === L.currentId && A.length - i > 2 && t - a[0] >= 0 && t - a[0] < a[2] && Math.abs(L.pos - (t - a[0])) <= 1500) return;
+      this._radioBusy = true;
+      this.playRadio(ch).then((ok) => { if (!ok) L.pause(); }).catch(() => {}).finally(() => { this._radioBusy = false; });
+    }
+    _radioOff() { this.local.radio = false; this._radioAir = null; this._radioTok = (this._radioTok || 0) + 1; }
+
     // ids를 처음부터 재생. ctx는 "어디서 재생 중" 표시용 {type, id, name}
     playList(ids, start, ctx, opts) {
+      this._radioOff();
       ids = ids.filter((id) => this.getTrack(id));
       if (!ids.length) return;
       start = Math.max(0, Math.min(ids.length - 1, start || 0));
@@ -610,24 +650,28 @@
     // 테이프 꺼내기: 멈추고 대기열을 비운다 (재생 화면에서 테이프를 위로 끌어 올렸을 때)
     eject() {
       this.pause();
+      this._radioOff();
       this.context = null; this.shuffle = false; this.original = null;
       this._tellShuffle();
       this.eng.load([], 0, 0, false);
       this.emit("queue"); this.emit("state", {});
     }
-    toggle() { if (this.index < 0) return; this.eng.toggle(); }
-    play() { this.eng.play(); }
+    // 라디오: 멈춘 뒤 다시 틀면 지금 방송 지점부터 (폰은 재생 서비스가 직접 맞춘다). 이전·다음·탐색·셔플·반복은 없다 (F-23.3)
+    toggle() { if (this.index < 0) return; if (this.radio && !this.playing) return this.play(); this.eng.toggle(); }
+    play() { if (this.radio && !this.native) { this.playRadio(this.radio); return; } if (this.radio && this.eng !== this.local) { this.playRadio(this.radio); return; } this.eng.play(); }
     pause() { this.eng.pause(); }
-    next() { this.eng.next(); }
-    prev() { this.eng.prev(); }
-    seek(ms) { this.eng.seek(ms); }
-    jump(i) { this.eng.jump(i); }
+    next() { if (!this.radio) this.eng.next(); }
+    prev() { if (!this.radio) this.eng.prev(); }
+    seek(ms) { if (!this.radio) this.eng.seek(ms); }
+    jump(i) { if (!this.radio) this.eng.jump(i); }
     cycleRepeat() {
+      if (this.radio) return this.repeat;
       const m = { off: "all", all: "one", one: "off" }[this.repeat] || "off";
       this.eng.setRepeat(m); this.emit("state", {}); this._save();
       return m;
     }
     toggleShuffle() {
+      if (this.radio) return false;
       const q = this.queue, i = this.index, cur = q[i];
       if (!cur) { this.shuffle = !this.shuffle; this._tellShuffle(); this.emit("state", {}); return this.shuffle; }
       if (!this.shuffle) {

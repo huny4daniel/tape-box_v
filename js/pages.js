@@ -1277,3 +1277,32 @@ function renderSidebar() {
   }
   markSideOn();
 }
+
+// ───────── 라디오 탭 (F-23.4): 채널 목록과 채널마다 지금 나오는 곡만. 편성표(다음 곡들)는 보여 주지 않는다 ─────────
+pages.radio = () => {
+  $("#topbar-title").textContent = "라디오";
+  const C = Radio.channels();
+  if (!C.length) return `<div class="page"><div class="section-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2></div>
+    <div class="empty radio-empty"><i class="ic ic-radio"></i><p>아직 채널이 없어요. 설정에서 채널을 만들면 내 컬렉션이 편성표대로 하루 종일 흘러나와요.</p><a class="btn" href="#/settings">채널 만들러 가기</a></div></div>`;
+  return `<div class="page"><div class="section-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2></div>
+    <div class="radio-list">${C.map((c) => `<button class="radio-ch${P.radio === c.id ? " on" : ""}" data-act="radio-play" data-ch="${esc(c.id)}">
+      <span class="radio-art" data-ch-art="${esc(c.id)}"><i class="ic ic-radio"></i></span>
+      <span class="radio-txt"><b>${esc(c.name)}</b><small data-ch-now="${esc(c.id)}">편성을 불러오는 중…</small></span>
+      <span class="radio-live">${P.radio === c.id ? "듣는 중" : "ON AIR"}</span></button>`).join("")}</div></div>`;
+};
+// 지금 나오는 곡은 편성을 읽어(비었으면 이어 짜서) 채운다. 곡이 바뀌니 탭을 보는 동안 가끔 다시
+pages.radio.after = () => {
+  const fill = () => Radio.channels().forEach((c) => {
+    Radio.onAir(c.id).then((id) => {
+      const n = $(`[data-ch-now="${CSS.escape(c.id)}"]`), a = $(`[data-ch-art="${CSS.escape(c.id)}"]`); if (!n) return;
+      const t = id && L.byId.get(id);
+      if (t) { n.textContent = `${t.title} · ${t.artist}`; a.innerHTML = art(t, 120); a.closest(".radio-ch").classList.remove("off"); return; }
+      const next = Radio.onAirFrom(c.hours)(Radio.now());
+      n.textContent = next > Radio.now() ? `방송 시간이 아니에요 · ${new Date(next).getHours()}시에 시작` : "편성할 곡이 없어요";
+      a.closest(".radio-ch").classList.add("off");
+    }).catch(() => { const n = $(`[data-ch-now="${CSS.escape(c.id)}"]`); if (n) n.textContent = "편성을 불러오지 못했어요"; });
+  });
+  fill();
+  clearInterval(pages.radio._t);
+  pages.radio._t = setInterval(() => { if (route().name === "radio") fill(); else clearInterval(pages.radio._t); }, 15000);
+};

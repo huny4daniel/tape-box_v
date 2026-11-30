@@ -29,7 +29,7 @@ public class Db extends SQLiteOpenHelper {
         public String lang, lyrLang; // 곡 언어: 직접 고른 값 · 가사로 짐작한 값
     }
 
-    public Db(Context c) { super(c, "collection.db", null, 9); }
+    public Db(Context c) { super(c, "collection.db", null, 10); }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.enableWriteAheadLogging(); }
 
@@ -50,6 +50,7 @@ public class Db extends SQLiteOpenHelper {
         createBoxes(db);
         createMonthPlays(db);
         createHourPlays(db);
+        createRadio(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {
@@ -69,6 +70,7 @@ public class Db extends SQLiteOpenHelper {
                 }
             }
         }
+        if (o < 10) createRadio(db); // 라디오 편성표 (F-23, ADR-0009)
         if (o < 9) addColumn(db, "playlists", "rule", "TEXT"); // 조건 테이프: 곡을 고르는 조건 (JSON). 곡 목록은 화면이 조건으로 채워 넣는다
         if (o < 8) { // 시간대 컬렉션: 지금까지는 시각을 따로 남기지 않았으니, 달마다 마지막으로 들은 시각(없으면 마지막으로 들은 때)으로 처음 값을 채운다
             createHourPlays(db);
@@ -92,6 +94,54 @@ public class Db extends SQLiteOpenHelper {
     /** 히스토리 상자: 달마다(yyyy-MM) 곡별로 「한 번 들었다」로 센 횟수. 그 달에 가장 많이 들은 30곡을 만든다 */
     private static void createMonthPlays(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS month_plays (month TEXT NOT NULL, key TEXT NOT NULL, plays INTEGER DEFAULT 0, last INTEGER DEFAULT 0, PRIMARY KEY (month, key))");
+    }
+
+    /** 라디오 편성표 (F-23, ADR-0009): 채널마다 [시작 시각, 곡 키, 길이]. 짜는 것은 화면(js/radio.js)이 한다 */
+    private static void createRadio(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS radio_air (ch TEXT NOT NULL, start INTEGER NOT NULL, id TEXT NOT NULL, dur INTEGER NOT NULL, PRIMARY KEY (ch, start))");
+    }
+
+    /** 채널 편성의 끝 시각 (편성이 없으면 0) */
+    public synchronized long radioEnd(String ch) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT MAX(start + dur) FROM radio_air WHERE ch = ?", new String[]{ch})) {
+            return c.moveToFirst() && !c.isNull(0) ? c.getLong(0) : 0;
+        }
+    }
+
+    /** [from, to)에 걸친 편성. [[시작, 곡 키, 길이], …] 시작 순 */
+    public synchronized JSONArray radioRange(String ch, long from, long to) {
+        JSONArray out = new JSONArray();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT start, id, dur FROM radio_air WHERE ch = ? AND start + dur > CAST(? AS INTEGER) AND start < CAST(? AS INTEGER) ORDER BY start", // 글자로 넘긴 값을 숫자로 (안 바꾸면 늘 숫자 < 글자)
+                new String[]{ch, String.valueOf(from), String.valueOf(to)})) {
+            while (c.moveToNext()) out.put(new JSONArray().put(c.getLong(0)).put(c.getString(1)).put(c.getLong(2)));
+        }
+        return out;
+    }
+
+    /** 저장된 끝이 seenEnd와 같을 때만 items를 이어 붙인다. 다르면 다른 화면이 먼저 붙인 것이므로 붙이지 않는다 (false).
+     *  이틀 넘게 지난 편성은 이때 지운다 (아무도 다시 듣지 않는다) */
+    public synchronized boolean radioExtend(String ch, long seenEnd, JSONArray items) throws JSONException {
+        SQLiteDatabase w = getWritableDatabase();
+        w.beginTransaction();
+        try {
+            if (radioEnd(ch) != seenEnd) return false;
+            for (int i = 0; i < items.length(); i++) {
+                JSONArray it = items.getJSONArray(i);
+                long start = it.getLong(0), dur = it.getLong(2);
+                if (start < seenEnd || dur <= 0) throw new JSONException("편성이 겹침: " + start);
+                w.execSQL("INSERT INTO radio_air (ch, start, id, dur) VALUES (?, ?, ?, ?)", new Object[]{ch, start, it.getString(1), dur});
+            }
+            w.execSQL("DELETE FROM radio_air WHERE ch = ? AND start + dur < ?", new Object[]{ch, seenEnd - 2 * 86_400_000L});
+            w.setTransactionSuccessful();
+            return true;
+        } finally {
+            w.endTransaction();
+        }
+    }
+
+    /** from부터 뒤의 편성을 지운다 (조건이 바뀌면 지금 곡 다음부터 다시 짠다. 채널을 지우면 0부터) */
+    public synchronized void radioCut(String ch, long from) {
+        getWritableDatabase().execSQL("DELETE FROM radio_air WHERE ch = ? AND start >= ?", new Object[]{ch, from});
     }
 
     /** 시간대 컬렉션: 곡별로 몇 시(0~23)에 「한 번 들었다」로 센 횟수 */

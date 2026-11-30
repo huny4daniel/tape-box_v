@@ -242,15 +242,28 @@ public class MainActivity extends ComponentActivity {
         return out;
     }
 
+    private void radioOff() { getSharedPreferences("playback", MODE_PRIVATE).edit().putString(PlaybackService.K_RADIO, "").commit(); }
+
     /** 웹 화면에서 window.NativeBridge로 부르는 함수들 (자바스크립트 스레드에서 불림) */
     private class Bridge {
         @JavascriptInterface public void setQueue(String idsJson, int index, int posMs, boolean autoplay) {
+            radioOff(); // 곡·테이프를 틀면 라디오는 끝 (F-23)
             List<MediaItem> list = items(idsJson);
             withController(c -> {
                 c.setShuffleModeEnabled(false);
                 c.setMediaItems(list, index, posMs);
                 c.prepare();
                 c.setPlayWhenReady(autoplay);
+            });
+        }
+
+        /** 라디오 채널 듣기 (F-23). 편성은 화면이 폰 DB에 미리 짜 둔다. 재생 서비스가 지금 방송 지점을 찾아 튼다 */
+        @JavascriptInterface public void radioPlay(String ch) {
+            getSharedPreferences("playback", MODE_PRIVATE).edit().putString(PlaybackService.K_RADIO, ch == null ? "" : ch).commit();
+            withController(c -> {
+                c.setShuffleModeEnabled(false);
+                c.play();
+                PlaybackService.radioKick();
             });
         }
 

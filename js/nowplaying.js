@@ -11,7 +11,7 @@ function renderBar() {
   if (!t) { bar.innerHTML = ""; return; }
   const playIc = P.playing ? "ic-pause" : "ic-play";
   bar.innerHTML = `
-    <div class="pb-now" data-act="open-full">${art(t, 120)}<div><b><a href="#/track/${encodeURIComponent(t.id)}" data-stop>${esc(t.title)}</a></b><span>${artistLinks(t)}</span></div>
+    <div class="pb-now" data-act="open-full">${art(t, 120)}<div><span class="radio-tag"><i class="ic ic-radio"></i><em></em></span><b><a href="#/track/${encodeURIComponent(t.id)}" data-stop>${esc(t.title)}</a></b><span>${artistLinks(t)}</span></div>
       <button class="icon-btn fav${t.fav ? " on" : ""}" data-act="fav" data-id="${esc(t.id)}"><i class="ic ${t.fav ? "ic-heart-fill" : "ic-heart"}"></i></button></div>
     <div class="pb-center">
       <div class="pb-ctrl">
@@ -39,7 +39,16 @@ function renderBar() {
   const vol = $('[data-range="vol"]', bar);
   if (vol) bindRange(vol, () => P.volume, (f) => (P.volume = f), (f) => (P.volume = f));
   updateTime();
+  radioLook();
   if (isMobile()) U.tintFrom(API.artUrl(t.albumKey, 64), t.albumKey + t.album).then((c) => { const [h, s] = c.split(" "); bar.style.setProperty("--mini", `${h} ${s} 20%`); });
+}
+// 라디오를 듣는 동안 (F-23.3): 곡 정보와 재생 시점 숫자, 재생·멈춤 단추만. 멈추면 곡 정보도 숨기고 채널만 (F-23.2).
+// 화면 한 벌(재생바·재생 화면·PC 미니)을 그대로 두고 html의 표시로 감춘다 (css: html.radio-on)
+function radioLook() {
+  const ch = typeof P !== "undefined" && P ? P.radio : null, c = ch && Radio.channel(ch);
+  document.documentElement.classList.toggle("radio-on", !!ch);
+  document.documentElement.classList.toggle("radio-paused", !!ch && !P.playing);
+  $$(".radio-tag em").forEach((e) => (e.textContent = c ? (P.playing ? c.name : `${c.name} · 소리를 껐어요. 다시 틀면 지금 방송부터`) : ""));
 }
 // 칸보다 긴 제목은 천천히 흘려 보여 준다 (양 끝에서 잠깐 멈췄다가 되돌아온다)
 function marquee(box) {
@@ -243,7 +252,7 @@ const npDeckHtml = (t) => `
           <div class="np-memo ${memoTheme}" data-act="memo-close">${memoThemeBtn()}<div class="np-memo-page"><div data-lyr></div></div></div></div>
         <div class="np-gap"></div>
         <div class="np-meta">
-          <div><b><span>${esc(t.title)}</span></b><span>${artistLinks(t)}</span></div>
+          <div><span class="radio-tag"><i class="ic ic-radio"></i><em></em></span><b><span>${esc(t.title)}</span></b><span>${artistLinks(t)}</span></div>
           ${P.native ? "" : `<div class="np-vol" title="음량"><i class="ic ic-volume dim"></i><div class="range" data-range="vol"><div class="track"><div class="fill"></div></div><div class="knob"></div></div></div>`}
           <button class="icon-btn np-q-btn" data-act="mini-queue" title="대기열"><i class="ic ic-queue"></i></button>
         </div>

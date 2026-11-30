@@ -126,6 +126,7 @@ async function boot() {
   setInterval(() => { if (!P.remoteName) rewindIfStale(); }, 60000);
   document.addEventListener("visibilitychange", () => { if (document.hidden && !P.remoteName && P.currentId) saveResume(); });
   P.on("state", onState);
+  P.on("state", radioLook); P.on("queue", radioLook); // 라디오 모습 (F-23.3)
   P.on("relink", checkPhoneVer);
   P.on("state", () => { if (verReload && !(P.playing && P.owner === P.dev)) location.reload(); }); // 미뤄 둔 새로 고침
   // 테이프를 '들었다'고 치는 기준: 한 곡을 실제로 10초 들으면 (곡 재생 횟수 기준과는 따로).

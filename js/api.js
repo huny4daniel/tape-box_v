@@ -32,6 +32,10 @@
     setTrack: (id, patch) => req("POST", "/api/track/" + encodeURIComponent(id), patch),
     history: () => req("GET", "/api/history"), // 히스토리 상자: [{ month: "2026-11", items: [곡 id…] }]
     years: () => req("GET", "/api/years"), // 연말 결산: [{ year: "2026", items: [곡 id…], plays: [[곡 id, 횟수]…], months: { "01": 횟수 } }]
+    // 라디오 편성표 (F-23): { end, items: [[시작, 곡 id, 길이]], now(폰 시각) }. 이어 붙이기는 저장된 끝이 after와 같을 때만
+    radio: (ch, from, to) => req("GET", `/api/radio?ch=${encodeURIComponent(ch)}&from=${from}&to=${to}`),
+    radioExtend: (ch, after, items) => req("POST", "/api/radio/extend", { ch, after, items }),
+    radioCut: (ch, from) => req("POST", "/api/radio/cut", { ch, from }),
     hours: () => req("GET", "/api/hours"), // 시간대 컬렉션: { 곡 id: [0시…23시에 들은 횟수] }
     syncFiles: () => req("POST", "/api/sync-files"), // 테이프 저장 폴더에서 밖에서 고친 파일을 반영 → { changed }
     importPlaylist: (name, data) => req("POST", "/api/import-playlist", { name, data }), // PC에서 고른 재생목록 파일(base64) → { ok, id, name, count, saved } | { ok:false, error }

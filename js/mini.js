@@ -15,7 +15,8 @@
   const can = () => typeof P !== "undefined" && !!P && !!P.current;
 
   function state() {
-    return { playing: !!P.playing, shuffle: !!P.shuffle, repeat: P.repeat, pos: P.pos || 0, dur: P.dur || 0, vol: P.volume, remote: remoteTag(), link: P.linkOk !== false };
+    const rc = P.radio && Radio.channel(P.radio);
+    return { playing: !!P.playing, shuffle: !!P.shuffle, repeat: P.repeat, pos: P.pos || 0, dur: P.dur || 0, vol: P.volume, remote: remoteTag(), link: P.linkOk !== false, radio: rc ? rc.name : "" };
   }
   // 곡(또는 테이프)이 바뀌었을 때만 모습(HTML)을 다시 보낸다. 나머지는 상태만
   const keyOf = () => { const t = P.current, c = P.context; return t ? t.id + "|" + (c ? [c.type, c.id || "", c.name || ""].join("/") : "") + "|" + (t.fav ? 1 : 0) : ""; };
@@ -78,7 +79,10 @@
       requestAnimationFrame(() => marquee($f(".np-meta b")));
     }
     Object.assign(cur, { pos: s.pos, dur: s.dur, vol: s.vol });
-    root.classList.toggle("link-off", s.link === false); // 끊김 (F-14.4): 제목 자리에 알리고 단추·막대를 막는다
+    root.classList.toggle("link-off", s.link === false);
+    // 라디오 (F-23.3): 본 창과 같은 모습. 미니 창에는 재생기가 없어 받은 채널 이름으로
+    root.classList.toggle("radio-on", !!s.radio); root.classList.toggle("radio-paused", !!s.radio && !s.playing);
+    fp.querySelectorAll(".radio-tag em").forEach((e) => (e.textContent = s.radio ? (s.playing ? s.radio : `${s.radio} · 소리를 껐어요`) : "")); // 끊김 (F-14.4): 제목 자리에 알리고 단추·막대를 막는다
     const pi = $f(".np-play .ic"); if (pi) pi.className = "ic " + (s.playing ? "ic-pause" : "ic-play");
     const pb = $f(".np-play"); if (pb) pb.dataset.remote = s.remote || "";
     const sh = $f('[data-np="shuffle"]'); if (sh) sh.classList.toggle("on", !!s.shuffle);

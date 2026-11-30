@@ -32,7 +32,7 @@ function load(api) {
   vm.createContext(ctx);
   // Object.keys(localStorage)가 저장된 열쇠를 돌려주도록 (브라우저와 같게)
   ctx.localStorage = new Proxy(ctx.localStorage, { ownKeys: () => Object.keys(store), getOwnPropertyDescriptor: (t, k) => (k in store ? { enumerable: true, configurable: true, value: store[k] } : undefined) });
-  for (const f of ["js/util.js", "js/lang.js", "js/ost.js", "js/daypart.js", "js/prefs.js", "js/tapes.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: f });
+  for (const f of ["js/util.js", "js/lang.js", "js/ost.js", "js/daypart.js", "js/prefs.js", "js/tapes.js", "js/radio.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: f });
   ctx.store = store;
   return ctx;
 }
@@ -477,4 +477,119 @@ test("OST: 같은 작품의 Part를 하나로, 대표는 Part 1", () => {
   assert.equal(lie.rep.key, "k3", "Part 1이 없으면 가장 작은 번호");
   assert.equal(W.length, 4, "작품 이름이 없는 앨범은 따로따로");
   assert.equal(W.some((w) => w.albums.some((a) => a.title === "보통 앨범")), false);
+});
+
+// ───── 라디오 편성 (F-23, js/radio.js) ─────
+const radioOf = () => vm.runInContext("Radio", load());
+const seeded = (n) => () => { n = (Math.imul(n ^ (n >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; n ^= n >>> 13; return (n >>> 0) / 4294967296; };
+// 곡 n개 (길이 3분), 아티스트는 k명이 돌아가며. 앨범 아티스트는 대표 아티스트와 같게
+const radioCands = (n, k) => Array.from({ length: n }, (_, i) => ({ id: "s" + i, d: 180000, a: ["A" + (i % k), "A" + (i % k)] }));
+const planOf = (R, C, past, from, until, seed) => {
+  const by = new Map(C.map((c) => [c.id, c.a]));
+  return JSON.parse(JSON.stringify(R.plan(() => C, past, from, until, seeded(seed), (id) => by.get(id))));
+};
+
+test("F-23.1 지금 방송 중인 곡과 지점: 2:00~2:03 곡을 2:01에 틀면 1분 지점", () => {
+  const R = radioOf(), t0 = Date.UTC(2026, 11, 31, 5, 0, 0); // 오후 2시 (한국)
+  const items = [[t0 - 240000, "x", 240000], [t0, "a", 180000], [t0 + 180000, "b", 200000]];
+  const i = R.at(items, t0 + 60000);
+  assert.equal(items[i][1], "a");
+  assert.equal(t0 + 60000 - items[i][0], 60000);
+  assert.equal(items[R.at(items, t0 + 180000)][1], "b"); // 끝나는 순간 다음 곡
+  assert.equal(R.at(items, t0 + 999999), -1); // 편성이 없는 때
+});
+
+test("F-23 편성: 곡이 끊김 없이 이어지고, 같은 곡은 24시간 안에 다시 나오지 않는다", () => {
+  const R = radioOf(), C = radioCands(600, 40), t0 = 1e12; // 600곡 × 3분 = 30시간
+  const out = planOf(R, C, [], t0, t0 + 2 * DAY, 7);
+  for (let k = 1; k < out.length; k++) assert.equal(out[k][0], out[k - 1][0] + out[k - 1][2], "곡 사이가 비거나 겹침");
+  const last = new Map();
+  for (const [s, id] of out) { if (last.has(id)) assert.ok(s - last.get(id) >= DAY, `${id}가 24시간 안에 또 나옴`); last.set(id, s); }
+  assert.ok(out[out.length - 1][0] + out[out.length - 1][2] >= t0 + 2 * DAY);
+});
+
+test("F-23 편성: 이미 짜인 편성(past)도 24시간 규칙에 넣는다", () => {
+  const R = radioOf(), C = radioCands(600, 40), t0 = 1e12;
+  const past = planOf(R, C, [], t0, t0 + 6 * 3600e3, 1);
+  const end = past[past.length - 1][0] + past[past.length - 1][2];
+  const more = planOf(R, C, past, end, end + 12 * 3600e3, 2);
+  const early = new Set(past.map((x) => x[1]));
+  assert.ok(more.every((x) => !early.has(x[1])), "앞 편성의 곡이 24시간 안에 또 나옴");
+});
+
+test("F-23 편성: 맞는 곡이 모두 24시간 안에 나왔을 때만, 가장 오래전 곡부터 다시", () => {
+  const R = radioOf(), C = radioCands(10, 5), t0 = 1e12; // 10곡 = 30분
+  const out = planOf(R, C, [], t0, t0 + 2 * 3600e3, 3);
+  const first = out.slice(0, 10).map((x) => x[1]);
+  assert.equal(new Set(first).size, 10, "모든 곡이 한 번씩 나오기 전에 되풀이");
+  // 그다음부터는 늘 가장 오래전에 나온 곡 (앞 곡과 아티스트가 겹치면 그다음으로 오래된 곡)
+  const last = new Map(out.slice(0, 10).map((x) => [x[1], x[0]]));
+  for (const [s, id] of out.slice(10, 20)) {
+    const oldest = Math.min(...last.values());
+    assert.ok(last.get(id) - oldest <= 180000, `${id}는 가장 오래된 곡이 아님`);
+    last.set(id, s);
+  }
+});
+
+test("F-23 편성: 바로 앞 곡과 대표·앨범 아티스트가 겹치지 않는다 (한 곡 건너서는 된다)", () => {
+  const R = radioOf(), t0 = 1e12;
+  // 대표 아티스트는 다르지만 앨범 아티스트가 같은 곡도 겹치는 것으로 본다
+  const C = Array.from({ length: 400 }, (_, i) => ({ id: "s" + i, d: 180000, a: ["P" + (i % 20), "AL" + (i % 6)] }));
+  const by = new Map(C.map((c) => [c.id, c.a]));
+  const out = planOf(R, C, [], t0, t0 + 18 * 3600e3, 11);
+  for (let k = 1; k < out.length; k++) {
+    const a = by.get(out[k - 1][1]), b = by.get(out[k][1]);
+    assert.ok(!a.some((x) => b.includes(x)), `${out[k - 1][1]} 다음 ${out[k][1]}: 아티스트가 겹침`);
+  }
+  const skip = out.some((_, k) => k >= 2 && by.get(out[k][1])[1] === by.get(out[k - 2][1])[1]);
+  assert.ok(skip, "한 곡 건너 같은 아티스트가 한 번도 없음 (너무 막음)");
+});
+
+test("F-23 편성: 순서에 규칙이 없다 (짤 때마다 다른 순서, 목록 순서를 따르지 않음)", () => {
+  const R = radioOf(), C = radioCands(300, 30), t0 = 1e12;
+  const a = planOf(R, C, [], t0, t0 + 6 * 3600e3, 5).map((x) => x[1]), b = planOf(R, C, [], t0, t0 + 6 * 3600e3, 6).map((x) => x[1]);
+  assert.notDeepEqual(a, b);
+  const inOrder = a.filter((id, k) => k && +id.slice(1) === +a[k - 1].slice(1) + 1).length;
+  assert.ok(inOrder < a.length / 10, "목록 순서대로 나옴");
+});
+
+test("F-23.12 방송 시간: 끝 시각 전에 시작한 곡은 끝까지, 다음 곡은 다음 날 시작 시각에", () => {
+  const R = radioOf();
+  const at = (d, h, m) => new Date(2026, 11, d, h, m, 0, 0).getTime(); // 이 기기 시각 (CI의 시간대와 상관없게)
+  const on = R.onAirFrom({ from: 18, to: 22 });
+  assert.equal(on(at(31, 19, 0)), at(31, 19, 0)); // 방송 중
+  assert.equal(on(at(31, 22, 2)), at(32, 18, 0)); // 끝난 뒤 → 다음 날 18시 (32일 = 다음 해 1월 1일)
+  assert.equal(on(at(31, 9, 0)), at(31, 18, 0)); // 시작 전 → 그날 18시
+  const night = R.onAirFrom({ from: 22, to: 2 }); // 자정을 넘는 방송
+  assert.equal(night(at(31, 1, 0)), at(31, 1, 0));
+  assert.equal(night(at(31, 3, 0)), at(31, 22, 0));
+  assert.equal(R.onAirFrom(null)(at(31, 3, 0)), at(31, 3, 0)); // 정하지 않으면 24시간
+  // 21:58에 4분짜리 곡이 시작되면 22:02까지 나오고, 그다음 곡은 다음 날 18:00
+  const C = [{ id: "x", d: 240000, a: ["A", "A"] }, ...Array.from({ length: 50 }, (_, i) => ({ id: "s" + i, d: 240000, a: ["B" + i, "B" + i] }))];
+  const by = new Map(C.map((c) => [c.id, c.a]));
+  const out = JSON.parse(JSON.stringify(R.plan(() => C, [], at(31, 21, 58), at(32, 19, 0), seeded(9), (id) => by.get(id), on)));
+  assert.equal(out[0][0], at(31, 21, 58));
+  assert.equal(out[1][0], at(32, 18, 0), "방송 시간이 끝났는데 곡을 또 넣음");
+  assert.ok(out.every(([s]) => on(s) === s), "방송 시간 밖에 시작하는 곡이 있음");
+});
+
+test("F-05.4 시대·키워드 조건: 고른 시대 중 하나, 제목·아티스트·앨범에 든 글자(초성도)", () => {
+  const w = load();
+  const tracks = [
+    { id: "a", n: 1, year: 1994, title: "여름밤", artist: "윤슬", album: "기억" },
+    { id: "b", n: 2, year: 2003, title: "Blue", artist: "LUMEN", album: "Night" },
+    { id: "c", n: 3, year: 2019, title: "편지", artist: "새벽세시", album: "여름의 끝" },
+    { id: "d", n: 4, title: "연도 없음", artist: "누구", album: "" },
+  ];
+  const M = w.TapeModel(lib({ tracks }), w.U);
+  const hit = (r) => tracks.filter(M.ruleMatch(r)).map((t) => t.id);
+  eq(hit({ decades: [1990, 2010] }), ["a", "c"]);
+  eq(hit({ decades: [2000] }), ["b"]);
+  eq(hit({ keyword: "여름" }), ["a", "c"]); // 제목·앨범
+  eq(hit({ keyword: "lumen" }), ["b"]); // 아티스트, 대소문자 상관없이
+  eq(hit({ keyword: "ㅍㅈ" }), ["c"]); // 초성
+  eq(hit({ decades: [1990], keyword: "여름" }), ["a"]); // 둘 다 만족
+  assert.equal(M.ruleHasCond({ decades: [1990] }), true);
+  assert.equal(M.ruleHasCond({ keyword: "x" }), true);
+  eq(M.ruleSummary({ decades: [2010, 1990], keyword: "밤" }, true), ["1990년대·2010년대", "키워드 「밤」"]);
 });

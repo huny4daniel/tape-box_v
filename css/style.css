@@ -90,6 +90,7 @@ img { display: block; }
 .ic-repeat { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3'/%3E%3C/svg%3E"); }
 .ic-repeat1 { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3M11.5 10.5l1.5-1v5'/%3E%3C/svg%3E"); }
 .ic-clef { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.4 21.6c-1.3.3-2.4-.4-2.3-1.5.1-1 1.5-1.4 2.2-.5L12.4 4c.2-1.7 2.4-1.8 2.3.3-.1 2.4-2.6 4.1-4.6 6.1C8.3 12.3 7 13.8 7 15.7 7 18 8.8 19.5 11 19.5c2.4 0 4-1.5 4-3.4 0-1.9-1.4-3.2-3.2-3.2-1.6 0-2.8 1.1-2.8 2.5'/%3E%3C/svg%3E"); }
+.ic-radio { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='8' width='18' height='12' rx='2'/%3E%3Cpath d='M7 8 17 3.5'/%3E%3Ccircle cx='15.5' cy='14' r='2.6'/%3E%3Cpath d='M6.5 12.5h4M6.5 15.5h4'/%3E%3C/svg%3E"); }
 .ic-heart { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7.5-4.6-9-9.3C2 7.3 4.2 4.5 7.3 4.5c2 0 3.6 1.1 4.7 2.8 1.1-1.7 2.7-2.8 4.7-2.8 3.1 0 5.3 2.8 4.3 6.2-1.5 4.7-9 9.3-9 9.3z'/%3E%3C/svg%3E"); }
 .ic-heart-fill { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 20s-7.5-4.6-9-9.3C2 7.3 4.2 4.5 7.3 4.5c2 0 3.6 1.1 4.7 2.8 1.1-1.7 2.7-2.8 4.7-2.8 3.1 0 5.3 2.8 4.3 6.2-1.5 4.7-9 9.3-9 9.3z'/%3E%3C/svg%3E"); }
 .ic-more { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='5' cy='12' r='2'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Ccircle cx='19' cy='12' r='2'/%3E%3C/svg%3E"); }
@@ -1138,3 +1139,33 @@ body.selecting #toast { bottom: calc(var(--bar-h) + 96px); }
 
 /* 설정 · 크로스페이드 길이 */
 .xf-row input[type="range"] { width: min(220px, 45%); accent-color: var(--accent); }
+
+/* ───────── 라디오 (F-23) ───────── */
+/* 라디오가 아닐 때는 자리도 차지하지 않는다 (cassette.css의 .np-meta > div > span 등보다 앞서게 id로) */
+:is(#playerbar, #fullplayer) .radio-tag { display: none; }
+.radio-tag { align-items: center; gap: 5px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--accent, #e8b04b); }
+.radio-tag .ic { width: 13px; height: 13px; }
+html.radio-on :is(#playerbar, #fullplayer) .radio-tag { display: flex; }
+/* 듣는 동안: 재생 위치 막대·길이, 이전·다음·셔플·반복·대기열은 없다. 재생 시점 숫자와 재생·멈춤만 (F-23.3) */
+html.radio-on :is(#playerbar, #fullplayer) :is([data-act="prev"], [data-act="next"], [data-act="shuffle"], [data-act="repeat"], [data-act="mini-queue"]),
+html.radio-on :is(#playerbar, #fullplayer) :is([data-range="seek"], [data-time="dur"], .pb-mini-prog) { display: none !important; }
+/* 멈춘 동안: 곡 정보·재생 시점도 숨기고 채널만 (F-23.2) */
+html.radio-paused :is(#playerbar, #fullplayer) :is(.pb-now .art, .pb-now b, .pb-now > div > span:not(.radio-tag), .pb-now .fav, .np-meta b, .np-meta > div > span:not(.radio-tag), [data-time]) { display: none !important; }
+html.radio-paused .radio-tag { font-size: 13px; }
+/* 라디오 탭: 채널 카드 */
+.radio-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.radio-ch { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 14px; background: var(--card, rgba(255,255,255,.04)); border: 1px solid var(--line); text-align: left; color: var(--text); }
+.radio-ch:hover { background: rgba(255,255,255,.08); }
+.radio-ch.on { border-color: var(--accent, #e8b04b); }
+.radio-ch.off { opacity: .6; }
+.radio-art { flex: none; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; background: rgba(255,255,255,.06); }
+.radio-art > .ic { width: 26px; height: 26px; opacity: .5; }
+.radio-art .art { width: 100%; height: 100%; }
+.radio-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.radio-txt b { font-size: 16px; }
+.radio-txt small { color: var(--text-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radio-live { flex: none; font-size: 10px; font-weight: 800; letter-spacing: .08em; padding: 3px 7px; border-radius: 6px; color: #d8543f; border: 1px solid currentColor; }
+.radio-ch.on .radio-live { color: var(--accent, #e8b04b); }
+.radio-ch.off .radio-live { display: none; }
+.radio-empty { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 16px; text-align: center; color: var(--text-2); }
+.radio-empty > .ic { width: 40px; height: 40px; opacity: .5; }

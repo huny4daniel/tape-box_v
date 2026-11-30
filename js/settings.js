@@ -34,6 +34,7 @@ pages.settings = () => {
       <div class="set-card"><h3>연주곡</h3><p>고른 아티스트·앨범의 곡은 원래 장르 대신 「연주곡」으로 보이고 작은 높은음자리표가 붙어요.</p>
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">연주 아티스트 고르기</h3><p>${instCount("artistInst", (k) => L.artists.has(k))}</p></div><button class="btn" data-act="inst-pick" data-kind="artist">고르기</button></div>
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">연주 앨범 고르기</h3><p>${instCount("albumInst", (k) => L.albums.has(k))}</p></div><button class="btn" data-act="inst-pick" data-kind="album">고르기</button></div></div>`)}
+    ${group("라디오", "내 컬렉션이 편성표대로 하루 종일 흘러나오는 채널. 라디오 탭에서 들어요", radioCard())}
     ${group("오늘의 믹스", "", mixExcludeCard())}
     ${group("라이브러리", stats, `
       <div class="set-card"><div class="set-row"><div><h3>라이브러리 다시 읽기</h3><p>폰에 새 곡을 넣었는데 안 보이면 눌러 주세요. 수집 번호와 기록은 그대로 남아요.</p></div><button class="btn" data-act="rescan">다시 읽기</button></div></div>
@@ -53,6 +54,13 @@ pages.settings = () => {
 function instCount(pref, has) {
   const n = Object.entries(Prefs.get(pref, {}) || {}).filter(([k, v]) => v && has(k)).length;
   return n ? `${U.num(n)}${pref === "albumInst" ? "장" : "명"} 골랐어요` : "아직 없어요";
+}
+// 라디오 채널 (F-23.5): 채널마다 한 줄 (이름 · 조건 요약 · 방송 시간)
+function radioCard() {
+  const C = Radio.channels();
+  const hrs = (h) => (h && h.from !== h.to ? `${h.from}시~${h.to}시` : "24시간");
+  const rows = C.map((c) => `<div class="set-row mixex-row"><div class="rule-chips"><span><b>${esc(c.name)}</b></span>${ruleSummary(c.rule || {}, true).map((x) => `<span>${esc(x)}</span>`).join("")}<small>${hrs(c.hours)}</small></div></div>`).join("");
+  return `<div class="set-card"><div class="set-row"><div><h3>채널</h3><p>${C.length ? `채널 ${C.length}개` : "아직 없어요. 조건을 걸어 채널을 만들면 그 조건에 맞는 곡이 랜덤하게 편성돼요"}</p></div><button class="btn" data-act="radio-new">채널 만들기</button></div>${rows}</div>`;
 }
 // 오늘의 믹스에서 뺄 곡: 걸어 둔 조건마다 한 줄 (조건 요약 · 걸리는 곡 수 · 고치기·지우기)
 function mixExcludeCard() {

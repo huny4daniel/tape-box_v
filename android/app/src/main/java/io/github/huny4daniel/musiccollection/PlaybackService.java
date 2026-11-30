@@ -49,6 +49,12 @@ public class PlaybackService extends MediaSessionService {
     private int fadeMs = 0, xfMs = 0;
     private long xfReadAt = 0;
 
+    // 라디오 (F-23, ADR-0009): 채널을 듣는 동안 대기열은 편성표의 지금부터 몇 시간치이고, 곡마다 편성 시작 시각을 같이 든다.
+    // 재생·곡 바뀜·5초마다 편성과 비교해 어긋나면 지금 방송 중인 지점으로 다시 맞춘다 (멈췄다 다시 틀면 그동안 흐른 만큼 건너뛴다)
+    static final String K_RADIO = "radio"; // 듣는 채널 id (""면 라디오가 아님)
+    private final List<long[]> air = new ArrayList<>(); // 대기열 곡마다 [편성 시작, 길이]
+    private static final long RADIO_SLACK = 1500, RADIO_LOAD = 6 * 3600_000L;
+
     @Override public void onCreate() {
         super.onCreate();
         prefs = getSharedPreferences("playback", MODE_PRIVATE);
@@ -80,6 +86,7 @@ public class PlaybackService extends MediaSessionService {
                 TapeWidget.push(PlaybackService.this, player);
             }
             @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
+                if (radio()) h.post(() -> radioSync(false));
                 finishListen();
                 lisId = item == null ? null : item.mediaId;
                 if (player.isPlaying()) lisSince = SystemClock.elapsedRealtime();
@@ -91,6 +98,7 @@ public class PlaybackService extends MediaSessionService {
             // 테이프를 끝까지 들었다: 멈추고 첫 곡 처음으로 감아 둔다 (다시 재생하면 첫 곡부터)
             @Override public void onPlaybackStateChanged(int st) {
                 if (st != Player.STATE_ENDED) return;
+                if (radio()) { h.post(() -> radioSync(true)); return; } // 대기열이 바닥났다 → 편성에서 다시 채운다
                 h.post(() -> {
                     if (player == null || player.getPlaybackState() != Player.STATE_ENDED || player.getMediaItemCount() == 0) return;
                     player.pause();
@@ -103,7 +111,7 @@ public class PlaybackService extends MediaSessionService {
         // PC·폰 재생 동기화: 폰에서 재생을 누르면(화면·알림·위젯) 폰이 소리를 맡고, 바뀐 상태를 알린다
         player.addListener(new Player.Listener() {
             @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
-                if (play) App.get().now.claim(NowSync.PHONE, null);
+                if (play) { App.get().now.claim(NowSync.PHONE, null); if (radio()) h.post(() -> radioSync(false)); }
                 else dropTail(); // 멈추면 겹치던 앞 곡도 멈춘다
             }
             @Override public void onEvents(@NonNull Player p, @NonNull Player.Events ev) { publishNow(); }
@@ -111,6 +119,46 @@ public class PlaybackService extends MediaSessionService {
         self = this;
         h.postDelayed(tick, 5000);
         restoreQueue();
+    }
+
+    boolean radio() { return !prefs.getString(K_RADIO, "").isEmpty(); }
+
+    /** 화면에서 채널을 틀었다 (편성은 화면이 미리 짜 둠) → 지금 방송 지점으로 */
+    static void radioKick() {
+        PlaybackService s = self;
+        if (s != null) s.h.post(() -> s.radioSync(true));
+    }
+
+    /**
+     * 지금 곡·지점이 편성과 맞는지 보고, 어긋났거나(1.5초 넘게) 대기열이 바닥나 가면 편성의 지금부터 다시 넣는다.
+     * 방송 시간이 아니거나 편성이 없으면 멈춘다. force면 맞아도 다시 넣는다
+     */
+    void radioSync(boolean force) {
+        if (player == null || !radio() || !player.getPlayWhenReady()) return;
+        long now = System.currentTimeMillis();
+        int i = player.getCurrentMediaItemIndex(), n = player.getMediaItemCount();
+        if (!force && n == air.size() && i >= 0 && i < n && n - i > 2) {
+            long[] a = air.get(i);
+            long want = now - a[0];
+            if (want >= 0 && want < a[1] && Math.abs(player.getCurrentPosition() - want) <= RADIO_SLACK) return; // 맞다
+        }
+        JSONArray r = App.get().db.radioRange(prefs.getString(K_RADIO, ""), now, now + RADIO_LOAD);
+        List<MediaItem> list = new ArrayList<>();
+        air.clear();
+        for (int k = 0; k < r.length(); k++) {
+            JSONArray it = r.optJSONArray(k);
+            MediaItem m = it == null ? null : App.get().library.toMediaItem(it.optString(1));
+            if (m == null) continue; // 파일이 없어진 곡은 건너뛴다
+            list.add(m);
+            air.add(new long[]{it.optLong(0), it.optLong(2)});
+        }
+        if (list.isEmpty() || air.get(0)[0] > now) { // 방송 시간이 아니다 (또는 편성이 없다)
+            player.pause();
+            return;
+        }
+        player.setRepeatMode(Player.REPEAT_MODE_OFF);
+        player.setMediaItems(list, 0, Math.max(0, now - air.get(0)[0]));
+        player.prepare();
     }
 
     /** 폰이 소리를 맡고 있으면 지금 상태를 알린다 (PC 화면이 따라 움직인다) */
@@ -159,6 +207,7 @@ public class PlaybackService extends MediaSessionService {
             case "repeat": { String r = c.optString("m"); player.setRepeatMode("one".equals(r) ? Player.REPEAT_MODE_ONE : "all".equals(r) ? Player.REPEAT_MODE_ALL : Player.REPEAT_MODE_OFF); break; }
             case "sync": syncQueue(items(c.optJSONArray("ids")), c.optInt("index", 0)); break;
             case "load": {
+                prefs.edit().putString(K_RADIO, "").apply(); // 다른 기기가 테이프·곡을 틀게 했다 → 라디오는 끝
                 List<MediaItem> list = items(c.optJSONArray("ids"));
                 if (list.isEmpty()) { player.pause(); player.clearMediaItems(); break; }
                 int i = Math.max(0, Math.min(list.size() - 1, c.optInt("index", 0)));
@@ -204,6 +253,7 @@ public class PlaybackService extends MediaSessionService {
                 lisSince = SystemClock.elapsedRealtime();
                 checkCount();
                 prefs.edit().putLong("pos", player.getCurrentPosition()).apply();
+                if (radio()) radioSync(false);
                 publishNow(); // 재생 위치가 조금씩 어긋나지 않게 가끔 다시 맞춘다
                 TapeWidget.push(PlaybackService.this, player); // 감긴 테이프 양 (같은 단계면 다시 그리지 않음)
             }
@@ -222,6 +272,7 @@ public class PlaybackService extends MediaSessionService {
 
     /** 설정의 크로스페이드 길이(ms). 꺼져 있으면 0. 화면 상태(폰 DB)를 가끔만 다시 읽는다 */
     private int xfadeMs() {
+        if (radio()) return 0; // 라디오는 편성 시각대로 바로 잇는다
         long now = SystemClock.elapsedRealtime();
         if (now - xfReadAt > 3000) {
             xfReadAt = now;
@@ -297,6 +348,7 @@ public class PlaybackService extends MediaSessionService {
     /** 30초 또는 곡 절반(짧은 쪽)을 들으면 한 번 들은 것으로 친다 (화면 쪽 규칙과 같음) */
     private void checkCount() {
         if (lisId == null || lisCounted) return;
+        if (radio()) { lisMs = 0; return; } // 라디오로 들은 곡은 기록에 넣지 않는다 (F-23.7)
         long dur = player.getDuration();
         long need = Math.min(30000, Math.max(5000, dur > 0 ? dur / 2 : 30000));
         if (lisMs >= need) {
@@ -313,7 +365,7 @@ public class PlaybackService extends MediaSessionService {
     private void finishListen() {
         flushSegment();
         checkCount();
-        if (lisId != null && lisMs > 1500) {
+        if (lisId != null && lisMs > 1500 && !radio()) {
             App.get().db.recordPlay(lisId, lisMs, false);
             App.get().emit("{\"type\":\"listened\",\"id\":\"" + lisId + "\",\"ms\":" + lisMs + "}");
         }

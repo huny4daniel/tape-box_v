@@ -119,6 +119,10 @@ document.addEventListener("click", (e) => {
       case "export-clear": try { window.NativeBridge.clearExportDir(); } catch (err) {} toast("저장 폴더를 해제했어요. 이미 만든 파일은 그대로 있어요"); rerender(); return;
       case "ost-pick": ostPickModal(); return;
       case "inst-pick": instPickModal(a.dataset.kind); return;
+      case "radio-play": // 채널 듣기 (F-23.1): 흐르고 있는 편성의 지금 곡을 그 지점부터
+        P.playRadio(a.dataset.ch).then((ok) => { if (!ok) toast("지금은 이 채널을 들을 수 없어요"); else rerender(true); }).catch((err) => toast("채널을 틀지 못했어요: " + err.message));
+        return;
+      case "radio-new": radioModal(); return;
       case "mixex-add": mixExcludeModal(); return;
       case "mixex-edit": mixExcludeModal(+a.dataset.i); return;
       case "mixex-del": mixExcludeRemove(+a.dataset.i); return;
