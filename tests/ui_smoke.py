@@ -435,6 +435,39 @@ def main():
             }""")
             check("F-23.11 맞는 곡이 없는 채널은 「곡 없음」, 누르면 「편성할 곡이 없어요」", rx["none"]["text"] == "곡 없음" and rx["none"]["title"] == "편성할 곡이 없어요" and rx["none"]["off"] and rx["none"]["toast"] == "편성할 곡이 없어요" and rx["none"]["notPlaying"], str(rx["none"]))
             check("F-23.10 지금 곡 파일이 없어지면 지금부터 다음 곡, 편성에서도 빠짐", all(rx["gone"].values()), str(rx["gone"]))
+            # F-23.6 채널 창의 시간대 탭: 밤에만 따로 정한 조건, 기본 따르기로 되돌리면 없어짐
+            rs = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {}, g = allGenres().map((x) => x.name);
+              const chip = (f, x) => f.querySelector(`input[name="genres"][value="${CSS.escape(x)}"]`);
+              const mode = async (f, v) => { const e = f.querySelector(`input[name="slotMode"][value="${v}"]`); e.checked = true; e.dispatchEvent(new Event("change", { bubbles: true })); await wait(50); };
+              location.hash = "#/settings"; await wait(250);
+              document.querySelector('[data-act="radio-new"]').click(); await wait(80);
+              const f = document.querySelector("#rule-form");
+              f.name.value = "시간대"; chip(f, g[0]).click();
+              r.tabs = [...f.querySelectorAll(".rf-tab")].map((b) => b.textContent).join();
+              f.querySelector('.rf-tab[data-tab="night"]').click(); await wait(50);
+              r.follow = !f.querySelector('input[name="genres"]') && document.querySelector("#rule-count").textContent.includes("기본 조건");
+              await mode(f, "own");
+              r.copied = chip(f, g[0]).checked; // 따로 정하면 기본 조건을 옮겨 놓고 고친다
+              chip(f, g[0]).click(); chip(f, g[1]).click(); f.querySelector('input[name="often"]').click();
+              f.querySelector('.rf-tab[data-tab="base"]').click(); await wait(50);
+              r.baseBack = chip(f, g[0]).checked && !chip(f, g[1]).checked && !f.querySelector('input[name="often"]').checked;
+              r.dot = f.querySelector('.rf-tab[data-tab="night"]').classList.contains("set") && !f.querySelector('.rf-tab[data-tab="dawn"]').classList.contains("set");
+              f.requestSubmit(); await wait(150);
+              const c = Radio.channels().find((x) => x.name === "시간대");
+              r.saved = !!c && JSON.stringify(c.rule.genres) === JSON.stringify([g[0]]) && JSON.stringify(c.slots.night.genres) === JSON.stringify([g[1]]) && c.slots.night.often === true && Object.keys(c.slots).join() === "night";
+              radioModal(c.id); await wait(80);
+              const f2 = document.querySelector("#rule-form");
+              r.editDot = f2.querySelector('.rf-tab[data-tab="night"]').classList.contains("set");
+              f2.querySelector('.rf-tab[data-tab="night"]').click(); await wait(50);
+              r.editShown = chip(f2, g[1]).checked && f2.querySelector('input[name="often"]').checked;
+              await mode(f2, "base");
+              f2.requestSubmit(); await wait(300);
+              r.cleared = !Radio.channel(c.id).slots && JSON.stringify(Radio.channel(c.id).rule.genres) === JSON.stringify([g[0]]);
+              Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
+              return r;
+            }""")
+            check("F-23.6 채널 창 시간대 탭: 밤에만 따로 정한 조건 저장, 기본 따르기로 되돌리면 없어짐", rs["tabs"] == "기본,새벽,아침,오전,오후,저녁,밤" and all(v for k, v in rs.items() if k != "tabs"), str(rs))
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")

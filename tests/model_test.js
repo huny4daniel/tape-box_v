@@ -347,21 +347,22 @@ test("언어: 검색어 「jpop」·「일본」·「영어 곡」", () => {
   assert.equal(Lang.fromQuery("아이유"), null);
 });
 
-test("시간대 컬렉션: 시각을 시간대로 묶어 많이 들은 순", () => {
+test("F-23.6 시간대 컬렉션: 6개 시간대(새벽 0–5·아침 6–8·오전 9–11·오후 12–16·저녁 17–20·밤 21–23)로 묶어 많이 들은 순", () => {
   const w = load();
   const D = w.Daypart;
-  assert.equal(D.of(0), "dawn"); assert.equal(D.of(4), "dawn"); assert.equal(D.of(5), "morning");
-  assert.equal(D.of(16), "day"); assert.equal(D.of(17), "evening"); assert.equal(D.of(23), "night");
+  eq(Array.from({ length: 24 }, (_, h) => D.of(h)).join(), ["dawn", "dawn", "dawn", "dawn", "dawn", "dawn", "morning", "morning", "morning", "forenoon", "forenoon", "forenoon", "day", "day", "day", "day", "day", "evening", "evening", "evening", "evening", "night", "night", "night"].join());
+  eq(D.CODES.map((k) => D.INFO[k].label).join(), "새벽,아침,오전,오후,저녁,밤");
   const h = (m) => Array.from({ length: 24 }, (_, i) => m[i] || 0);
   const tracks = [{ id: "a", lastPlayed: 1 }, { id: "b", lastPlayed: 2 }, { id: "c", lastPlayed: 3 }, { id: "d" }];
   const hours = {
     a: h({ 22: 3 }),             // 밤에만 3번
-    b: h({ 21: 2, 23: 1, 9: 9 }), // 밤 3번이지만 아침에 더 많이 → 같은 3번이면 밤 비율이 높은 a가 앞
+    b: h({ 21: 2, 23: 1, 9: 9 }), // 밤 3번이지만 오전에 더 많이 → 같은 3번이면 밤 비율이 높은 a가 앞
     c: h({ 23: 5 }),
     zz: h({ 22: 9 }),            // 컬렉션에 없는 곡은 빠진다
   };
   eq(D.tracks(tracks, hours, "night").map((t) => t.id), ["c", "a", "b"]);
-  eq(D.tracks(tracks, hours, "morning").map((t) => t.id), ["b"]);
+  eq(D.tracks(tracks, hours, "forenoon").map((t) => t.id), ["b"]);
+  eq(D.tracks(tracks, hours, "morning").map((t) => t.id), []);
   eq(D.tracks(tracks, hours, "dawn").map((t) => t.id), []);
   eq(D.tracks(tracks, undefined, "night"), [], "기록을 못 받았으면 빈 목록");
   eq(D.tracks(tracks, hours, "없음"), []);
@@ -574,6 +575,25 @@ test("F-23.12 방송 시간: 끝 시각 전에 시작한 곡은 끝까지, 다�
   assert.equal(out[0][0], at(31, 21, 58));
   assert.equal(out[1][0], at(32, 18, 0), "방송 시간이 끝났는데 곡을 또 넣음");
   assert.ok(out.every(([s]) => on(s) === s), "방송 시간 밖에 시작하는 곡이 있음");
+});
+
+test("F-23.6 시간대별 조건: 밤에만 따로 정한 조건, 다른 시간대는 기본 조건, 시간대가 바뀔 때 나오던 곡은 끝까지", () => {
+  const R = radioOf();
+  const at = (h, m) => new Date(2026, 11, 31, h, m, 0, 0).getTime(); // 이 기기 시각
+  const mk = (p) => Array.from({ length: 40 }, (_, i) => ({ id: p + i, d: 240000, a: [p + "A" + i, p + "A" + i] }));
+  const base = mk("b"), night = mk("n"), all = new Map(base.concat(night).map((c) => [c.id, c.a]));
+  const c = { rule: { k: "base" }, slots: { night: { k: "night" } } };
+  const run = (listOf) => JSON.parse(JSON.stringify(R.plan(R.slotCands(c, listOf, R.partAt), [], at(20, 50), at(23, 0), seeded(4), (id) => all.get(id))));
+  const out = run((r) => (r.k === "night" ? night : base));
+  assert.equal(R.partAt(at(21, 0)), "night"); assert.equal(R.partAt(at(20, 59)), "evening");
+  assert.ok(out.every(([s, id]) => (s < at(21, 0) ? id[0] === "b" : id[0] === "n")), "시간대에 맞지 않는 조건의 곡");
+  const lastBase = out.filter(([, id]) => id[0] === "b").pop();
+  assert.ok(lastBase[0] + lastBase[2] > at(21, 0), "21시를 넘는 곡이 없음 (시험이 경계를 지나지 않음)");
+  const firstNight = out.find(([, id]) => id[0] === "n");
+  assert.equal(firstNight[0], lastBase[0] + lastBase[2] + R.GAP, "나오던 곡이 끝나기 전에 밤 곡으로 바뀜");
+  // F-23.11 밤 조건에 맞는 곡이 없으면 밤에도 기본 조건으로
+  const fb = run((r) => (r.k === "night" ? [] : base));
+  assert.ok(fb.length > 20 && fb.every(([, id]) => id[0] === "b"));
 });
 
 test("F-05.4 시대·키워드 조건: 고른 시대 중 하나, 제목·아티스트·앨범에 든 글자(초성도)", () => {

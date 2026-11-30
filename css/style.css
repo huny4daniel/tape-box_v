@@ -1283,6 +1283,16 @@ html.radio-paused .rs-lamp { background: #5a3a1e; box-shadow: inset 0 -.3cqw .4c
 .radio-form .rf-chan label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .radio-form .rf-chan label > span { font-size: 12px; font-weight: 700; color: var(--text-2); }
 .radio-form .rf-chan input[name="no"] { text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+/* 시간대별 조건 탭 (F-23.6): 조건 칸은 탭에 따라 바뀐다. 따로 정한 시간대에는 점 */
+.radio-form .rf-cond { display: contents; }
+.radio-form .rf-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.radio-form .rf-tab { position: relative; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text-2); font-size: 13px; font-weight: 700; cursor: pointer; }
+.radio-form .rf-tab:hover { color: var(--text); border-color: var(--text-3); }
+.radio-form .rf-tab.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.radio-form .rf-tab.set::after { content: ""; position: absolute; top: 3px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.radio-form .rf-tab.on.set::after { background: var(--accent-ink); }
+.radio-form .rf-slot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.radio-form .rf-slot small { font-size: 12.5px; color: var(--text-3); }
 .radio-form .rf-air { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .rf-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-3); }
 .rf-seg label { position: relative; display: block; }

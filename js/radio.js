@@ -1,5 +1,5 @@
 // 라디오 채널 (F-23, ADR-0009): 채널마다 편성표가 시계를 따라 24시간 흐르고, 틀면 지금 방송 중인 곡의 그 지점부터 듣는다.
-// 채널 설정은 Prefs radioCh = { 채널 id: { no(채널 번호), name, rule, hours, at } }, 편성표는 폰 DB(/api/radio)에 [시작, 곡 id, 길이]로 저장한다.
+// 채널 설정은 Prefs radioCh = { 채널 id: { no(채널 번호), name, rule(기본 조건), slots({ 시간대: 조건 }), hours, at } }, 편성표는 폰 DB(/api/radio)에 [시작, 곡 id, 길이]로 저장한다.
 // 편성을 짜는 일은 조건 규칙(tapes.js)이 있는 여기서 하고, 폰은 「내가 본 끝」에서만 이어 붙여 편성이 하나로 남게 한다.
 // 위쪽(plan·at)은 시험(model_test)에서도 쓰는 순수 함수, 아래쪽은 화면에서만 쓴다 (API·Prefs·라이브러리).
 "use strict";
@@ -59,6 +59,24 @@ const Radio = (() => {
     };
   }
 
+  // 시간대별 조건 (F-23.6): 그 시각의 시간대에 따로 정한 조건(c.slots[시간대])이 있으면 그것, 없으면 기본 조건(c.rule).
+  // 따로 정한 조건에 맞는 곡이 없으면 기본 조건으로 (F-23.11). 곡 목록은 시간대마다 한 번만 만든다
+  //  listOf(조건, 시간대): 그 조건에 맞는 곡 [{ id, d, a }] (「그 시간대에 자주 듣는 곡」 조건은 시간대에 따라 다르다), partAt(t): t의 시간대
+  // → candsAt(t). 시간대가 바뀌는 순간 나오던 곡은 plan이 시작 시각으로만 고르므로 끝까지 나온다
+  function slotCands(c, listOf, partAt) {
+    const memo = {};
+    return (t) => {
+      const p = partAt(t);
+      if (!memo[p]) {
+        const own = c && c.slots && c.slots[p];
+        let C = own ? listOf(own, p) : [];
+        if (!C.length) C = listOf((c && c.rule) || {}, p);
+        memo[p] = C;
+      }
+      return memo[p];
+    };
+  }
+
   // 채널 번호 (F-23): 적어 둔 번호는 그대로, 없는 채널(번호가 생기기 전에 만든 것)은 만든 순서로 가장 큰 번호 다음부터.
   // 폰 재생 서비스(PlaybackService.radioOrder)도 같은 규칙으로 잠금 화면의 채널 넘기기 순서를 정한다
   // all: { id: { no, at, … } } → [{ id, no, … }] 번호 순
@@ -107,22 +125,19 @@ const Radio = (() => {
   };
   // 채널 조건에 맞는 곡인지: 편성 조건(조건 테이프와 같은 규칙)을 만족하고, 제외할 장르(rule.exGenres)에는 들지 않는 곡 (F-23.5)
   // 제외도 화면에 보이는 장르로 판단한다 (장르 칩 조건과 같은 규칙을 그대로 쓴다)
-  function matcher(rule) {
+  // rule.often: 「그 시간대에 자주 듣는 곡」 — part 시간대(없으면 지금)의 시간대 컬렉션(홈)에 든 곡만
+  const partAt = (t) => Daypart.of(new Date(t).getHours());
+  function matcher(rule, part) {
     const r = rule || {}, ost = ruleOst(), base = ruleMatch(r, ost);
     const ex = Array.isArray(r.exGenres) && r.exGenres.length ? ruleMatch({ genres: r.exGenres }, ost) : null;
-    return ex ? (t) => base(t) && !ex(t) : base;
+    const often = r.often ? new Set(partTracks(part || partAt(now())).map((t) => t.id)) : null;
+    return (t) => base(t) && !(ex && ex(t)) && !(often && !often.has(t.id));
   }
-  // 채널의 조건에 맞는 곡. 시각마다 묻지만 같은 조건이면 한 번만 거른다
+  // 채널의 조건에 맞는 곡 (시각의 시간대에 따라, F-23.6)
   function candsAt(ch) {
     const c = channel(ch); if (!c) return () => [];
-    let memo = null;
-    return () => {
-      if (!memo) {
-        const pass = matcher(c.rule);
-        memo = L.tracks.filter(pass).map((t) => ({ id: t.id, d: t.duration || 0, a: artistsOf(t.id) }));
-      }
-      return memo;
-    };
+    const listOf = (rule, part) => L.tracks.filter(matcher(rule, part)).map((t) => ({ id: t.id, d: t.duration || 0, a: artistsOf(t.id) }));
+    return slotCands(c, listOf, partAt);
   }
 
   async function fetchAir(ch, from, to) {
@@ -196,9 +211,10 @@ const Radio = (() => {
   const nextNo = () => channels().reduce((m, c) => Math.max(m, c.no), 0) + 1;
 
   // hours: { from, to } 방송 시간 (없으면 24시간, F-23.12), no: 채널 번호 (없으면 가장 큰 번호 다음, F-23.5)
-  function create(name, rule, hours, no, h) {
+  // slots: { 시간대: 조건 } 시간대별 조건 (없으면 하루 종일 기본 조건, F-23.6)
+  function create(name, rule, hours, no, h, slots) {
     const id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // 같은 때 만들어도 겹치지 않게
-    Prefs.set({ radioCh: { [id]: Object.assign({ no: no || nextNo(), name, rule, at: Date.now(), hue: h >= 0 ? h : Math.floor(Math.random() * 360) }, hours ? { hours } : {}) } });
+    Prefs.set({ radioCh: { [id]: Object.assign({ no: no || nextNo(), name, rule, at: Date.now(), hue: h >= 0 ? h : Math.floor(Math.random() * 360) }, hours ? { hours } : {}, slots ? { slots } : {}) } });
     return id;
   }
 
@@ -207,7 +223,9 @@ const Radio = (() => {
     const c = channel(id); if (!c) return false;
     const next = Object.assign({}, c, patch); delete next.id;
     if ("hours" in patch && !patch.hours) delete next.hours; // 24시간 방송으로 바꿈
-    const replan = JSON.stringify([c.rule, c.hours || null]) !== JSON.stringify([next.rule, next.hours || null]);
+    if ("slots" in patch && !patch.slots) delete next.slots; // 시간대별 조건을 모두 없앰
+    const key = (x) => JSON.stringify([x.rule, x.hours || null, x.slots || null]);
+    const replan = key(c) !== key(next);
     Prefs.set({ radioCh: { [id]: next } });
     if (replan) {
       const t = now(), r = await fetchAir(id, t - DAY, t + AHEAD), i = at(r.items, t);
@@ -230,5 +248,5 @@ const Radio = (() => {
     return null;
   }
 
-  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, at, gapAfter, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
+  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, at, gapAfter, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
 })();

@@ -91,4 +91,5 @@
 - 이력 정리로 옮긴 릴리즈 태그를 그냥 force push → 태그 push마다 release.yml이 다시 돌아 릴리즈를 새로 빌드한다. `gh workflow disable release.yml` → 태그 push → `gh workflow enable release.yml`
 - SQLite `rawQuery`에 숫자를 문자열 인자로 넘겨 `start + dur > ?`처럼 계산식과 비교 → 늘 거짓(숫자 < 글자)이라 빈 결과. `CAST(? AS INTEGER)`로 감싼다 (`Db.radioRange`)
 - 화면 시험의 실패는 끝에 모아 찍힌다 → 중간에 다른 시험이 터지면 앞의 실패가 안 보인다. 터진 경우 그 앞 check도 의심한다
+- 모달의 `input`에 `U.debounce`로 거는 계산이 모달 요소를 고침 → 적자마자 저장(시험의 `requestSubmit`)하면 닫힌 뒤에 돌아 null 오류. 계산 첫 줄에서 `form.isConnected`를 본다 (`radioModal` count)
 - 모달 안에 새 `<label>`(칩 등)을 넣음 → `.modal-box label`의 블록·위아래 여백이 그대로 먹어 줄 간격이 벌어진다. 그 요소에 display·margin을 직접 정해 준다 (`.rf-chips .rf-chip`)

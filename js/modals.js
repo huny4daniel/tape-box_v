@@ -436,7 +436,7 @@ function ruleFields(r, withSort, radio) {
   const decades = Array.from(new Set(L.tracks.filter((t) => t.year > 0).map((t) => Math.floor(t.year / 10) * 10).concat(decPick))).sort((a, b) => a - b);
   const numIn = (k, ph) => `<input class="field" type="number" inputmode="numeric" min="0" name="${k}" value="${v(k)}" placeholder="${ph}">`;
   return `<label><span>언어</span><span class="select"><select name="lang">${langOpt.map(([k, n]) => `<option value="${k}"${(r.lang || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
-      <div class="rf-checks">${radio ? "" : `<label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label>`}<label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label></div>
+      <div class="rf-checks">${radio ? "" : `<label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label>`}<label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label>${radio ? `<label title="방송 시각의 시간대 컬렉션(홈)에 든 곡"><input type="checkbox" name="often"${r.often ? " checked" : ""}> 그 시간대에 자주 듣는 곡만</label>` : ""}</div>
       <div class="rf-wide rf-genres"><span>장르 <small>여러 개 고르면 그중 하나라도 맞는 곡</small></span><div class="rf-chips">${genres.map((g) => `<label class="rf-chip"><input type="checkbox" name="genres" value="${esc(g)}"${pick.includes(g) ? " checked" : ""}><span>${esc(g)}</span></label>`).join("")}</div></div>
       ${decades.length ? `<div class="rf-wide rf-genres"><span>시대 <small>여러 개 고르면 그중 하나라도 맞는 곡</small></span><div class="rf-chips">${decades.map((d) => `<label class="rf-chip"><input type="checkbox" name="decades" value="${d}"${decPick.includes(d) ? " checked" : ""}><span>${d}년대</span></label>`).join("")}</div></div>` : ""}
       <label><span>키워드</span><input class="field" name="keyword" value="${v("keyword")}" placeholder="제목·아티스트·앨범에 든 글자 (초성도)" autocomplete="off"></label>
@@ -457,6 +457,7 @@ function readRuleForm(form) {
   for (const k of ["yearFrom", "yearTo", "playsMin", "playsMax", "addedDays", "idleDays", "limit"]) { const x = String(fd.get(k) || "").trim(); if (x !== "" && !isNaN(+x) && +x >= 0) out[k] = Math.floor(+x); }
   if (fd.get("ost")) out.ost = true;
   if (fd.get("fav")) out.fav = true;
+  if (fd.get("often")) out.often = true; // 라디오만 (F-23.5)
   if (out.limit === 0) delete out.limit;
   return out;
 }
@@ -519,36 +520,69 @@ function radioModal(id) {
         <div class="rf-hours"${timed ? "" : " hidden"}><span class="select"><select name="hFrom" aria-label="시작">${hourOpt(h ? +h.from : 18)}</select></span><i>부터</i><span class="select"><select name="hTo" aria-label="끝">${hourOpt(h ? +h.to : 2)}</select></span><i>까지</i></div>
       </div>
       <div class="rf-sec rf-wide">편성 조건 <small>고르지 않은 칸은 따지지 않아요</small></div>
-      ${ruleFields(edit ? edit.rule || {} : {}, false, true)}
-      <div class="rf-sec rf-wide">제외 조건 <small>고른 장르의 곡은 편성에서 빠져요</small></div>
-      <div class="rf-wide rf-genres"><span>제외할 장르</span><div class="rf-chips">${allGenres().map((x) => x.name).concat(((edit && edit.rule && edit.rule.exGenres) || []).filter((g) => !allGenres().some((x) => x.name === g))).map((g) => `<label class="rf-chip ex"><input type="checkbox" name="exGenres" value="${esc(g)}"${edit && edit.rule && (edit.rule.exGenres || []).includes(g) ? " checked" : ""}><span>${esc(g)}</span></label>`).join("")}</div></div>
+      <div class="rf-tabs rf-wide" id="rf-tabs" role="tablist" aria-label="시간대"></div>
+      <div class="rf-cond" id="rf-cond"></div>
       <div class="rf-foot rf-wide">
         <p class="rf-count" id="rule-count"></p>
         <div class="row-btns">${edit ? `<button type="button" class="btn ghost danger" id="radio-del"><i class="ic ic-trash"></i>지우기</button><span style="flex:1"></span>` : ""}<button type="button" class="btn ghost" data-close>취소</button><button class="btn primary">${edit ? "저장" : "만들기"}</button></div>
       </div>
     </form>`, "wide rule-modal radio-modal");
   const form = $("#rule-form");
+  // 시간대별 조건 (F-23.6): 「기본」 탭은 하루 종일 걸리는 조건, 시간대 탭은 따로 정했을 때만 R에 있다 (아니면 기본 조건을 따른다)
+  const R = Object.assign({ base: (edit && edit.rule) || {} }, (edit && edit.slots) || {});
+  let tab = "base";
+  const allG = allGenres().map((x) => x.name);
+  const exHtml = (r) => {
+    const ex = r.exGenres || [];
+    return `<div class="rf-sec rf-wide">제외 조건 <small>고른 장르의 곡은 편성에서 빠져요</small></div>
+      <div class="rf-wide rf-genres"><span>제외할 장르</span><div class="rf-chips">${allG.concat(ex.filter((g) => !allG.includes(g))).map((g) => `<label class="rf-chip ex"><input type="checkbox" name="exGenres" value="${esc(g)}"${ex.includes(g) ? " checked" : ""}><span>${esc(g)}</span></label>`).join("")}</div></div>`;
+  };
+  const ownNow = () => tab === "base" || (form.slotMode && form.slotMode.value === "own");
+  const drawCond = () => {
+    $("#rf-tabs").innerHTML = ["base"].concat(Daypart.CODES).map((k) => `<button type="button" role="tab" class="rf-tab${k === tab ? " on" : ""}${k !== "base" && R[k] ? " set" : ""}" data-tab="${k}" aria-selected="${k === tab}"${k === "base" ? ' title="하루 종일 (따로 정한 시간대 빼고)"' : ` title="${Daypart.range(k)}"`}>${k === "base" ? "기본" : Daypart.INFO[k].label}</button>`).join("");
+    const own = tab === "base" || !!R[tab];
+    $("#rf-cond").innerHTML = (tab === "base" ? "" : `<div class="rf-slot rf-wide"><div class="rf-seg"><label><input type="radio" name="slotMode" value="base"${own ? "" : " checked"}><span>기본 조건 따르기</span></label><label><input type="radio" name="slotMode" value="own"${own ? " checked" : ""}><span>따로 정하기</span></label></div><small>${Daypart.INFO[tab].label} ${Daypart.range(tab)}</small></div>`)
+      + (own ? ruleFields(R[tab], false, true) + exHtml(R[tab]) : "");
+  };
+  drawCond();
   if (!edit) setTimeout(() => form.name.focus(), 40); // 새 채널은 이름부터 (번호는 비우면 자동)
   const read = () => { const x = readRuleForm(form); delete x.sort; delete x.limit; const ex = new FormData(form).getAll("exGenres").map(String).filter(Boolean); if (ex.length) x.exGenres = ex; return x; };
+  const save = () => { if (ownNow()) R[tab] = read(); else delete R[tab]; }; // 보이는 탭의 칸을 R에 담는다 (탭을 바꾸거나 저장하기 전에)
   const allDay = () => form.air.value !== "set";
   const count = () => {
-    const T = L.tracks.filter(Radio.matcher(read())), hr = T.reduce((n, t) => n + (t.duration || 0), 0) / 3600e3;
+    if (!form.isConnected) return; // 적자마자 저장해 창이 닫힌 뒤에 미뤄 둔 계산이 돌았다
     $(".rf-hours", form).hidden = allDay();
     const nt = String(form.no.value || "").trim(); $("#rc-no-view").textContent = nt || (edit ? edit.no : Radio.nextNo());
+    const slot = tab !== "base" ? Daypart.INFO[tab].label : "";
+    if (!ownNow()) { $("#rule-count").innerHTML = `${slot}에는 기본 조건에 맞는 곡이 나와요`; return; }
+    const T = L.tracks.filter(Radio.matcher(read(), slot ? tab : null)), hr = T.reduce((n, t) => n + (t.duration || 0), 0) / 3600e3;
     $("#rule-count").innerHTML = T.length
-      ? `맞는 곡 <b>${U.num(T.length)}곡</b> · 모두 들으면 약 <b>${hr < 10 ? hr.toFixed(1) : Math.round(hr)}시간</b>` + (hr < 1 ? `<small>1시간보다 짧아서, 다 틀고 나면 오래전에 나온 곡부터 다시 나와요</small>` : "")
-      : `<span class="warn">조건에 맞는 곡이 없어요</span>`;
+      ? `${slot ? slot + " · " : ""}맞는 곡 <b>${U.num(T.length)}곡</b> · 모두 들으면 약 <b>${hr < 10 ? hr.toFixed(1) : Math.round(hr)}시간</b>` + (hr < 1 ? `<small>1시간보다 짧아서, 다 틀고 나면 오래전에 나온 곡부터 다시 나와요</small>` : "")
+      : `<span class="warn">${slot ? `맞는 곡이 없어요 · ${slot}에는 기본 조건으로 나와요` : "조건에 맞는 곡이 없어요"}</span>`;
   };
   form.addEventListener("input", U.debounce(count, 150));
-  form.addEventListener("change", count);
+  form.addEventListener("change", (e) => {
+    if (e.target.name === "slotMode") { // 따로 정하기를 고르면 기본 조건을 옮겨 놓고 고치게
+      if (e.target.value === "own") R[tab] = JSON.parse(JSON.stringify(R.base)); else delete R[tab];
+      drawCond();
+    }
+    count();
+  });
+  $("#rf-tabs").addEventListener("click", (e) => {
+    const b = e.target.closest(".rf-tab"); if (!b || b.dataset.tab === tab) return;
+    save(); tab = b.dataset.tab; drawCond(); count();
+  });
   count();
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const name = String(new FormData(form).get("name") || "").trim();
     if (!name) { toast("이름을 적어 주세요"); form.name.focus(); return; }
     if (name.length > Radio.NAME_MAX) { toast(`이름은 ${Radio.NAME_MAX}자까지예요`); form.name.focus(); return; }
-    const rule = read();
-    if (!L.tracks.some(Radio.matcher(rule))) { toast("조건에 맞는 곡이 없어요"); return; }
+    save();
+    const rule = R.base, slots = {};
+    Daypart.CODES.forEach((k) => { if (R[k]) slots[k] = R[k]; });
+    const sl = Object.keys(slots).length ? slots : null;
+    if (!Daypart.CODES.some((p) => L.tracks.some(Radio.matcher(rule, p)))) { toast("기본 조건에 맞는 곡이 없어요"); return; }
     const from = +form.hFrom.value, to = +form.hTo.value;
     if (!allDay() && from === to) { toast("방송 시작과 끝 시각이 같아요"); return; }
     const noTxt = String(form.no.value || "").trim(), no = noTxt ? Math.floor(+noTxt) : 0;
@@ -558,12 +592,12 @@ function radioModal(id) {
     const hours = allDay() ? null : { from, to };
     closeModal();
     if (!edit) {
-      Radio.create(name, rule, hours, no, newHue);
+      Radio.create(name, rule, hours, no, newHue, sl);
       rerender();
       toast(`「${name}」 채널을 만들었어요. 라디오 탭에서 들을 수 있어요`);
       return;
     }
-    Radio.update(id, { no: no || edit.no, name, rule, hours }).then((replan) => {
+    Radio.update(id, { no: no || edit.no, name, rule, hours, slots: sl }).then((replan) => {
       if (replan && P.radio === id && P.playing) P.playRadio(id); // 지금 곡은 그대로, 다음 곡부터 새 편성
       rerender(); toast(replan ? "채널을 고쳤어요. 지금 곡 다음부터 새 조건으로 나와요" : "채널을 고쳤어요");
     }).catch((err) => toast("채널을 고치지 못했어요: " + err.message));
