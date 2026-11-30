@@ -65,7 +65,6 @@ menu.addEventListener("click", (e) => {
     case "artist-play": case "artist-shuffle": { const r = L.artists.get(b.dataset.artist); if (r) P.playList(artistIds(r), 0, { type: "artist", id: r.name, name: r.name }, { shuffle: b.dataset.m === "artist-shuffle", randomStart: b.dataset.m === "artist-shuffle", resume: b.dataset.m === "artist-play" }); break; }
     case "artist-queue": { const r = L.artists.get(b.dataset.artist); if (r) { P.addToQueue(artistIds(r)); toast("대기열에 추가했어요"); } break; }
     case "artist-follow": toggleFollow(b.dataset.artist); break;
-    case "artist-inst": toggleInst(b.dataset.artist); break;
     case "ost-out": if (isOstAlbum(b.dataset.album)) toggleOstAlbum(b.dataset.album); break; // OST인 앨범만 (넣기는 설정의 OST 앨범 고르기에서)
     case "album-queue": { const al = L.albums.get(b.dataset.album); if (al) { P.addToQueue(al.tracks.map((t) => t.id)); toast("대기열에 추가했어요"); } break; }
     case "tape-box": pickBoxModal(b.dataset.pl); break;
@@ -245,8 +244,7 @@ function artistMenu(name, x, y) {
     <button data-m="artist-shuffle" data-artist="${k}"><i class="ic ic-shuffle"></i>셔플 재생</button>
     <button data-m="artist-queue" data-artist="${k}"><i class="ic ic-plus"></i>대기열 맨 뒤에 추가</button>
     <hr>
-    <button data-m="artist-follow" data-artist="${k}"${on ? ' class="on"' : ""}><i class="ic ${on ? "ic-heart-fill" : "ic-heart"}"></i>${on ? "팔로우 그만하기" : "팔로우"}</button>
-    <button data-m="artist-inst" data-artist="${k}"><i class="ic ic-clef"></i>${isInst(name) ? "연주 아티스트 지정 풀기" : "연주 아티스트로 지정"}</button>`);
+    <button data-m="artist-follow" data-artist="${k}"${on ? ' class="on"' : ""}><i class="ic ${on ? "ic-heart-fill" : "ic-heart"}"></i>${on ? "팔로우 그만하기" : "팔로우"}</button>`);
 }
 // 아티스트 곡: 상세 화면 「소장한 모든 곡」과 같은 순서
 const artistIds = (r) => r.tracks.slice().sort(trackCmp(libSort.artistSongs)).map((t) => t.id);
@@ -283,6 +281,47 @@ function ostPickModal() {
   };
   inp.addEventListener("input", U.debounce(draw, 120));
   list.addEventListener("click", (e) => { const b = e.target.closest("[data-ost-album]"); if (!b) return; toggleOstAlbum(b.dataset.ostAlbum, true); draw(); });
+  draw();
+}
+// 설정 → 연주곡 → 「연주 아티스트 고르기」「연주 앨범 고르기」 (F-22.1): 체크하면 지정, 끄면 풀기
+// 찾기 전에는 지금 지정된 것을, 찾으면 이름(앨범은 제목·아티스트)이 맞는 것을 보여 준다.
+// 연주 아티스트의 앨범은 아티스트 쪽에서 풀어야 하므로 앨범 목록에서는 켜진 채로 막아 둔다
+function instPickModal(kind) {
+  const album = kind === "album", what = album ? "앨범" : "아티스트";
+  openModal(`<h3>연주 ${what} 고르기</h3>
+    <p class="dimmer" style="margin:-8px 0 12px;font-size:13px">체크한 ${what}의 곡은 장르에서 「연주곡」으로 보이고 작은 높은음자리표가 붙어요.</p>
+    <div class="search-box"><i class="ic ic-search"></i><input type="search" id="ost-q" placeholder="${album ? "앨범 제목·아티스트로" : "아티스트 이름으로"} 찾기 (초성도)" autocomplete="off" spellcheck="false"></div>
+    <div class="fd-tree ost-pick-list" id="ost-list"></div>
+    <div class="fd-foot"><span id="ost-sum"></span><button class="btn" data-close>닫기</button></div>`, "add-modal ost-pick inst-pick");
+  const inp = $("#ost-q", modal), list = $("#ost-list", modal), sum = $("#ost-sum", modal);
+  const draw = () => {
+    const q = U.norm(inp.value), cho = q && U.isChoQuery(inp.value.trim());
+    const hit = (s) => { const n = U.norm(s); return (cho ? U.chosung(n) : n).includes(q); };
+    let rows, n;
+    if (album) {
+      const all = Array.from(L.albums.values()), byArtist = (a) => isInst(splitArtists(a.artist)[0]);
+      const A = (q ? all.filter((a) => hit(a.title + " " + a.artist)) : all.filter((a) => isInstAlbumKey(a.key)))
+        .sort((a, b) => isInstAlbum(b) - isInstAlbum(a) || ko.compare(a.title, b.title)).slice(0, 300);
+      rows = A.map((a) => {
+        const lock = byArtist(a), on = lock || isInstAlbumKey(a.key);
+        return `<div class="fd-row" style="--d:0"><button class="fd-check ${on ? "on" : "off"}" data-inst-album="${esc(a.key)}"${lock ? " disabled" : ""}><span class="box"></span><b>${esc(a.title)}</b><small>${esc(a.artist)}${lock ? " · 연주 아티스트" : ""}</small></button></div>`;
+      });
+      n = all.filter((a) => isInstAlbumKey(a.key)).length;
+    } else {
+      const all = Array.from(L.artists.keys());
+      const A = (q ? all.filter(hit) : all.filter(isInst)).sort((a, b) => isInst(b) - isInst(a) || ko.compare(a, b)).slice(0, 300);
+      rows = A.map((name) => `<div class="fd-row" style="--d:0"><button class="fd-check ${isInst(name) ? "on" : "off"}" data-inst-artist="${esc(name)}"><span class="box"></span><b>${esc(name)}</b><small>소장 ${U.num(L.artists.get(name).tracks.length)}곡</small></button></div>`);
+      n = all.filter(isInst).length;
+    }
+    list.innerHTML = rows.length ? rows.join("") : `<p class="dimmer" style="padding:14px">${q ? `찾는 ${what}이 없어요` : `연주 ${what}이 없어요. 위에서 찾아 넣어 주세요`}</p>`;
+    sum.textContent = `연주 ${what} ${U.num(n)}${album ? "장" : "명"}`;
+  };
+  inp.addEventListener("input", U.debounce(draw, 120));
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-inst-album], [data-inst-artist]"); if (!b || b.disabled) return;
+    if (b.dataset.instAlbum) toggleInstAlbum(b.dataset.instAlbum); else toggleInst(b.dataset.instArtist);
+    draw();
+  });
   draw();
 }
 // OST 작품 화면 → 앨범 추가: 고른 앨범을 이 작품에 직접 붙인다 (원래 앨범들 뒤에 놓인다)

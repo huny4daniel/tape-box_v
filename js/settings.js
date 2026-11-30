@@ -30,7 +30,10 @@ pages.settings = () => {
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">시스템 상자</h3><p>${SYS_TAPES.map((x) => x[1]).join(" · ")}</p></div><button class="switch${sysHidden() ? "" : " on"}" data-act="box-show" data-bx="sys" aria-label="시스템 상자 보이기"></button></div>
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">히스토리 상자</h3><p>달마다 가장 많이 들은 30곡과 해마다 연말 결산</p></div><button class="switch${histHidden() ? "" : " on"}" data-act="box-show" data-bx="hist" aria-label="히스토리 상자 보이기"></button></div></div>
       <div class="set-card"><div class="set-row"><div><h3>OST 모드</h3><p>${ostMode() ? "앨범 목록 맨 위에 OST 앨범을 작품별(Part 1·2·3…을 하나로)로 묶어 보여 줘요" : "꺼져 있어요. 켜면 앨범 목록 맨 위에 OST 앨범을 작품별로 묶어 보여 줘요"}</p></div><button class="switch${ostMode() ? " on" : ""}" data-act="ost-mode" aria-label="OST 모드"></button></div>
-      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">OST 앨범 고르기</h3><p>제목으로 자동으로 잡히지 않은 앨범을 넣거나, 잘못 잡힌 앨범을 빼요. OST 장르에도 같이 적용돼요.</p></div><button class="btn" data-act="ost-pick">고르기</button></div></div>`)}
+      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">OST 앨범 고르기</h3><p>제목으로 자동으로 잡히지 않은 앨범을 넣거나, 잘못 잡힌 앨범을 빼요. OST 장르에도 같이 적용돼요.</p></div><button class="btn" data-act="ost-pick">고르기</button></div></div>
+      <div class="set-card"><h3>연주곡</h3><p>고른 아티스트·앨범의 곡은 원래 장르 대신 「연주곡」으로 보이고 작은 높은음자리표가 붙어요.</p>
+      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">연주 아티스트 고르기</h3><p>${instCount("artistInst", (k) => L.artists.has(k))}</p></div><button class="btn" data-act="inst-pick" data-kind="artist">고르기</button></div>
+      <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">연주 앨범 고르기</h3><p>${instCount("albumInst", (k) => L.albums.has(k))}</p></div><button class="btn" data-act="inst-pick" data-kind="album">고르기</button></div></div>`)}
     ${group("오늘의 믹스", "", mixExcludeCard())}
     ${group("라이브러리", stats, `
       <div class="set-card"><div class="set-row"><div><h3>라이브러리 다시 읽기</h3><p>폰에 새 곡을 넣었는데 안 보이면 눌러 주세요. 수집 번호와 기록은 그대로 남아요.</p></div><button class="btn" data-act="rescan">다시 읽기</button></div></div>
@@ -46,6 +49,11 @@ pages.settings = () => {
   </div>`;
 };
 
+// 연주 아티스트·앨범 (F-22.1) 몇 개를 골랐는지. 지금 라이브러리에 없는(폴더를 끈 등) 것은 세지 않는다
+function instCount(pref, has) {
+  const n = Object.entries(Prefs.get(pref, {}) || {}).filter(([k, v]) => v && has(k)).length;
+  return n ? `${U.num(n)}${pref === "albumInst" ? "장" : "명"} 골랐어요` : "아직 없어요";
+}
 // 오늘의 믹스에서 뺄 곡: 걸어 둔 조건마다 한 줄 (조건 요약 · 걸리는 곡 수 · 고치기·지우기)
 function mixExcludeCard() {
   const list = mixExclude(), isOst = list.some((r) => r.ost) ? ruleOst() : null;

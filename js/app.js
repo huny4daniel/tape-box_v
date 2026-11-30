@@ -139,18 +139,21 @@ function toggleFollow(name) {
   $$('[data-act="artist-follow"]').forEach((b) => { if (b.dataset.artist === name) b.outerHTML = followBtn(name); });
 }
 const followBtn = (name) => { const on = isFollowed(name); return `<button class="icon-btn hero-fav${on ? " on" : ""}" data-act="artist-follow" data-artist="${esc(name)}" title="${on ? "팔로우 그만하기" : "팔로우"}"><i class="ic ${on ? "ic-heart-fill" : "ic-heart"}"></i></button>`; };
-// 연주 아티스트 (F-22): 폰 DB(Prefs)에 { 이름: 지정한 시각 } — 폰·PC가 같은 목록을 본다
-// 곡·앨범은 대표 아티스트(첫 아티스트)나 앨범 아티스트로 가린다. feat로만 참여한 곡은 원래 장르 그대로 둔다
+// 연주 아티스트·앨범 (F-22): 폰 DB(Prefs)에 { 이름(앨범은 앨범 키): 지정한 시각 } — 폰·PC가 같은 목록을 본다
+// 곡·앨범은 대표 아티스트(첫 아티스트)나 앨범 아티스트, 또는 직접 지정한 앨범으로 가린다. feat로만 참여한 곡은 원래 장르 그대로 둔다
 const isInst = (name) => !!(Prefs.get("artistInst", {}) || {})[name];
-const isInstAlbum = (a) => !!a && isInst(splitArtists(a.artist)[0]);
+const isInstAlbumKey = (k) => !!(Prefs.get("albumInst", {}) || {})[k];
+const isInstAlbum = (a) => !!a && (isInst(splitArtists(a.artist)[0]) || isInstAlbumKey(a.key));
 const isInstTrack = (t) => isInst((t._artists || splitArtists(t.artist))[0]) || isInstAlbum(L.albums.get(t.albumKey));
 const instBadge = '<span class="inst-badge" title="연주곡"><i class="ic ic-clef"></i></span>';
+// 설정의 체크 목록에서 하나씩 켜고 끈다. 장르·뱃지가 여러 화면에 흩어져 있어 목록 창을 닫을 때 한 번에 다시 그린다
 function toggleInst(name) {
   if (!L.artists.has(name)) return;
-  const on = !isInst(name);
-  Prefs.set({ artistInst: { [name]: on ? Date.now() : null } });
-  toast(on ? `「${name}」을(를) 연주 아티스트로 정했어요. 곡은 연주곡으로 보여요` : `「${name}」 연주 아티스트 지정을 풀었어요`);
-  rerender(); // 장르·뱃지가 여러 화면에 흩어져 있어 다시 그린다
+  Prefs.set({ artistInst: { [name]: isInst(name) ? null : Date.now() } });
+}
+function toggleInstAlbum(k) {
+  if (!L.albums.has(k)) return;
+  Prefs.set({ albumInst: { [k]: isInstAlbumKey(k) ? null : Date.now() } });
 }
 const topAlbumOf = (r) => { let best = null; for (const k of r.albums) { const a = L.albums.get(k); if (!best || a.plays > best.plays || (a.plays === best.plays && a.tracks.length > best.tracks.length)) best = a; } return best; };
 // tool: 머리줄 오른쪽에 넣을 것 (정렬 선택 등)

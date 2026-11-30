@@ -50,8 +50,8 @@ function marquee(box) {
   box.style.setProperty("--mq-d", -(over + 8) + "px");
   box.style.setProperty("--mq-t", Math.max(4, (over + 8) / 25 / 0.6).toFixed(1) + "s"); // 초당 약 25px
 }
-// 음량 막대 위에서 마우스 휠로 조절 (F-11.4): 아래 재생바·재생 화면·PC 미니 재생바 모두. 한 칸에 5%
-const VOL_STEP = 0.05;
+// 음량 막대 위에서 마우스 휠로 조절 (F-11.4): 아래 재생바·재생 화면·PC 미니 재생바 모두. 한 칸에 2%
+const VOL_STEP = 0.02;
 document.addEventListener("wheel", (e) => {
   const r = e.target.closest && e.target.closest('[data-range="vol"], .np-vol');
   if (!r || !e.deltaY) return;

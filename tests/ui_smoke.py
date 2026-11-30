@@ -177,14 +177,23 @@ def main():
               return { found: true, on, off };
             }""")
             check("F-10.3 OST 모드면 OST 곡은 OST 장르에만", go["found"] and not go["on"]["orig"] and go["on"]["ost"] and go["off"]["orig"] and go["off"]["ost"], str(go))
-            # F-22 연주 아티스트: 메뉴에서 지정·풀기, 장르는 연주곡, 카드·곡 줄에 뱃지(테이프·NEW 제외), 아티스트 화면은 지정됐을 때만 표시
-            ia = pg.evaluate("""() => {
+            # F-22 연주 아티스트: 설정의 체크 목록에서 지정·풀기, 장르는 연주곡, 카드·곡 줄에 뱃지(테이프·NEW 제외), 아티스트 화면은 지정됐을 때만 표시
+            ia = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms));
               const t = L.tracks.find((x) => !isFresh(x) && x.genre && !Ost.isOstGenre(x.genre) && !isOstAlbum(albumKeyOf(x)));
               const name = t._artists[0], orig = t.genre, box = document.createElement("div");
-              const menuText = () => { artistMenu(name, 10, 10); const b = document.querySelector('#menu [data-m="artist-inst"]'); const s = b && b.textContent; closeMenu(); return s; };
+              artistMenu(name, 10, 10); const menuItem = !!document.querySelector('#menu [data-m="artist-inst"]'); closeMenu();
               const heroMark = () => { box.innerHTML = pages.artist(name); return !!box.querySelector(".hero-inst"); };
-              const r = { before: { menu: menuText(), hero: heroMark(), inst: isInst(name) } };
-              toggleInst(name);
+              // 설정 → 연주곡 → 연주 아티스트 고르기: 이름으로 찾아 체크
+              const pick = async (kind, q, sel) => {
+                document.querySelector(`[data-act="inst-pick"][data-kind="${kind}"]`).click(); await wait(50);
+                const inp = document.querySelector("#ost-q"); inp.value = q; inp.dispatchEvent(new Event("input")); await wait(250);
+                const b = document.querySelector(sel); if (b) b.click(); await wait(50);
+                const on = !!(b && document.querySelector(sel + ".on")); closeModal(); await wait(50); return on;
+              };
+              location.hash = "#/settings"; await wait(300);
+              const r = { before: { menuItem, hero: heroMark(), inst: isInst(name) } };
+              r.picked = await pick("artist", name, `[data-inst-artist="${CSS.escape(name)}"]`);
               const F = ostForce(), om = ostMode();
               box.innerHTML = pages.track(t.id); const link = box.querySelector(".hero-meta a.track-genre");
               const al = L.albums.get(t.albumKey);
@@ -192,14 +201,24 @@ def main():
               box.innerHTML = trackCard(t); const cardBadge = !!box.querySelector(".inst-badge");
               box.innerHTML = trackList("x-test", [t], "collection"); const rowBadge = !!box.querySelector(".inst-badge");
               box.innerHTML = trackList("playlist", [t], "index"); const tapeBadge = !!box.querySelector(".inst-badge");
-              r.on = { menu: menuText(), hero: heroMark(), genre: genreOf(t, F, om), link: link && link.textContent,
+              r.on = { inst: isInst(name), hero: heroMark(), genre: genreOf(t, F, om), link: link && link.textContent,
                        inInst: genreTracks("연주곡").includes(t), inOrig: genreTracks(orig).includes(t), albumBadge, cardBadge, rowBadge, tapeBadge };
-              toggleInst(name);
+              r.unpicked = !(await pick("artist", name, `[data-inst-artist="${CSS.escape(name)}"]`));
               r.after = { inst: isInst(name), genre: genreOf(t, ostForce(), ostMode()) === orig };
+              // 연주 앨범: 앨범을 고르면 그 앨범 곡만 연주곡, 앨범·곡에 뱃지. 아티스트는 그대로
+              const other = L.tracks.find((x) => x.albumKey !== t.albumKey && x._artists[0] === name);
+              r.album = { picked: await pick("album", al.title, `[data-inst-album="${CSS.escape(al.key)}"]`) };
+              box.innerHTML = albumCard(al); r.album.badge = !!box.querySelector(".inst-badge");
+              box.innerHTML = trackCard(t); r.album.trackBadge = !!box.querySelector(".inst-badge");
+              Object.assign(r.album, { genre: genreOf(t, ostForce(), ostMode()), artistInst: isInst(name), otherAlbum: other ? genreOf(other, ostForce(), ostMode()) !== "연주곡" : true });
+              r.album.unpicked = !(await pick("album", al.title, `[data-inst-album="${CSS.escape(al.key)}"]`));
+              r.album.after = genreOf(t, ostForce(), ostMode()) === orig;
+              location.hash = "#/"; await wait(200);
               return r;
             }""")
-            b, o, af = ia["before"], ia["on"], ia["after"]
-            check("F-22.1 연주 아티스트 지정·풀기", b["menu"] == "연주 아티스트로 지정" and not b["hero"] and o["menu"] == "연주 아티스트 지정 풀기" and o["hero"] and not af["inst"], str(ia))
+            b, o, af, alb = ia["before"], ia["on"], ia["after"], ia["album"]
+            check("F-22.1 연주 아티스트: 메뉴 없이 설정 체크 목록에서 지정·풀기", not b["menuItem"] and not b["inst"] and not b["hero"] and ia["picked"] and o["inst"] and o["hero"] and ia["unpicked"] and not af["inst"], str(ia))
+            check("F-22.1 연주 앨범: 설정 체크 목록에서 지정·풀기, 그 앨범 곡만 연주곡", alb["picked"] and alb["badge"] and alb["trackBadge"] and alb["genre"] == "연주곡" and not alb["artistInst"] and alb["otherAlbum"] and alb["unpicked"] and alb["after"], str(alb))
             check("F-22.2 연주 아티스트 곡은 장르가 연주곡", o["genre"] == "연주곡" and o["link"] == "연주곡" and o["inInst"] and not o["inOrig"] and af["genre"], str(o))
             check("F-22.3 연주 뱃지 (테이프 화면 제외)", o["albumBadge"] and o["cardBadge"] and o["rowBadge"] and not o["tapeBadge"], str(o))
             # F-22.3 NEW와 겹치면 NEW만
@@ -448,7 +467,7 @@ def main():
                 pg.hover("#fullplayer .np-vol .range"); pg.mouse.wheel(0, -100); pg.wait_for_timeout(150)
                 full = pg.evaluate("P.volume")
                 pg.evaluate("closeFull(); window.scrollTo(0, 0)"); pg.wait_for_timeout(200)
-                check("F-11.4 음량 막대 위 휠로 음량 (재생바·재생 화면)", abs(up - 0.55) < 1e-6 and abs(down - 0.45) < 1e-6 and abs(full - 0.5) < 1e-6, f"위={up} 아래={down} 재생 화면={full}")
+                check("F-11.4 음량 막대 위 휠로 음량 한 칸 2% (재생바·재생 화면)", abs(up - 0.52) < 1e-6 and abs(down - 0.48) < 1e-6 and abs(full - 0.5) < 1e-6, f"위={up} 아래={down} 재생 화면={full}")
                 # 막대 위 휠은 스크롤을 막고(기본 동작 취소), 막대 밖에서는 평소대로 스크롤된다 (막대 탓에 스크롤이 죽지 않았는지 비교)
                 pg.evaluate("""() => { window.__wp = []; window.addEventListener('wheel', (e) => window.__wp.push(e.defaultPrevented), { passive: true });
                   const v = document.querySelector('#view'); v.scrollTop = 0; }""")
