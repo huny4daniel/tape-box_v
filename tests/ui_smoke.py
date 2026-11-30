@@ -497,6 +497,23 @@ def main():
                     hiddenApp: !vis('#view'), fits: document.querySelector('#fullplayer .np-deck').scrollHeight <= innerHeight + 1 };
                 }""")
                 check("F-20.1 미니 창: 재생기 없이 왼쪽 영역만 보임", view["mini"] and view["noPlayer"] and not view["shown"] and view["hiddenApp"] and view["fits"], str(view))
+                # F-20.1 글꼴·배율 때문에 내용이 창보다 커져도 (노트북에서 위아래가 잘림): 창을 키우고 내용을 줄여 다 보이게
+                n0 = mv.evaluate("Mini.need()")
+                mv.evaluate("""() => { const s = document.createElement('style'); s.id = 'big';
+                  s.textContent = 'html.mini #fullplayer .np-meta b { font-size: 30px; line-height: 1.4; } html.mini #fullplayer .np-ctrl { margin-top: 20px; }';
+                  document.head.appendChild(s); }""")
+                n1 = mv.evaluate("Mini.need()")
+                r = min(n1 / 164, 2.0); g = r ** 0.5; z = g / r  # pc/tape_player.py mini_fit과 같은 셈
+                mv.set_viewport_size({"width": int(400 * g), "height": int(164 * g)})
+                mv.evaluate(f"Mini.fit({z})"); mv.wait_for_timeout(100)
+                # 넘친 부분은 .np-deck(overflow: hidden)에서 잘린다. 같은 줌 아래의 자리끼리 비교한다
+                inside = mv.evaluate("""() => { const d = document.querySelector('#fullplayer .np-deck').getBoundingClientRect();
+                  return ['.np-meta b', '.np-ctrl .np-play', '.np-seek', '.np-tape-wrap .tape'].filter((s) => {
+                    const r = document.querySelector('#fullplayer ' + s).getBoundingClientRect();
+                    return r.top < d.top - 1 || r.bottom > d.bottom + 1; }); }""")
+                check("F-20.1 미니 창: 내용이 넘치면 창을 키우고 내용을 줄여 다 보임", 100 < n0 <= 164 and n1 > 164 and z < 1 < g and not inside, f"높이 {n0}→{n1}, 창 ×{g:.2f} 내용 ×{z:.2f}, 잘림={inside}")
+                mv.evaluate("() => { document.getElementById('big').remove(); Mini.fit(1); }")
+                mv.set_viewport_size({"width": 400, "height": 164})
                 mv.evaluate("Mini.apply({ playing: true, pos: 65000, dur: 200000, vol: 0.5 })"); mv.wait_for_timeout(200)
                 times = mv.evaluate("[...document.querySelectorAll('#fullplayer [data-time]')].map((e) => e.dataset.time + '=' + e.textContent)")
                 check("F-20.4 미니 창: 재생 위치·길이 숫자가 모두 따라감", times and all(t in ("pos=1:05", "dur=3:20") for t in times) and "pos=1:05" in times, str(times))

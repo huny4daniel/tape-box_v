@@ -28,11 +28,18 @@ class FakeWindow:
         self.visible = not k.get("hidden", False)
         self.events = types.SimpleNamespace(minimized=FakeEvent(), restored=FakeEvent(), closed=FakeEvent())
         self.has_track = True
+        self.dpr = None  # 화면 배율 (devicePixelRatio). None이면 모르는 것으로
+        self.need = None  # 미니 내용 높이 (Mini.need, CSS px)
+        self.size = None
         self.js = []
         self.url = None
     def load_url(self, url): calls.append(("load_url", url)); self.url = url
     def evaluate_js(self, code, *a, **k):
         self.js.append(code)
+        if code == "window.devicePixelRatio":
+            return self.dpr
+        if code == "Mini.need()":
+            return self.need
         if code.startswith("Mini.can"):
             return self.has_track
         if code.startswith("Mini.snapshot"):
@@ -164,6 +171,34 @@ def check_mini(tp):
     main.events.closed.fire()
     assert "destroy" in view.js and "destroy" in handle.js
     print("  ok  F-20.6~F-20.9 달라붙기·접기·펴기·끄기")
+
+    # F-20.1 화면 배율이 150%인 노트북: 미니 창을 화면이 그려지는 배율만큼 키워 위아래가 잘리지 않게
+    main, view, handle = FakeWindow(), FakeWindow(hidden=True), FakeWindow(hidden=True)
+    view.dpr = 1.5
+    m = tp.Mini(main, view, handle, work_area=lambda: work)
+    main.events.minimized += m.on_minimized
+    main.events.minimized.fire()
+    want = (int(tp.MINI_SIZE[0] * 1.5), int(tp.MINI_SIZE[1] * 1.5))
+    assert view.size == want, (view.size, want)
+    assert (view.x, view.y) == tp.mini_pos(work, want, int(tp.MINI_MARGIN * 1.5)), (view.x, view.y)
+    x0 = view.x
+    m.move(-100, 0, True)  # 끄는 거리(CSS px)도 같은 배율로 (달라붙는 거리보다 멀리)
+    assert view.x == x0 - 150, (x0, view.x)
+    print("  ok  F-20.1 화면 배율 150%에서 미니 창 크기")
+
+    # F-20.1 내용이 창보다 크면: 넘친 만큼을 반씩 나눠 창은 키우고 내용은 줄인다 (둘을 곱하면 딱 맞음)
+    assert tp.mini_fit(150) == (1.0, 1.0) and tp.mini_fit(None) == (1.0, 1.0)
+    g, z = tp.mini_fit(205)
+    assert 1 < g < 1.25 and z < 1 and abs(tp.MINI_SIZE[1] * g / z - 205) < 0.01, (g, z)
+    assert tp.mini_fit(10000)[0] <= 2 ** 0.5  # 잘못 잰 값으로 창이 너무 커지지 않음
+    main, view = FakeWindow(), FakeWindow(hidden=True)
+    view.dpr, view.need = 1.25, 205
+    m = tp.Mini(main, view, work_area=lambda: work)
+    main.events.minimized += m.on_minimized
+    main.events.minimized.fire()
+    assert view.size == (int(tp.MINI_SIZE[0] * g * 1.25), int(tp.MINI_SIZE[1] * g * 1.25)), view.size
+    assert f"Mini.fit({z})" in view.js, view.js
+    print("  ok  F-20.1 내용이 넘치면 창은 키우고 내용은 줄임")
 
 
 def check_refind(tp):

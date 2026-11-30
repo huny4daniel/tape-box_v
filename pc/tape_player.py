@@ -363,6 +363,16 @@ SNAP_DIST = 28          # 가장자리에서 이만큼 안으로 오면 달라�
 HANDLE_SIZE = (26, 84)  # 접어 둘 때 가장자리의 손잡이: 두께, 길이 (F-20.7)
 
 
+def mini_fit(need, base=MINI_SIZE[1]):
+    """내용 높이(need, CSS px)가 미니 창(base)보다 크면 → (창을 키우는 배수, 내용을 줄이는 배수).
+    한쪽만 바꾸면 창이 너무 커지거나 글자가 너무 작아지므로 넘친 만큼을 반씩 나눈다 (창 √r배, 내용 1/√r배)"""
+    if not isinstance(need, (int, float)) or need <= base:
+        return 1.0, 1.0
+    r = min(need / base, 2.0)  # 잘못 잰 값으로 창이 화면을 덮지 않게
+    g = r ** 0.5
+    return g, g / r
+
+
 def mini_pos(work, size, margin):
     """작업 영역(x, y, 폭, 높이)의 오른쪽 아래 자리"""
     x, y, w, h = work
@@ -447,6 +457,19 @@ def _work_area():
     return 0, 0, s.width, s.height
 
 
+def _form_scale(form):
+    """창이 있는 화면의 배율 (96dpi = 1). WinForms의 DeviceDpi는 화면 배율이 125%·150%여도 96으로 남는 경우가 있어
+    pywebview가 창 크기를 정할 때 쓰는 GetDpiForWindow를 먼저 쓴다"""
+    try:
+        import ctypes
+        dpi = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(int(form.Handle.ToInt64())))
+        if dpi:
+            return dpi / 96.0
+    except Exception as e:
+        print("화면 배율을 읽지 못함:", e, file=sys.stderr)
+    return form.DeviceDpi / 96.0
+
+
 class _WinForm:
     """작은 창(미니·손잡이)의 크기·자리를 Windows 창 객체(WinForms)로 실제 픽셀 단위로 다룬다.
     pywebview는 테두리 없는 창을 테두리 몫만큼 작게 만들고, move·x·y의 단위가 화면 배율에 따라 섞여 작업 영역(실제 픽셀)에 맞추기 어렵다"""
@@ -465,7 +488,7 @@ class _WinForm:
         return out[0] if out else None
 
     def k(self):
-        return self._ui(lambda: self.form.DeviceDpi / 96.0)
+        return self._ui(lambda: _form_scale(self.form))
 
     def rect(self):
         b = self._ui(lambda: self.form.Bounds)
@@ -581,7 +604,7 @@ class _NativeHandle:
                 # 화살표는 화면 안쪽(미니가 다시 나올 쪽)을 가리킨다
                 g, w, h = e.Graphics, f.ClientSize.Width, f.ClientSize.Height
                 g.SmoothingMode = SmoothingMode.AntiAlias
-                k = f.DeviceDpi / 96.0
+                k = _form_scale(f)
                 pen = Pen(Color.FromArgb(244, 239, 232), 3.2 * k)
                 pen.StartCap = pen.EndCap = LineCap.Round
                 cx, cy, a = w / 2, h / 2, 5 * k
@@ -667,6 +690,7 @@ class Mini:
         self._shapes = {}
         self._raw = None      # 끄는 동안 달라붙기 전의 자리 (붙었다가도 계속 끌면 떨어지게)
         self._side = None     # 미니 접기 단추가 가리키는 쪽 (접으면 숨을 가장자리)
+        self._k = None        # 미니 화면의 배율 (띄울 때 잰다)
 
     def _shape(self, w, size):
         # 창 객체(window.native)는 창이 뜬 뒤에 생기므로 처음 쓸 때 고른다
@@ -700,6 +724,14 @@ class Mini:
         """본 창이 폰 화면을 띄울 때 미니 창도 같은 화면을 미니 모드로 열어 둔다 (쿠키를 함께 써 PIN이 필요 없다)"""
         self.view.load_url(url + ("&" if "?" in url else "?") + "mini=1")
 
+    def _scale(self, s):
+        """미니 화면이 실제로 그려지는 배율 (CSS 1px = 화면 몇 px). 창 크기·끄는 거리를 이 값으로 맞춘다.
+        Windows 배율을 읽는 값이 화면과 어긋나면 창보다 화면이 커져 위아래가 잘리므로 화면 쪽 값을 먼저 쓴다"""
+        r = self._js(self.view, "window.devicePixelRatio")
+        if isinstance(r, (int, float)) and 0.5 <= r <= 5:
+            return float(r)
+        return s.k()
+
     def _js(self, w, code):
         try:
             return w.evaluate_js(code)
@@ -715,8 +747,10 @@ class Mini:
             if not snap or self._js(self.view, f"Mini.apply({snap}), true") is not True:
                 return  # 미니 창이 아직 준비되지 않았다
             s = self.vshape
-            k = s.k()
-            size = (int(MINI_SIZE[0] * k), int(MINI_SIZE[1] * k))
+            k = self._k = self._scale(s)
+            g, z = mini_fit(self._js(self.view, "Mini.need()"))  # 내용이 넘치면 창은 조금 키우고 내용은 조금 줄인다
+            self._js(self.view, f"Mini.fit({z})")
+            size = (int(MINI_SIZE[0] * g * k), int(MINI_SIZE[1] * g * k))
             s.style(size)
             s.set_rect(*mini_pos(s.primary_work(), size, int(MINI_MARGIN * k)), *size)  # 늘 오른쪽 아래에서 시작
             self.view.show()
@@ -758,7 +792,7 @@ class Mini:
             vs = self.vshape
             r = vs.rect()
             work = vs.work_at(r[0] + r[2] // 2, r[1] + r[3] // 2)
-            k = vs.k()
+            k = self._k or vs.k()
             edge = nearest_edge(r, work)
             h.place(handle_rect(edge, r, work, (int(HANDLE_SIZE[0] * k), int(HANDLE_SIZE[1] * k))), edge)
             h.show()
@@ -802,7 +836,7 @@ class Mini:
         if not self.shown or self.tucked:
             return
         s = self.vshape
-        k = s.k()
+        k = self._k or s.k()  # 끄는 동안 매번 화면에 묻지 않게 띄울 때 잰 값
         x, y, w, h = s.rect()
         if first or self._raw is None:
             self._raw = [x, y]

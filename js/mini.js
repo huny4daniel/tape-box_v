@@ -106,6 +106,27 @@
     if (p && TUCK[side]) p.setAttribute("d", TUCK[side]);
   }
 
+  // 창에 다 들어가는지 (F-20.1): 글꼴·화면 배율·Windows 글자 크기 설정에 따라 내용 높이가 달라진다.
+  // 내용이 차지하는 높이(CSS px, 줄이지 않은 크기)를 PC 프로그램에 알려 주면 창을 키우거나 fit으로 내용을 줄여 맞춘다
+  function need() {
+    root.style.zoom = "";
+    const main = $f(".np-main"), deck = $f(".np-deck");
+    if (!main || !deck) return 0;
+    let top = Infinity, bot = -Infinity;
+    for (const el of deck.children) {
+      const r = el.getBoundingClientRect();
+      if (!r.height) continue; // 미니에서 숨긴 것
+      top = Math.min(top, r.top); bot = Math.max(bot, r.bottom);
+    }
+    if (bot < top) return 0;
+    const cs = getComputedStyle(main);
+    return Math.ceil(bot - top + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom));
+  }
+  function fit(z) {
+    root.style.zoom = z && z < 1 ? String(z) : "";
+    marquee($f(".np-meta b"));
+  }
+
   function startView() {
     root.classList.add("mini");
     fp.hidden = false; fp.innerHTML = "";
@@ -154,5 +175,5 @@
     document.addEventListener("pointercancel", stop);
   }
 
-  window.Mini = { view: VIEW, can, snapshot: () => JSON.stringify(snapshot()), host, cmd, apply, startView, wheelVol, setSide };
+  window.Mini = { view: VIEW, can, snapshot: () => JSON.stringify(snapshot()), host, cmd, apply, startView, wheelVol, setSide, need, fit };
 })();
