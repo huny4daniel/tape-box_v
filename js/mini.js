@@ -72,7 +72,8 @@
     if (s.html && s.key !== cur.key) {
       fp.innerHTML = s.html;
       cur.key = s.key;
-      U.tintFrom(API.artUrl(s.art, 64), s.tint).then((c) => fp.style.setProperty("--fp", c)).catch(() => {});
+      if (s.radio) fp.style.setProperty("--fp", RADIO_TINT); // 라디오는 늘 같은 배경색
+      else U.tintFrom(API.artUrl(s.art, 64), s.tint).then((c) => fp.style.setProperty("--fp", c)).catch(() => {});
       const seek = $f('[data-range="seek"]'), vol = $f('[data-range="vol"]');
       if (seek) bindRange(seek, () => (cur.dur ? cur.pos / cur.dur : 0), (f) => send("mini_cmd", JSON.stringify({ act: "seek", f })), (f) => setTimes("pos", f * cur.dur));
       if (vol) bindRange(vol, () => cur.vol, (f) => send("mini_cmd", JSON.stringify({ act: "vol", f })), (f) => send("mini_cmd", JSON.stringify({ act: "vol", f })));
@@ -82,7 +83,7 @@
     root.classList.toggle("link-off", s.link === false);
     // 라디오 (F-23.3): 본 창과 같은 모습. 미니 창에는 재생기가 없어 받은 채널 이름으로
     root.classList.toggle("radio-on", !!s.radio); root.classList.toggle("radio-paused", !!s.radio && !s.playing);
-    fp.querySelectorAll(".radio-tag em").forEach((e) => (e.textContent = s.radio ? (s.playing ? s.radio : `${s.radio} · 소리를 껐어요`) : "")); // 끊김 (F-14.4): 제목 자리에 알리고 단추·막대를 막는다
+    fp.querySelectorAll(".radio-tag em").forEach((e) => (e.textContent = s.radio ? (s.playing ? s.radio : `${s.radio} · 라디오 꺼짐`) : "")); // 끊김 (F-14.4): 제목 자리에 알리고 단추·막대를 막는다
     const pi = $f(".np-play .ic"); if (pi) pi.className = "ic " + (s.playing ? "ic-pause" : "ic-play");
     const pb = $f(".np-play"); if (pb) pb.dataset.remote = s.remote || "";
     const sh = $f('[data-np="shuffle"]'); if (sh) sh.classList.toggle("on", !!s.shuffle);

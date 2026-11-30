@@ -87,6 +87,11 @@ function homeNowHtml() {
       <div class="home-now-text"><div class="hero-kicker">데크가 비어 있어요</div><h1>테이프를 꽂아 주세요</h1><p>빈 데크를 누르면 꽂을 테이프를 고를 수 있어요</p></div>
       <div class="home-now-tape empty" data-act="home-now" role="button" tabindex="0" title="꽂을 테이프 고르기">${wellHtml()}</div>
     </section>`;
+  const rc = P.radio && Radio.channel(P.radio);
+  if (rc) return `<section class="home-now" id="home-now">
+      <div class="home-now-text"><div class="hero-kicker">지금 듣고 있는 라디오</div><h1 class="${rc.name.length > 18 ? "long" : ""}">${esc(rc.name)}</h1><p class="home-now-genre">${esc(Radio.genreText(rc))}</p></div>
+      <div class="home-now-radio" data-act="home-now" role="button" tabindex="0" title="재생 화면 열기">${Radio.plate(rc)}</div>
+    </section>`; // 라디오는 테이프가 아니다 (F-23.17)
   const pl = contextTape();
   return `<section class="home-now" id="home-now">
       <div class="home-now-text"><div class="hero-kicker">지금 듣고 있는 테이프</div><h1 class="${pl.name.length > 18 ? "long" : ""}">${esc(pl.name)}</h1><p><b>${esc(t.title)}</b> · ${esc(t.artist)}</p></div>
@@ -203,6 +208,7 @@ function rewindIfStale() {
 }
 const tempPlayed = {}; // 임의 테이프를 들은 때 (메모리에만 — 임의 테이프와 함께 프로그램을 닫으면 사라진다)
 function markTapePlayed() {
+  if (P.radio) return; // 라디오는 테이프가 아니다 → 최근 들은 테이프에 넣지 않는다 (F-23.7)
   const k = tapeKey(nowCtx()); // 상자 통째 재생이면 상자가 아니라 지금 곡이 든 테이프를 기록
   if (!k) { const id = keepTempTape(); if (id) tempPlayed[id] = Date.now(); } // 선택한 곡·홈 곡 줄·검색 결과 등 → 임의 테이프로
   else {
@@ -1284,24 +1290,35 @@ pages.radio = () => {
   const C = Radio.channels();
   if (!C.length) return `<div class="page"><div class="section-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2></div>
     <div class="empty radio-empty"><i class="ic ic-radio"></i><p>아직 채널이 없어요. 설정에서 채널을 만들면 내 컬렉션이 편성표대로 하루 종일 흘러나와요.</p><a class="btn" href="#/settings">채널 만들러 가기</a></div></div>`;
-  return `<div class="page"><div class="section-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2></div>
-    <div class="radio-list">${C.map((c) => `<button class="radio-ch${P.radio === c.id ? " on" : ""}" data-act="radio-play" data-ch="${esc(c.id)}">
-      <span class="radio-art" data-ch-art="${esc(c.id)}"><i class="ic ic-radio"></i></span>
-      <span class="radio-txt"><b>${esc(c.name)}</b><small data-ch-now="${esc(c.id)}">편성을 불러오는 중…</small></span>
-      <span class="radio-live">${P.radio === c.id ? "듣는 중" : "ON AIR"}</span></button>`).join("")}</div></div>`;
+  // 방송 중인 채널이 위, 방송 시간이 아닌 채널이 아래 (각각 번호 순). 곡이 없어 못 트는 채널은 편성을 읽은 뒤(after) 아래로 옮긴다
+  const t = Radio.now(), off = (c) => Radio.onAirFrom(c.hours)(t) > t;
+  const S = C.slice().sort((a, b) => off(a) - off(b) || a.no - b.no);
+  return `<div class="page"><div class="section-head radio-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2><span class="radio-count">채널 ${C.length}개</span></div>
+    <div class="radio-list">${S.map((c) => `<button class="radio-ch${P.radio === c.id ? " on" : ""}${off(c) ? " off" : ""}" data-act="radio-play" data-ch="${esc(c.id)}" data-no="${c.no}">
+      ${Radio.plate(c)}
+      <span class="radio-txt"><b>${esc(c.name)}</b><span class="radio-meta">${esc(Radio.genreText(c))}</span></span>
+      <span class="radio-side"><span class="radio-hours">${Radio.hoursText(c.hours)}</span><span class="radio-live" data-ch-live="${esc(c.id)}">${P.radio === c.id ? "듣는 중" : "ON AIR"}</span></span></button>`).join("")}</div></div>`;
 };
-// 지금 나오는 곡은 편성을 읽어(비었으면 이어 짜서) 채운다. 곡이 바뀌니 탭을 보는 동안 가끔 다시
+// 지금 방송 중인지는 편성을 읽어(비었으면 이어 짜서) 본다. 방송 시간이 지나가니 탭을 보는 동안 가끔 다시.
+// 방송 중이 아니면 오른쪽 표시가 「18시 시작」(방송 시간이 아님) 또는 「곡 없음」(편성할 곡이 없음, F-23.11)
 pages.radio.after = () => {
   const fill = () => Radio.channels().forEach((c) => {
     Radio.onAir(c.id).then((id) => {
-      const n = $(`[data-ch-now="${CSS.escape(c.id)}"]`), a = $(`[data-ch-art="${CSS.escape(c.id)}"]`); if (!n) return;
-      const t = id && L.byId.get(id);
-      if (t) { n.textContent = `${t.title} · ${t.artist}`; a.innerHTML = art(t, 120); a.closest(".radio-ch").classList.remove("off"); return; }
-      const next = Radio.onAirFrom(c.hours)(Radio.now());
-      n.textContent = next > Radio.now() ? `방송 시간이 아니에요 · ${new Date(next).getHours()}시에 시작` : "편성할 곡이 없어요";
-      a.closest(".radio-ch").classList.add("off");
-    }).catch(() => { const n = $(`[data-ch-now="${CSS.escape(c.id)}"]`); if (n) n.textContent = "편성을 불러오지 못했어요"; });
+      const n = $(`[data-ch-live="${CSS.escape(c.id)}"]`); if (!n) return;
+      const card = n.closest(".radio-ch");
+      if (id && L.byId.has(id)) { card.classList.remove("off"); n.textContent = P.radio === c.id ? "듣는 중" : "ON AIR"; n.title = ""; return; }
+      const next = Radio.onAirFrom(c.hours)(Radio.now()), wait = next > Radio.now();
+      card.classList.add("off");
+      n.textContent = wait ? `${new Date(next).getHours()}시 시작` : "곡 없음";
+      n.title = wait ? "방송 시간이 아니에요" : "편성할 곡이 없어요";
+    }).catch(() => { const n = $(`[data-ch-live="${CSS.escape(c.id)}"]`); if (n) n.title = "편성을 불러오지 못했어요"; }).finally(reorder);
   });
+  // 읽어 보니 방송 중이 아닌 채널(곡 없음 등)이 생겼으면 아래로: 방송 중 → 아님, 각각 번호 순
+  const reorder = () => {
+    const box = $(".radio-list"); if (!box) return;
+    const cards = [...box.children], want = cards.slice().sort((a, b) => a.classList.contains("off") - b.classList.contains("off") || +a.dataset.no - +b.dataset.no);
+    if (want.some((c, i) => c !== cards[i])) want.forEach((c) => box.appendChild(c));
+  };
   fill();
   clearInterval(pages.radio._t);
   pages.radio._t = setInterval(() => { if (route().name === "radio") fill(); else clearInterval(pages.radio._t); }, 15000);

@@ -1077,11 +1077,11 @@ body.selecting #toast { bottom: calc(var(--bar-h) + 96px); }
 .rc-big div { background: rgba(255,255,255,.05); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 4px; }
 .rc-big b { font-size: 24px; font-weight: 800; }
 .rc-big span { font-size: 13px; color: var(--text-2); }
-.rc-note { margin: 14px 0 0; font-size: 13px; color: var(--text-2); line-height: 1.5; }
+.ch-platete { margin: 14px 0 0; font-size: 13px; color: var(--text-2); line-height: 1.5; }
 .rc-rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .rc-rank li { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .rc-no { width: 18px; flex: none; font-weight: 800; color: var(--text-3); text-align: center; }
-.rc-rank li:first-child .rc-no { color: var(--accent); }
+.rc-rank li:first-child .ch-plate { color: var(--accent); }
 .rc-art { width: 46px; height: 46px; flex: none; border-radius: 4px; }
 .rc-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .rc-txt b, .rc-txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1119,6 +1119,7 @@ body.selecting #toast { bottom: calc(var(--bar-h) + 96px); }
 .rf-chip input { position: absolute; opacity: 0; pointer-events: none; }
 .rf-chip span { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 99px; background: var(--surface-3); font-size: 13px; font-weight: 600; cursor: pointer; user-select: none; }
 .rf-chip input:checked + span { background: var(--accent); color: var(--accent-ink); }
+.rf-chip.ex input:checked + span { background: #c0412c; color: #fff; text-decoration: line-through; text-decoration-thickness: 1.5px; } /* 제외할 장르 (F-23.5) */
 .rf-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rule-form .rf-range { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 6px; row-gap: 6px; }
 .rule-form .rf-range > span { grid-column: 1 / -1; }
@@ -1144,28 +1145,184 @@ body.selecting #toast { bottom: calc(var(--bar-h) + 96px); }
 /* 라디오가 아닐 때는 자리도 차지하지 않는다 (cassette.css의 .np-meta > div > span 등보다 앞서게 id로) */
 :is(#playerbar, #fullplayer) .radio-tag { display: none; }
 .radio-tag { align-items: center; gap: 5px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--accent, #e8b04b); }
-.radio-tag .ic { width: 13px; height: 13px; }
+.radio-tag .ic { flex: none; width: 13px; height: 13px; }
+.radio-tag em { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html.radio-on :is(#playerbar, #fullplayer) .radio-tag { display: flex; }
-/* 듣는 동안: 재생 위치 막대·길이, 이전·다음·셔플·반복·대기열은 없다. 재생 시점 숫자와 재생·멈춤만 (F-23.3) */
-html.radio-on :is(#playerbar, #fullplayer) :is([data-act="prev"], [data-act="next"], [data-act="shuffle"], [data-act="repeat"], [data-act="mini-queue"]),
-html.radio-on :is(#playerbar, #fullplayer) :is([data-range="seek"], [data-time="dur"], .pb-mini-prog) { display: none !important; }
-/* 멈춘 동안: 곡 정보·재생 시점도 숨기고 채널만 (F-23.2) */
-html.radio-paused :is(#playerbar, #fullplayer) :is(.pb-now .art, .pb-now b, .pb-now > div > span:not(.radio-tag), .pb-now .fav, .np-meta b, .np-meta > div > span:not(.radio-tag), [data-time]) { display: none !important; }
+/* 듣는 동안: 재생 위치 막대·길이, 셔플·반복·대기열은 없다. 재생 시점 숫자, 재생·멈춤과 채널 이전·다음 (F-23.3, F-23.15).
+   없는 것은 자리를 남긴 채 감춘다 → 나머지는 테이프를 들을 때와 같은 자리에 있다 (멈춘 동안에도, F-23.16) */
+html.radio-on :is(#playerbar, #fullplayer) :is([data-act="shuffle"], [data-act="repeat"], [data-range="seek"], [data-time="dur"]), html.radio-on #playerbar [data-act="mini-queue"] { visibility: hidden; pointer-events: none; }
+html.radio-on #fullplayer [data-time] { visibility: hidden; }
+/* 재생바: 번호판과 채널 이름만 (곡·아티스트·아끼는 곡 하트·재생 시점은 감춤) */
+html.radio-on #playerbar :is(.pb-now > div > b, .pb-now > div > span:not(.radio-tag):not(.pb-radio-kicker), .pb-now .fav, [data-time]) { display: none !important; }
+#playerbar .pb-radio-kicker { display: none; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; color: var(--text-3); line-height: 1; white-space: nowrap; } /* 채널 이름 위에 얹은 작은 「라디오」 */
+html.radio-on #playerbar .pb-now > div { position: relative; } /* 채널 이름이 재생바 높이 가운데에 오게, 「라디오」는 자리를 차지하지 않고 그 위에 */
+html.radio-on #playerbar .pb-radio-kicker { position: absolute; left: 0; bottom: calc(100% + 3px); }
+#playerbar .pb-radio-kicker .ic { width: 11px; height: 11px; }
+html.radio-on #playerbar .pb-radio-kicker { display: flex; }
+html.radio-on #playerbar .radio-tag { font-size: 15px; font-weight: 700; letter-spacing: 0; color: var(--text); } /* 재생바: 채널 이름을 평범한 흰 글씨로 (아이콘 없이) */
+html.radio-on #playerbar .radio-tag .ic { display: none; }
+html.radio-on #playerbar .radio-tag em { font-style: normal; }
+#playerbar .pb-now > .ch-plate { width: 48px; height: 48px; border-radius: 9px; }
+#playerbar .pb-now > .ch-plate small { font-size: 8.5px; }
+#playerbar .pb-now > .ch-plate b { font-size: 21px; }
+#playerbar .pb-now > .ch-plate :is(small, b) { color: hsl(var(--h) 55% 15%); opacity: 1; display: block; width: auto; margin: 0; padding: 0; line-height: 1; text-align: center; overflow: visible; } /* 재생바 곡 제목(.pb-now b) 모양을 받지 않게 */
+#playerbar .pb-now > .ch-plate { display: flex !important; flex-direction: column; align-items: center; gap: 3px; padding: 0; justify-content: center; } /* 재생바의 다른 규칙이 block으로 바꾸지 않게 */ /* 재생바 글자색(흐린 색)을 따르지 않게 */
+html.radio-on #fullplayer [data-range="seek"] { visibility: visible; cursor: default; } /* 막대 대신 구분선 (옮길 수 없다) */
+html.radio-on #fullplayer [data-range="seek"] :is(.fill, .knob) { display: none; }
+html.radio-on #fullplayer [data-range="seek"] .track { height: 1px; border-radius: 0; background: rgba(255,255,255,.16); }
+html.radio-on :is(#playerbar, #fullplayer) :is(.pb-mini-prog, .np-side-tape) { display: none !important; }
+/* 재생 화면의 재생목록 자리 = 채널 목록 (편성표는 보이지 않는다, F-23.4) */
+.np-chs { padding: 4px 10px 20px; display: flex; flex-direction: column; gap: 6px; }
+.np-chs-head { display: none; padding: 6px 6px 8px; font-size: 13px; font-weight: 800; color: var(--text-2); } /* PC는 옆 패널 「채널」 탭이 제목 */
+@media (max-width: 820px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) { .np-chs-head { display: block; } }
+.np-ch { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border-radius: 10px; color: var(--text); text-align: left; }
+.np-ch:hover { background: rgba(255,255,255,.08); }
+.np-ch.on { background: rgba(255,255,255,.1); }
+.np-ch > .ch-plate { width: 44px; height: 44px; border-radius: 9px; }
+.np-ch > .ch-plate small { font-size: 8px; }
+.np-ch > .ch-plate b { font-size: 19px; }
+.np-ch-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.np-ch-txt b { font-size: 14.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-ch-txt small { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-ch > em { flex: none; font-style: normal; font-size: 11px; font-weight: 800; color: var(--accent); }
+/* 재생 화면: 채널 이름은 곡 제목 위에 조금 띄워서 (제목 줄을 밀어내지 않게 겹쳐 둔다) */
+html.radio-on #fullplayer .np-meta > div { position: relative; }
+html.radio-on #fullplayer .np-meta .radio-tag { position: absolute; left: 0; right: 0; bottom: calc(100% + 10px); font-size: 13px; }
+/* 멈춘 동안: 곡 정보·재생 시점도 숨기고 채널만 (F-23.2). 재생 화면은 자리를 남겨 다른 것이 움직이지 않게 */
+html.radio-paused #playerbar :is(.pb-now .art, .pb-now > div > b, .pb-now > div > span:not(.radio-tag):not(.pb-radio-kicker), .pb-now .fav, [data-time]) { display: none !important; }
+html.radio-paused #fullplayer :is(.np-meta b, .np-meta > div > span:not(.radio-tag), [data-time]) { visibility: hidden; }
 html.radio-paused .radio-tag { font-size: 13px; }
+/* 빈티지 탁상 라디오 (F-23.16, 홈 그림 F-23.17). 크기는 라디오 너비(cqw)를 따라 함께 줄고 는다. 안테나 자리만큼 위를 비운다 */
+.np-radio-wrap { width: min(530px, 100%, calc((100vh - 380px) * 1.28)); } /* 테이프(.np-tape-wrap)와 같은 크기. 안테나는 자리를 차지하지 않고 위로 삐져나온다 */
+.radio-set { container-type: inline-size; position: relative; aspect-ratio: 1.6; border-radius: 4.5cqw 4.5cqw 3cqw 3cqw; padding: 4.2cqw 4.2cqw 3.6cqw; display: flex; flex-direction: column; gap: 3.2cqw; cursor: pointer;
+  background: repeating-linear-gradient(97deg, rgba(0,0,0,.07) 0 .35cqw, transparent .35cqw 1.6cqw), repeating-linear-gradient(93deg, rgba(255,220,170,.05) 0 .2cqw, transparent .2cqw 2.7cqw), linear-gradient(180deg, #8a5a32, #6b4123 55%, #55331b);
+  box-shadow: inset 0 .5cqw 0 rgba(255,225,180,.25), inset 0 -.8cqw 0 rgba(0,0,0,.35), inset 0 0 0 .35cqw rgba(40,20,8,.35), 0 5cqw 9cqw rgba(0,0,0,.55); }
+.radio-set:not(.mini):active { transform: scale(.99); }
+.radio-set::after { content: ""; position: absolute; left: 7cqw; right: 7cqw; bottom: -1.6cqw; height: 1.8cqw; border-radius: 0 0 1.2cqw 1.2cqw; background: #2d1b0e; z-index: -1; } /* 발 */
+/* 안테나: 뒤쪽 오른편에서 비스듬히 뻗은 은색 막대 (마디 셋, 끝에 구슬) */
+.rs-antenna { position: absolute; right: 15cqw; bottom: calc(100% - 1.4cqw); width: 1cqw; height: 27cqw; transform: rotate(30deg); transform-origin: 50% 100%; z-index: -1; border-radius: .5cqw;
+  background: linear-gradient(180deg, transparent 0 32%, rgba(0,0,0,.4) 32% 33%, transparent 33% 64%, rgba(0,0,0,.4) 64% 65%, transparent 65%), linear-gradient(90deg, #7d7d7d, #f2f2f2 45%, #8a8a8a); }
+.rs-antenna::after { content: ""; position: absolute; left: 50%; bottom: -1cqw; width: 4.2cqw; height: 2.4cqw; margin-left: -2.1cqw; border-radius: 1cqw 1cqw .4cqw .4cqw; background: linear-gradient(180deg, #3a2412, #1f130a); transform: rotate(-30deg); } /* 받침 */
+.rs-antenna > i { position: absolute; left: 50%; top: -1.1cqw; width: 2.2cqw; height: 2.2cqw; margin-left: -1.1cqw; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #a9a9a9 60%, #6d6d6d); }
+/* 주파수 눈금판: 크림색 유리, 켜져 있으면 안쪽에서 따뜻하게 빛난다 */
+.rs-dial { padding: 1cqw; border-radius: 2.2cqw; background: linear-gradient(180deg, #c9a96b, #8b6a3a); box-shadow: inset 0 .3cqw .4cqw rgba(0,0,0,.45); }
+.rs-glass { position: relative; height: 15cqw; border-radius: 1.6cqw; overflow: hidden; background: radial-gradient(120% 140% at 50% 120%, #f6dfa6, #e9cf92 45%, #cdb077); box-shadow: inset 0 0 3cqw rgba(120,70,10,.35); transition: filter .6s; }
+html.radio-paused .rs-glass { filter: brightness(.62) saturate(.6); }
+.rs-scale { position: absolute; left: 6%; right: 6%; top: 2.4cqw; height: 3.4cqw; background: repeating-linear-gradient(90deg, rgba(60,35,10,.75) 0 .25cqw, transparent .25cqw 2.1cqw) top / 100% 2cqw no-repeat, repeating-linear-gradient(90deg, rgba(60,35,10,.85) 0 .3cqw, transparent .3cqw 10.5cqw) top / 100% 3.4cqw no-repeat; }
+.rs-scale::after { content: ""; position: absolute; left: 0; right: 0; bottom: -.6cqw; height: .25cqw; background: rgba(60,35,10,.6); }
+.rs-mark { position: absolute; top: 7.6cqw; transform: translateX(-50%); font: 700 3.3cqw/1 Georgia, "Times New Roman", serif; color: rgba(70,40,12,.75); }
+.rs-mark.cur { color: #a8321e; }
+.rs-needle { position: absolute; top: 1.2cqw; bottom: 1.2cqw; width: .55cqw; margin-left: -.27cqw; border-radius: .3cqw; background: #c0341d; box-shadow: 0 0 1cqw rgba(192,52,29,.45); transition: left .9s cubic-bezier(.3,.7,.2,1); }
+/* 아래: 왼쪽 스피커 천, 오른쪽 채널 판·이름·손잡이 */
+.rs-body { flex: 1; display: flex; gap: 3.4cqw; min-height: 0; }
+/* 스피커 천: 크림색 천 위에 그물 구멍과 나무 테두리 */
+.rs-grille { flex: 1.05; position: relative; overflow: hidden; border-radius: 2.2cqw; background: linear-gradient(180deg, #d7c39a, #b89e70); }
+.rs-grille::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle, rgba(0,0,0,.38) 26%, transparent 30%) 0 0 / 1.5cqw 1.5cqw; box-shadow: inset 0 0 0 .7cqw #4a2c16, inset 0 .9cqw 1.6cqw rgba(0,0,0,.45); }
+.rs-panel { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2.6cqw; min-width: 0; } /* 곡 제목 창은 채널 줄 아래 조금 띄워, 손잡이는 아래쪽 (바닥에서 조금 올려) */
+.rs-panel > .rs-knobs { margin-top: auto; margin-bottom: 1.4cqw; }
+.rs-plate { display: flex; align-items: baseline; gap: 1.2cqw; padding: .8cqw 2.6cqw; border-radius: 1.4cqw; background: linear-gradient(180deg, #e9d29c, #c4a364); color: #3b2410; box-shadow: inset 0 .25cqw 0 rgba(255,255,255,.45), 0 .4cqw .8cqw rgba(0,0,0,.35); }
+.rs-plate small { font: 800 2.6cqw/1 system-ui, sans-serif; letter-spacing: .1em; }
+.rs-plate b { font: 700 6.8cqw/1 Georgia, "Times New Roman", serif; }
+/* 윗줄: 왼쪽 번호판, 오른쪽 채널 이름 상자 */
+.rs-top { width: 100%; display: flex; align-items: stretch; gap: 1.6cqw; }
+.rs-top .rs-plate { flex: none; }
+.rs-name { flex: 1; min-width: 0; display: flex; }
+.rs-name span { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; padding: .9cqw 2cqw; border-radius: 1.2cqw; border: .3cqw solid rgba(233,210,156,.7); background: rgba(30,16,6,.35); box-shadow: inset 0 .3cqw .6cqw rgba(0,0,0,.4);
+  font-size: 3.3cqw; font-weight: 700; color: #f1dfbb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 지금 곡 제목: 놋쇠 테두리 안 크림색 유리창에 활자처럼 (전자식 글씨가 아닌 옛 라디오 표시창) */
+.rs-song { width: 100%; padding: .55cqw; border-radius: 1.3cqw; background: linear-gradient(180deg, #d9bb7a, #8f6c37); box-shadow: 0 .3cqw .6cqw rgba(0,0,0,.35); }
+.rs-song span { display: block; padding: 1cqw 2cqw; border-radius: .9cqw; background: radial-gradient(130% 160% at 50% 110%, #f7e4b3, #e8cf96 55%, #cfb27a); box-shadow: inset 0 .4cqw .9cqw rgba(90,55,15,.45);
+  font: 800 3.5cqw/1.25 Georgia, "Times New Roman", "Nanum Myeongjo", serif; color: #2a1606; text-shadow: 0 .12cqw 0 rgba(255,240,210,.65); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: filter .6s; }
+html.radio-paused .rs-song span { filter: brightness(.62) saturate(.6); color: transparent; text-shadow: none; } /* 꺼지면 곡 제목은 지운다 (창만 남김) */
+.rs-knobs { display: flex; align-items: center; gap: 2.6cqw; }
+.rs-knob { display: block; width: 11.5cqw; height: 11.5cqw; border-radius: 50%; padding: 0; border: 0; cursor: pointer; position: relative; background: radial-gradient(circle at 35% 30%, #f3e6c8, #b99a64 55%, #6d5130); box-shadow: 0 .6cqw 1.2cqw rgba(0,0,0,.5), inset 0 -.4cqw .6cqw rgba(0,0,0,.3); }
+.rs-knob i { position: absolute; left: 50%; top: 1.3cqw; width: .7cqw; height: 3.1cqw; margin-left: -.3cqw; border-radius: .3cqw; background: #4a2c16; }
+.rs-knob.prev i { transform: rotate(-35deg); transform-origin: 50% 4.45cqw; }
+.rs-knob.next i { transform: rotate(35deg); transform-origin: 50% 4.45cqw; }
+button.rs-knob.prev:active { transform: rotate(-12deg); }
+button.rs-knob.next:active { transform: rotate(12deg); }
+.rs-lamp { width: 2cqw; height: 2cqw; border-radius: 50%; background: #ffb347; box-shadow: 0 0 1.6cqw #ff9a2a, inset 0 -.3cqw .4cqw rgba(0,0,0,.25); transition: background .4s, box-shadow .4s; }
+html.radio-paused .rs-lamp { background: #5a3a1e; box-shadow: inset 0 -.3cqw .4cqw rgba(0,0,0,.4); }
+.radio-set.mini { cursor: inherit; }
+.home-now-radio { flex: none; cursor: pointer; transition: transform .18s cubic-bezier(.2,.8,.2,1); } /* 홈: 라디오 탭과 같은 채널 번호판을 크게 (F-23.17) */
+.home-now-radio:hover { transform: translateY(-4px) rotate(-1deg); }
+.home-now-radio .ch-plate { width: clamp(96px, 16vw, 150px); height: clamp(96px, 16vw, 150px); border-radius: 18%; box-shadow: inset 0 2px 0 rgba(255,255,255,.45), 0 14px 26px rgba(0,0,0,.5); }
+.home-now-radio .ch-plate small { font-size: clamp(12px, 1.9vw, 17px); }
+.home-now-radio .ch-plate b { font-size: clamp(42px, 7vw, 66px); }
+.radio-set.mini .rs-antenna { height: 17cqw; } /* 홈: 위쪽 설정 단추에 닿지 않게 짧게 */
+@media (prefers-reduced-motion: reduce) { .rs-needle { transition: none; } }
+@media (max-width: 820px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .np-radio-wrap { width: min(98%, calc((100dvh - 400px) * 1.6)); margin: 0; flex: none; }
+}
+/* 설정의 라디오 채널 목록 (F-23.5): 번호판 · 이름 · 요약, 줄 전체가 고치기 */
+.rc-list { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.rc-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; border-radius: 10px; background: var(--surface-3); color: var(--text); text-align: left; }
+.rc-row:hover { background: #3a352f; }
+.rc-row > .ic { flex: none; width: 18px; height: 18px; opacity: .45; }
+/* 채널 번호판: 채널마다 색(--h, Radio.hue)이 다르다. 색이 없으면 놋쇠빛 */
+.ch-plate { --h: 40; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 10px; background: linear-gradient(180deg, hsl(var(--h) 62% 80%), hsl(var(--h) 44% 58%)); color: hsl(var(--h) 55% 15%); box-shadow: inset 0 1px 0 rgba(255,255,255,.45); }
+.ch-plate small { font-size: 9.5px; font-weight: 800; letter-spacing: .12em; line-height: 1; }
+.ch-plate b { font: 700 22px/1.05 Georgia, "Times New Roman", serif; }
+.rc-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rc-txt b { font-size: 15.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-txt b em { font-style: normal; margin-left: 8px; font-size: 11px; font-weight: 800; color: var(--accent); vertical-align: 1px; }
+.rc-txt small { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-txt small + small { color: var(--text-3); }
+.set-row > .btn .ic, .row-btns .btn .ic { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
+/* 채널 만들기·고치기 창: 머리(번호판) · 채널 · 방송 시간 · 편성 조건 · 아래 띠(맞는 곡 수와 단추) */
+.radio-modal { padding-bottom: 0; }
+.rc-modal-head { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+.rc-modal-head h3 { margin: 0 0 3px; }
+.rc-modal-head p { margin: 0; font-size: 13px; color: var(--text-2); }
+.ch-plate.big { width: 60px; height: 60px; }
+.ch-plate.big b { font-size: 26px; }
+.radio-form .rf-sec { margin: 14px 0 -4px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 800; color: var(--text); }
+.radio-form .rf-sec small { margin-left: 6px; font-weight: 500; color: var(--text-3); font-size: 12px; }
+.radio-form .rf-chan { display: grid; grid-template-columns: 84px 1fr; gap: 10px; }
+.radio-form .rf-chan label, .radio-form .rf-seg label { margin: 0; }
+.radio-form .rf-chan label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.radio-form .rf-chan label > span { font-size: 12px; font-weight: 700; color: var(--text-2); }
+.radio-form .rf-chan input[name="no"] { text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.radio-form .rf-air { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.rf-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-3); }
+.rf-seg label { position: relative; display: block; }
+.rf-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.rf-seg span { display: block; padding: 8px 16px; border-radius: 8px; font-size: 13.5px; font-weight: 700; color: var(--text-2); cursor: pointer; user-select: none; }
+.rf-seg input:checked + span { background: var(--accent); color: var(--accent-ink); }
+.rf-seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.radio-form .rf-hours { display: flex; align-items: center; gap: 8px; }
+.radio-form .rf-hours[hidden] { display: none; }
+.radio-form .rf-hours .select, .radio-form .rf-hours .select select { width: auto; min-width: 82px; }
+.radio-form .rf-hours i { font-style: normal; font-size: 13px; color: var(--text-2); }
+/* 아래 띠: 창을 내려도 늘 보인다 */
+.radio-form .rf-foot { position: sticky; bottom: 0; margin: 8px -22px 0; padding: 12px 22px 18px; background: var(--surface-2); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; z-index: 1; }
+.radio-form .rf-count { margin: 0; font-size: 13px; color: var(--text-2); }
+.radio-form .rf-count b { color: var(--accent); }
+.radio-form .rf-count small { display: block; margin-top: 3px; font-size: 12px; color: var(--text-3); }
+.radio-form .rf-count .warn { color: #e8806a; font-weight: 700; }
+.radio-form .rf-foot .row-btns { margin: 0; }
+.btn.danger { color: #e8806a; border-color: rgba(232,128,106,.5); }
+.btn.danger.armed { background: #c0412c; border-color: #c0412c; color: #fff; }
 /* 라디오 탭: 채널 카드 */
-.radio-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
-.radio-ch { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 14px; background: var(--card, rgba(255,255,255,.04)); border: 1px solid var(--line); text-align: left; color: var(--text); }
+.radio-list { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.radio-head { display: flex; align-items: baseline; gap: 10px; }
+.radio-count { font-size: 13px; font-weight: 700; color: var(--text-3); }
+.radio-ch { display: flex; align-items: center; gap: 14px; padding: 16px 18px 16px 16px; border-radius: 14px; background: var(--card, rgba(255,255,255,.04)); border: 1px solid var(--line); text-align: left; color: var(--text); }
 .radio-ch:hover { background: rgba(255,255,255,.08); }
 .radio-ch.on { border-color: var(--accent, #e8b04b); }
 .radio-ch.off { opacity: .6; }
-.radio-art { flex: none; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; background: rgba(255,255,255,.06); }
-.radio-art > .ic { width: 26px; height: 26px; opacity: .5; }
-.radio-art .art { width: 100%; height: 100%; }
+.radio-ch > .ch-plate { width: 48px; height: 48px; border-radius: 10px; } /* 설정의 채널 번호판과 같은 그림 */
+.radio-ch > .ch-plate small { font-size: 8.5px; }
+.radio-ch > .ch-plate b { font-size: 20px; }
+.radio-ch.off > .ch-plate { filter: grayscale(.7) brightness(.75); }
+.radio-meta { font-size: 11px; font-weight: 700; color: var(--accent, #e8b04b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .radio-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.radio-txt b { font-size: 16px; }
+.radio-txt b { font-size: 14.5px; }
 .radio-txt small { color: var(--text-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radio-side { flex: none; display: flex; align-items: center; gap: 10px; }
+.radio-hours { font-size: 11px; font-weight: 700; color: var(--text-2); white-space: nowrap; }
 .radio-live { flex: none; font-size: 10px; font-weight: 800; letter-spacing: .08em; padding: 3px 7px; border-radius: 6px; color: #d8543f; border: 1px solid currentColor; }
 .radio-ch.on .radio-live { color: var(--accent, #e8b04b); }
-.radio-ch.off .radio-live { display: none; }
+.radio-ch.off .radio-live { color: var(--text-3); letter-spacing: .02em; }
 .radio-empty { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 16px; text-align: center; color: var(--text-2); }
 .radio-empty > .ic { width: 40px; height: 40px; opacity: .5; }

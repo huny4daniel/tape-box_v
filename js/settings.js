@@ -55,12 +55,16 @@ function instCount(pref, has) {
   const n = Object.entries(Prefs.get(pref, {}) || {}).filter(([k, v]) => v && has(k)).length;
   return n ? `${U.num(n)}${pref === "albumInst" ? "장" : "명"} 골랐어요` : "아직 없어요";
 }
-// 라디오 채널 (F-23.5): 채널마다 한 줄 (이름 · 조건 요약 · 방송 시간)
+// 라디오 채널 (F-23.5): 채널마다 한 줄 (번호판 · 이름 · 조건과 방송 시간 요약). 줄을 누르면 고치기 창 (지우기도 거기서)
 function radioCard() {
   const C = Radio.channels();
-  const hrs = (h) => (h && h.from !== h.to ? `${h.from}시~${h.to}시` : "24시간");
-  const rows = C.map((c) => `<div class="set-row mixex-row"><div class="rule-chips"><span><b>${esc(c.name)}</b></span>${ruleSummary(c.rule || {}, true).map((x) => `<span>${esc(x)}</span>`).join("")}<small>${hrs(c.hours)}</small></div></div>`).join("");
-  return `<div class="set-card"><div class="set-row"><div><h3>채널</h3><p>${C.length ? `채널 ${C.length}개` : "아직 없어요. 조건을 걸어 채널을 만들면 그 조건에 맞는 곡이 랜덤하게 편성돼요"}</p></div><button class="btn" data-act="radio-new">채널 만들기</button></div>${rows}</div>`;
+  const rows = C.map((c) => {
+    const ex = (c.rule && c.rule.exGenres) || [], n = L.tracks.filter(Radio.matcher(c.rule)).length, sum = ruleSummary(c.rule || {}, true).concat(ex.length ? [`제외 「${ex.join("·")}」`] : []);
+    return `<button class="rc-row" data-act="radio-edit" data-ch="${esc(c.id)}">${Radio.plate(c)}
+      <span class="rc-txt"><b>${esc(c.name)}${P.radio === c.id ? `<em>듣는 중</em>` : ""}</b><small>${esc((sum.length ? sum : ["모든 곡"]).join(" · "))}</small><small>${Radio.hoursText(c.hours)} · ${U.num(n)}곡</small></span>
+      <i class="ic ic-pen"></i></button>`;
+  }).join("");
+  return `<div class="set-card radio-card"><div class="set-row"><div><h3>채널</h3><p>${C.length ? `채널 ${C.length}개 · 줄을 누르면 고치거나 지울 수 있어요` : "아직 없어요. 장르·시대 같은 조건을 걸어 채널을 만들면, 맞는 곡이 랜덤하게 하루 종일 흘러나와요"}</p></div><button class="btn primary" data-act="radio-new"><i class="ic ic-plus"></i>채널 만들기</button></div>${rows ? `<div class="rc-list">${rows}</div>` : ""}</div>`;
 }
 // 오늘의 믹스에서 뺄 곡: 걸어 둔 조건마다 한 줄 (조건 요약 · 걸리는 곡 수 · 고치기·지우기)
 function mixExcludeCard() {

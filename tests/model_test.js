@@ -499,25 +499,28 @@ test("F-23.1 지금 방송 중인 곡과 지점: 2:00~2:03 곡을 2:01에 틀면
   assert.equal(R.at(items, t0 + 999999), -1); // 편성이 없는 때
 });
 
-test("F-23 편성: 곡이 끊김 없이 이어지고, 같은 곡은 24시간 안에 다시 나오지 않는다", () => {
+test("F-23 편성: 곡과 곡 사이 3초 쉼으로 이어지고, 같은 곡은 1시간 안에 다시 나오지 않는다", () => {
   const R = radioOf(), C = radioCands(600, 40), t0 = 1e12; // 600곡 × 3분 = 30시간
   const out = planOf(R, C, [], t0, t0 + 2 * DAY, 7);
-  for (let k = 1; k < out.length; k++) assert.equal(out[k][0], out[k - 1][0] + out[k - 1][2], "곡 사이가 비거나 겹침");
+  for (let k = 1; k < out.length; k++) assert.equal(out[k][0], out[k - 1][0] + out[k - 1][2] + R.GAP, "곡 사이가 3초 쉼이 아님");
+  assert.equal(R.GAP, 3000);
   const last = new Map();
-  for (const [s, id] of out) { if (last.has(id)) assert.ok(s - last.get(id) >= DAY, `${id}가 24시간 안에 또 나옴`); last.set(id, s); }
+  for (const [s, id] of out) { if (last.has(id)) assert.ok(s - last.get(id) >= R.REPEAT, `${id}가 1시간 안에 또 나옴`); last.set(id, s); }
+  assert.equal(R.REPEAT, 3600e3);
   assert.ok(out[out.length - 1][0] + out[out.length - 1][2] >= t0 + 2 * DAY);
 });
 
-test("F-23 편성: 이미 짜인 편성(past)도 24시간 규칙에 넣는다", () => {
-  const R = radioOf(), C = radioCands(600, 40), t0 = 1e12;
-  const past = planOf(R, C, [], t0, t0 + 6 * 3600e3, 1);
+test("F-23 편성: 이미 짜인 편성(past)도 1시간 규칙에 넣는다", () => {
+  const R = radioOf(), C = radioCands(60, 20), t0 = 1e12; // 60곡 = 3시간
+  const past = planOf(R, C, [], t0, t0 + 3600e3, 1);
   const end = past[past.length - 1][0] + past[past.length - 1][2];
-  const more = planOf(R, C, past, end, end + 12 * 3600e3, 2);
-  const early = new Set(past.map((x) => x[1]));
-  assert.ok(more.every((x) => !early.has(x[1])), "앞 편성의 곡이 24시간 안에 또 나옴");
+  const more = planOf(R, C, past, end, end + 3 * 3600e3, 2);
+  const last = new Map(past.map((x) => [x[1], x[0]]));
+  for (const [s, id] of more) { if (last.has(id)) assert.ok(s - last.get(id) >= R.REPEAT, `앞 편성의 ${id}가 1시간 안에 또 나옴`); last.set(id, s); }
+  assert.ok(more.some((x) => past.some((y) => y[1] === x[1])), "1시간이 지나면 다시 나올 수 있다");
 });
 
-test("F-23 편성: 맞는 곡이 모두 24시간 안에 나왔을 때만, 가장 오래전 곡부터 다시", () => {
+test("F-23 편성: 맞는 곡이 모두 1시간 안에 나왔을 때만, 가장 오래전 곡부터 다시", () => {
   const R = radioOf(), C = radioCands(10, 5), t0 = 1e12; // 10곡 = 30분
   const out = planOf(R, C, [], t0, t0 + 2 * 3600e3, 3);
   const first = out.slice(0, 10).map((x) => x[1]);
@@ -526,7 +529,7 @@ test("F-23 편성: 맞는 곡이 모두 24시간 안에 나왔을 때만, 가장
   const last = new Map(out.slice(0, 10).map((x) => [x[1], x[0]]));
   for (const [s, id] of out.slice(10, 20)) {
     const oldest = Math.min(...last.values());
-    assert.ok(last.get(id) - oldest <= 180000, `${id}는 가장 오래된 곡이 아님`);
+    assert.ok(last.get(id) - oldest <= 180000 + R.GAP, `${id}는 가장 오래된 곡이 아님`); // 앞 곡과 아티스트가 겹치면 한 칸 뒤 곡
     last.set(id, s);
   }
 });
@@ -592,4 +595,36 @@ test("F-05.4 시대·키워드 조건: 고른 시대 중 하나, 제목·아티�
   assert.equal(M.ruleHasCond({ decades: [1990] }), true);
   assert.equal(M.ruleHasCond({ keyword: "x" }), true);
   eq(M.ruleSummary({ decades: [2010, 1990], keyword: "밤" }, true), ["1990년대·2010년대", "키워드 「밤」"]);
+});
+
+test("F-23.5 채널 번호: 적은 번호는 그대로, 번호 없는 채널은 만든 순서로 가장 큰 번호 다음부터, 번호 순으로", () => {
+  const R = radioOf();
+  const L = JSON.parse(JSON.stringify(R.numbered({
+    a: { name: "가", at: 30 }, b: { name: "나", no: 5, at: 10 }, c: { name: "다", at: 20 }, d: { name: "라", no: 2, at: 40 }, e: null, f: { at: 1 },
+  })));
+  eq(L.map((c) => [c.id, c.no]), [["d", 2], ["b", 5], ["c", 6], ["a", 7]]);
+});
+
+test("F-23.15 채널 넘기기 순서: 번호 순으로 앞·뒤, 끝에서는 처음으로 돈다", () => {
+  const R = radioOf();
+  const L = R.numbered({ x: { name: "1", no: 1 }, y: { name: "2", no: 2 }, z: { name: "3", no: 3 } });
+  const ids = (cur, dir) => R.around(L, cur, dir).map((c) => c.id);
+  eq(ids("x", 1), ["y", "z"]); // 다음 채널을 못 틀면 그다음 채널
+  eq(ids("z", 1), ["x", "y"]); // 마지막에서 다음 → 처음
+  eq(ids("x", -1), ["z", "y"]); // 처음에서 이전 → 마지막
+  eq(ids("gone", 1), ["x", "y", "z"]); // 듣던 채널이 지워졌으면 처음부터
+  eq(ids("x", 1).length, 2);
+  eq(R.around(R.numbered({ x: { name: "1", no: 1 } }), "x", 1).map((c) => c.id), []); // 채널이 하나뿐이면 넘길 곳이 없다
+});
+
+test("F-23 쉼: 곡 뒤 3초 쉬는 동안도 그 곡 자리, 방송 시간이 끝나 길게 빈 곳은 아님", () => {
+  const R = radioOf(), G = 3000;
+  const items = [[0, "a", 1000], [1000 + G, "b", 1000], [100000, "c", 1000]]; // b 뒤는 방송이 끝나 길게 빔
+  assert.equal(R.at(items, 500), 0);
+  assert.equal(R.at(items, 1500), 0, "a 뒤 쉬는 중은 a 자리");
+  assert.equal(R.at(items, 1000 + G), 1);
+  assert.equal(R.at(items, 1000 + G + 1500), -1, "방송이 끝난 뒤는 쉼이 아님");
+  assert.equal(R.gapAfter(items, 0), G);
+  assert.equal(R.gapAfter(items, 1), 0);
+  assert.equal(R.gapAfter([[0, "a", 1000], [1000, "b", 1000]], 0), 0, "쉼 없이 짠 예전 편성");
 });

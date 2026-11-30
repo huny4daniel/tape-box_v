@@ -1,16 +1,19 @@
 // 라디오 채널 (F-23, ADR-0009): 채널마다 편성표가 시계를 따라 24시간 흐르고, 틀면 지금 방송 중인 곡의 그 지점부터 듣는다.
-// 채널 설정은 Prefs radioCh = { 채널 id: { name, rule, at } }, 편성표는 폰 DB(/api/radio)에 [시작, 곡 id, 길이]로 저장한다.
+// 채널 설정은 Prefs radioCh = { 채널 id: { no(채널 번호), name, rule, hours, at } }, 편성표는 폰 DB(/api/radio)에 [시작, 곡 id, 길이]로 저장한다.
 // 편성을 짜는 일은 조건 규칙(tapes.js)이 있는 여기서 하고, 폰은 「내가 본 끝」에서만 이어 붙여 편성이 하나로 남게 한다.
 // 위쪽(plan·at)은 시험(model_test)에서도 쓰는 순수 함수, 아래쪽은 화면에서만 쓴다 (API·Prefs·라이브러리).
 "use strict";
 const Radio = (() => {
   const HOUR = 3600e3, DAY = 24 * HOUR;
+  const REPEAT = HOUR; // 같은 곡은 이만큼 안에 다시 넣지 않는다 (F-23)
+  const GAP = 3000; // 곡과 곡 사이 쉼 (안내를 켜든 끄든 늘, F-23). 편성에 시각으로 들어가 폰·PC가 같은 때 쉰다
+  const NAME_MAX = 10; // 채널 이름 글자 수 (라디오 그림 안 이름 상자·목록에서 잘리지 않게, F-23.5)
   const AHEAD = 48 * HOUR; // 지금부터 이만큼은 늘 짜여 있게 한다
 
   // 편성 짜기: from부터 until을 넘을 때까지 곡을 잇는다. 순서는 규칙 없이 랜덤 (아래 두 규칙을 지키는 곡 중 아무거나)
   //  candsAt(t): t에 편성할 수 있는 곡 [{ id, d(길이 ms), a: [대표 아티스트, 앨범 아티스트] }] (시간대마다 조건이 다를 수 있다)
-  //  past: 이미 짜인 편성 [[시작, id, 길이]] (24시간 규칙·바로 앞 곡을 따지려고), artistsOf(id): 편성된 곡의 아티스트들, rnd: () => 0~1
-  // 1) 같은 곡은 24시간 안에 다시 넣지 않는다. 맞는 곡이 모두 24시간 안에 나왔을 때만 가장 오래전에 나온 곡부터 (F-23)
+  //  past: 이미 짜인 편성 [[시작, id, 길이]] (반복 금지·바로 앞 곡을 따지려고), artistsOf(id): 편성된 곡의 아티스트들, rnd: () => 0~1
+  // 1) 같은 곡은 1시간(REPEAT) 안에 다시 넣지 않는다. 맞는 곡이 모두 1시간 안에 나왔을 때만 가장 오래전에 나온 곡부터 (F-23)
   // 2) 바로 앞 곡과 대표·앨범 아티스트 중 하나라도 같으면 바로 잇지 않는다. 1)을 지킬 곡이 이것뿐이면 1)이 먼저
   //  nextOn(t): 방송 시간이면 t, 아니면 다음 방송 시작 시각 (없으면 24시간). 끝 시각 전에 시작한 곡은 끝까지 둔다 (F-23.12)
   function plan(candsAt, past, from, until, rnd, artistsOf, nextOn) {
@@ -26,18 +29,18 @@ const Radio = (() => {
       const C = candsAt(t).filter((c) => c.d > 0);
       if (!C.length) break; // 이 시각에 맞는 곡이 없다 (F-23.11)
       const clash = (c) => c.a.some((x) => x && prev.includes(x));
-      const fresh = (c) => seen(c) <= t - DAY;
+      const fresh = (c) => seen(c) <= t - REPEAT;
       let pool = C.filter((c) => fresh(c) && !clash(c));
       if (!pool.length) pool = C.filter(fresh);
       let pick;
       if (pool.length) pick = pool[Math.floor(rnd() * pool.length) % pool.length];
-      else { // 맞는 곡이 모두 24시간 안에 나왔다: 가장 오래전에 나온 곡 (가능하면 앞 곡과 다른 아티스트)
+      else { // 맞는 곡이 모두 1시간 안에 나왔다: 가장 오래전에 나온 곡 (가능하면 앞 곡과 다른 아티스트)
         const ok = C.filter((c) => !clash(c)), P = ok.length ? ok : C;
         pick = P.reduce((b, c) => (seen(c) < seen(b) ? c : b));
       }
       out.push([t, pick.id, pick.d]);
       last.set(pick.id, t); prev = pick.a;
-      t += pick.d;
+      t += pick.d + GAP;
     }
     return out;
   }
@@ -56,12 +59,36 @@ const Radio = (() => {
     };
   }
 
-  // t에 방송 중인 편성의 자리 (없으면 -1). items는 시작 순
+  // 채널 번호 (F-23): 적어 둔 번호는 그대로, 없는 채널(번호가 생기기 전에 만든 것)은 만든 순서로 가장 큰 번호 다음부터.
+  // 폰 재생 서비스(PlaybackService.radioOrder)도 같은 규칙으로 잠금 화면의 채널 넘기기 순서를 정한다
+  // all: { id: { no, at, … } } → [{ id, no, … }] 번호 순
+  function numbered(all) {
+    const L = Object.entries(all || {}).filter(([, c]) => c && c.name).map(([id, c]) => Object.assign({ id }, c));
+    let top = L.reduce((m, c) => (c.no > 0 ? Math.max(m, c.no) : m), 0);
+    L.filter((c) => !(c.no > 0)).sort((a, b) => (a.at || 0) - (b.at || 0)).forEach((c) => (c.no = ++top));
+    return L.sort((a, b) => a.no - b.no || (a.at || 0) - (b.at || 0));
+  }
+  // 번호 순서에서 cur 다음(dir 1)·이전(dir -1) 채널들. 끝에서는 처음으로 돈다 (F-23.15). 넘어갈 수 있는지는 부른 쪽이 본다
+  function around(list, cur, dir) {
+    const n = list.length, i = list.findIndex((c) => c.id === cur);
+    if (!n) return [];
+    const out = [];
+    for (let k = 1; k <= n; k++) { const c = list[(((i < 0 ? (dir > 0 ? -1 : 0) : i) + dir * k) % n + n) % n]; if (c.id !== cur && !out.includes(c)) out.push(c); }
+    return out;
+  }
+
+  // k번째 곡 뒤의 쉼: 다음 곡 시작까지 비는 시간이 쉼 길이쯤이면 그만큼 (방송 시간이 끝나 길게 비는 것은 쉼이 아님, 쉼 없이 짠 예전 편성은 0)
+  function gapAfter(items, k) {
+    const a = items[k], n = items[k + 1]; if (!a || !n) return 0;
+    const g = n[0] - (a[0] + a[2]);
+    return g > 0 && g <= GAP + 500 ? g : 0;
+  }
+  // t에 방송 중인 편성의 자리 (없으면 -1). 곡 뒤 쉬는 동안도 그 곡 자리다. items는 시작 순
   function at(items, t) {
     let lo = 0, hi = items.length - 1;
     while (lo <= hi) {
       const m = (lo + hi) >> 1, [s, , d] = items[m];
-      if (t < s) hi = m - 1; else if (t >= s + d) lo = m + 1; else return m;
+      if (t < s) hi = m - 1; else if (t >= s + d + gapAfter(items, m)) lo = m + 1; else return m;
     }
     return -1;
   }
@@ -69,10 +96,7 @@ const Radio = (() => {
   // ───── 화면에서만 ─────
   let skew = 0; // 폰 시계 - 이 기기 시계. 폰·PC가 같은 지점을 듣게 폰 시계를 따른다 (F-23.8)
   const now = () => Date.now() + skew;
-  const channels = () => {
-    const all = (typeof Prefs !== "undefined" && Prefs.get("radioCh", {})) || {};
-    return Object.entries(all).filter(([, c]) => c && c.name).map(([id, c]) => Object.assign({ id }, c)).sort((a, b) => (a.at || 0) - (b.at || 0));
-  };
+  const channels = () => numbered((typeof Prefs !== "undefined" && Prefs.get("radioCh", {})) || {});
   const channel = (id) => channels().find((c) => c.id === id) || null;
 
   // 대표 아티스트(첫 아티스트)와 앨범 아티스트 (바로 앞 곡과 겹치면 잇지 않는다)
@@ -81,13 +105,20 @@ const Radio = (() => {
     const al = L.albums.get(t.albumKey);
     return [(t._artists || splitArtists(t.artist))[0], al ? splitArtists(al.artist)[0] : null];
   };
+  // 채널 조건에 맞는 곡인지: 편성 조건(조건 테이프와 같은 규칙)을 만족하고, 제외할 장르(rule.exGenres)에는 들지 않는 곡 (F-23.5)
+  // 제외도 화면에 보이는 장르로 판단한다 (장르 칩 조건과 같은 규칙을 그대로 쓴다)
+  function matcher(rule) {
+    const r = rule || {}, ost = ruleOst(), base = ruleMatch(r, ost);
+    const ex = Array.isArray(r.exGenres) && r.exGenres.length ? ruleMatch({ genres: r.exGenres }, ost) : null;
+    return ex ? (t) => base(t) && !ex(t) : base;
+  }
   // 채널의 조건에 맞는 곡. 시각마다 묻지만 같은 조건이면 한 번만 거른다
   function candsAt(ch) {
     const c = channel(ch); if (!c) return () => [];
     let memo = null;
     return () => {
       if (!memo) {
-        const r = c.rule || {}, pass = ruleMatch(r, r.ost ? ruleOst() : null);
+        const pass = matcher(c.rule);
         memo = L.tracks.filter(pass).map((t) => ({ id: t.id, d: t.duration || 0, a: artistsOf(t.id) }));
       }
       return memo;
@@ -101,8 +132,16 @@ const Radio = (() => {
   }
 
   // 지금부터 AHEAD만큼 짜여 있게 한다. 하루 전부터의 편성을 돌려준다 (같은 곡 간격·지금 곡 찾기에 쓴다)
+  const gapFixed = new Set(); // 쉼 없이 짠 예전 편성을 한 번 다시 짠 채널
   async function ensure(ch) {
     let t = now(), r = await fetchAir(ch, t - DAY, t + AHEAD);
+    if (!gapFixed.has(ch)) { // 쉼(GAP)을 넣기 전에 짠 편성: 지금 곡 다음부터 지우고 쉼을 넣어 다시 짠다
+      gapFixed.add(ch);
+      const I = r.items, i = Math.max(0, at(I, t));
+      for (let k = i; k + 1 < I.length; k++) {
+        if (I[k + 1][0] === I[k][0] + I[k][2]) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); break; }
+      }
+    }
     for (let tries = 0; r.end < now() + AHEAD && tries < 3; tries++) {
       t = now();
       const c = channel(ch), start = Math.max(r.end, t);
@@ -115,10 +154,13 @@ const Radio = (() => {
   }
 
   // 지금 방송 중인 곡과 그 지점: { items(지금 곡부터), pos }. 편성이 없으면 null
+  // 곡 뒤 쉬는 중이면 다음 곡부터, 몇 ms 뒤에 시작하는지(wait)와 함께
   async function live(ch) {
     const items = await ensure(ch), t = now(), i = at(items, t);
     if (i < 0) return null;
-    return { items: items.slice(i), pos: Math.max(0, t - items[i][0]) };
+    const pos = Math.max(0, t - items[i][0]);
+    if (pos >= items[i][2]) return items[i + 1] ? { items: items.slice(i + 1), pos: 0, wait: Math.max(0, items[i + 1][0] - t) } : null;
+    return { items: items.slice(i), pos };
   }
 
   // 라디오 탭: 채널마다 지금 나오는 곡 id
@@ -127,12 +169,51 @@ const Radio = (() => {
     return i < 0 ? null : items[i][1];
   }
 
-  // hours: { from, to } 방송 시간 (없으면 24시간, F-23.12)
-  function create(name, rule, hours) {
-    const id = "r" + Date.now().toString(36);
-    Prefs.set({ radioCh: { [id]: Object.assign({ name, rule, at: Date.now() }, hours ? { hours } : {}) } });
+  // 채널을 한눈에: 방송 시간 「18:00 ~ 02:00」·「00:00 ~ 24:00」(하루 종일), 장르 조건 「록/메탈 · 재즈」 (장르를 걸지 않았으면 「모든 장르」)
+  const hh = (n) => String(n).padStart(2, "0") + ":00";
+  const hoursText = (h) => (h && +h.from !== +h.to ? `${hh(+h.from)} ~ ${hh(+h.to)}` : "00:00 ~ 24:00");
+  const genreText = (c) => { const g = (c.rule && c.rule.genres) || []; return g.length ? g.join(" · ") : c.rule && c.rule.ost ? "OST" : "모든 장르"; };
+  // 번호판 색(색상환 각도 0~359): 채널을 만들 때 무작위로 정해 두고, 그 전에 만든 채널은 id로 늘 같은 색
+  const hue = (c) => { if (c && c.hue >= 0) return c.hue; let h = 0; for (const ch of String((c && c.id) || "")) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+  const plate = (c, cls, noView) => `<span class="ch-plate${cls ? " " + cls : ""}" style="--h:${hue(c)}"><small>CH</small><b${noView ? ` id="${noView}"` : ""}>${c.no}</b></span>`;
+  // 그 번호를 이미 쓰는 채널 (except 채널은 빼고). 없으면 null
+  const taken = (no, except) => channels().find((c) => c.no === no && c.id !== except) || null;
+  const nextNo = () => channels().reduce((m, c) => Math.max(m, c.no), 0) + 1;
+
+  // hours: { from, to } 방송 시간 (없으면 24시간, F-23.12), no: 채널 번호 (없으면 가장 큰 번호 다음, F-23.5)
+  function create(name, rule, hours, no, h) {
+    const id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // 같은 때 만들어도 겹치지 않게
+    Prefs.set({ radioCh: { [id]: Object.assign({ no: no || nextNo(), name, rule, at: Date.now(), hue: h >= 0 ? h : Math.floor(Math.random() * 360) }, hours ? { hours } : {}) } });
     return id;
   }
 
-  return { HOUR, DAY, AHEAD, plan, onAirFrom, at, now, channels, channel, ensure, live, onAir, create };
+  // 채널 고치기 (F-23.5). 조건·방송 시간이 바뀌면 지금 곡은 끝까지 두고 그다음 편성을 지운다 → 다음에 볼 때 새 조건으로 이어 짠다 (F-23.10)
+  async function update(id, patch) {
+    const c = channel(id); if (!c) return false;
+    const next = Object.assign({}, c, patch); delete next.id;
+    if ("hours" in patch && !patch.hours) delete next.hours; // 24시간 방송으로 바꿈
+    const replan = JSON.stringify([c.rule, c.hours || null]) !== JSON.stringify([next.rule, next.hours || null]);
+    Prefs.set({ radioCh: { [id]: next } });
+    if (replan) {
+      const t = now(), r = await fetchAir(id, t - DAY, t + AHEAD), i = at(r.items, t);
+      await API.radioCut(id, i < 0 ? t : r.items[i][0] + r.items[i][2]);
+    }
+    return replan;
+  }
+
+  // 채널 지우기: 설정과 편성표를 함께 지운다
+  async function remove(id) {
+    Prefs.set({ radioCh: { [id]: null } });
+    await API.radioCut(id, 0);
+  }
+
+  // 지금 틀 수 있는 채널 중 cur 다음·이전 (방송 시간이 아니거나 틀 곡이 없는 채널은 건너뜀, F-23.15). 없으면 null
+  async function step(cur, dir) {
+    for (const c of around(channels(), cur, dir)) {
+      try { if (await live(c.id)) return c.id; } catch (e) { /* 이 채널은 읽지 못했다 → 다음 채널 */ }
+    }
+    return null;
+  }
+
+  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, at, gapAfter, numbered, around, now, channels, channel, ensure, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
 })();

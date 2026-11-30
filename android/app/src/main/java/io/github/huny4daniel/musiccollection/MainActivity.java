@@ -225,6 +225,7 @@ public class MainActivity extends ComponentActivity {
             int rm = c.getRepeatMode();
             o.put("repeat", rm == Player.REPEAT_MODE_ONE ? "one" : rm == Player.REPEAT_MODE_ALL ? "all" : "off");
             o.put("shuffle", Shuffle.on(MainActivity.this));
+            o.put("radio", getSharedPreferences("playback", MODE_PRIVATE).getString(PlaybackService.K_RADIO, "")); // 잠금 화면에서 넘긴 채널 (F-23.15)
             JSONArray ids = new JSONArray();
             for (int i = 0; i < c.getMediaItemCount(); i++) ids.put(c.getMediaItemAt(i).mediaId);
             JSONObject full = new JSONObject(o.toString()).put("ids", ids).put("orig", new JSONArray(Shuffle.orig(MainActivity.this)));

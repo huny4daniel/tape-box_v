@@ -123,6 +123,7 @@ document.addEventListener("click", (e) => {
         P.playRadio(a.dataset.ch).then((ok) => { if (!ok) toast("지금은 이 채널을 들을 수 없어요"); else rerender(true); }).catch((err) => toast("채널을 틀지 못했어요: " + err.message));
         return;
       case "radio-new": radioModal(); return;
+      case "radio-edit": radioModal(a.dataset.ch); return;
       case "mixex-add": mixExcludeModal(); return;
       case "mixex-edit": mixExcludeModal(+a.dataset.i); return;
       case "mixex-del": mixExcludeRemove(+a.dataset.i); return;
@@ -405,6 +406,12 @@ const touchUp = (e) => {
 };
 document.addEventListener("touchend", touchUp, { passive: false });
 document.addEventListener("touchcancel", touchUp);
+// 대기열(오른쪽 패널·재생 화면) 곡: PC에서 오른쪽 클릭하면 곡 메뉴 (폰의 길게 누르기는 순서 바꾸기 손잡이와 겹쳐 쓰지 않는다)
+U.onContext(document, ".q-row[data-q]", (el, x, y, touch) => {
+  if (touch) return;
+  const k = +el.dataset.q, id = P.queue[k]; if (!id) return;
+  trackMenu(id, x, y, { np: !!el.closest("#fullplayer"), q: k });
+});
 U.onContext(document, ".row[data-id], .card[data-id]", (el, x, y, touch) => {
   if (el.closest(".add-finder") || el.closest("#fullplayer")) return;
   const lst = el.closest("[data-list]");

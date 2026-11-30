@@ -9,7 +9,7 @@
   - `js/player.js`: 대기열·셔플. 소리는 폰에서는 Media3(NativeEngine), PC에서는 `<audio>`(WebEngine)가 낸다
   - `js/ost.js`: 앨범 제목으로 드라마·영화 OST 앨범을 가려내고(「OST」·「Soundtrack」·「Original … Score」·「from the … Series/Film」 등, 작품 표시 없는 커버는 제외) 같은 작품의 Part·시즌을 하나로 묶는다. 표시 없는 앨범도 작품 이름이 같으면 함께 묶고, 설정 「OST 모드」의 「OST 앨범 고르기」(폰 DB `ostForce`)로 직접 넣고 뺀 것이 규칙보다 앞선다. Vol·Part 번호는 OST 표시 앞이면 작품 이름(속편), 뒤면 그 작품의 몇 번째 앨범으로 본다. 장르 「OST」와 설정의 「OST 모드」(앨범 목록 맨 위 작품 묶음)가 쓴다
   - `js/app.js`: 화면 전체 (홈, 나의 컬렉션, 앨범·아티스트, 소장품 카드, 재생목록, 검색, 가사·대기열)
-  - `js/radio.js`: 라디오 채널 (F-23, ADR-0009). 설정에서 만든 채널의 조건에 맞는 곡을 랜덤하게 편성해 폰 DB(`radio_air`)에 이어 붙이고(24시간 안 같은 곡 없음, 앞 곡과 아티스트 겹침 없음, 방송 시간), 틀면 시계를 따라 흐르는 편성의 지금 곡을 그 지점부터 듣는다. 폰에서는 재생 서비스(`PlaybackService`)가 폰 DB의 편성으로 지점을 맞춘다
+  - `js/radio.js`: 라디오 채널 (F-23, ADR-0009). 설정에서 만든 채널의 조건에 맞는 곡을 랜덤하게 편성해 폰 DB(`radio_air`)에 이어 붙이고(1시간 안 같은 곡 없음, 앞 곡과 아티스트 겹침 없음, 곡 사이 3초 쉼, 방송 시간), 틀면 시계를 따라 흐르는 편성의 지금 곡을 그 지점부터 듣는다. 채널은 번호 순으로 이전·다음 넘기기. 폰에서는 재생 서비스(`PlaybackService`)가 폰 DB의 편성으로 지점을 맞추고, 잠금 화면·알림의 채널 넘기기와 표시(채널 이름·라디오 그림 `res/drawable-nodpi/radio_art.png`, `tools/icon/make_radio_art.py`로 만듦)도 맡는다
   - `js/mini.js`: PC 미니 재생바. 본 창은 재생 화면 왼쪽 영역(카세트·제목·음량·재생 위치·단추)의 모습과 상태를 보내고 조작을 받는다. 미니 창(`?mini=1`)은 재생기 없이 그것을 그리고 누른 것을 돌려보낸다 (ADR-0008)
 - `pc/tape_player.py`: PC 프로그램 「테이프 박스」 (pywebview). 같은 Wi-Fi에서 폰을 찾아 폰이 내려주는 화면을 창으로 띄운다
   - `pc/lyricsync.py`: 싱크 가사 생성기의 설치·실행 관리. 고른 폴더 아래 `TapeBox-LyricSync`에 uv로 Python·PyTorch·모델을 따로 받는다 (exe에는 넣지 않음)

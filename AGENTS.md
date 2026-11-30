@@ -75,12 +75,16 @@
 
 에이전트가 같은 실수를 두 번 하거나, 비직관적인 환경 문제를 발견하면 즉시 한 줄로 추가한다. 형식: `틀린 방법 → 올바른 방법 (이유)`
 
-- 이 PC에서 `./gradlew` 실행 시 "SDK location not found" → `ANDROID_HOME="$LOCALAPPDATA/Android/Sdk"`를 붙이거나 `android/local.properties`에 `sdk.dir` 지정 (local.properties는 커밋하지 않음)
+- 이 PC에서 `./gradlew` 실행 시 "SDK location not found" → `ANDROID_HOME="$LOCALAPPDATA/Android/Sdk"`를 붙이거나 `android/local.properties`에 `sdk.dir` 지정 (local.properties는 커밋하지 않음). 노트북은 SDK가 `C:/DevTools/Android/Sdk`
+- 노트북에서 `./gradlew`가 "What went wrong: 25.0.5"로 실패 → 기본 `JAVA_HOME`이 JDK 25라 Gradle 8.11이 못 읽는다. `JAVA_HOME=/c/DevTools/Java/zulu17.70.111-ca-jdk17.0.21-win_x64`를 붙인다
+- 빌드 도중 끊긴 뒤 "Unexpected lock protocol found in lock file" → `./gradlew --stop` 후 `android/.gradle` 안의 0으로 채워진 `.lock`(또는 그 폴더)을 지운다 (캐시라 다시 만들어짐)
+- 다른 PC에서 빌드한 디버그 앱 위에 `adb install -r` → `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (PC마다 디버그 서명 키가 다름). 지우고 깔면 디버그 앱 데이터가 사라지니 사람에게 먼저 묻는다
 - 화면(`js/`·`css/`)을 고친 뒤 `python pc/tape_player.py`로 PC 창에서 확인 → PC 창 화면은 폰 앱이 내려주는 파일이라 예전 화면이 뜬다. 폰을 USB로 잇고 `dev.bat`(개발 서버) + `python pc/tape_player.py --debug`(디버그 앱에 붙음)로 보거나, 폰 앱을 새로 빌드해 설치한다
 - pywebview 창을 작업 표시줄에서 빼려고 WinForms `ShowInTaskbar`를 바꿈 → 창 핸들이 새로 만들어져 WebView2 화면이 그려지지 않는다. 띄우기 전에 창 속성 `WS_EX_TOOLWINDOW`만 바꾼다 (`pc/tape_player.py` `_tool_window`)
 - playwright `pg.evaluate("A; B = () => …")`처럼 문자열의 마지막 값이 함수 → playwright가 그 함수를 바로 실행한다. 여러 문장은 `"() => { …; }"`로 감싼다
 - 시험(ui_smoke·sync_test)의 가짜 음원은 blob 주소라 다시 열 때(`?r=` 붙임) 소리가 나지 않는다 → 끊김·재연결 시험은 소리(`audio.paused`)만 보지 말고 `P.local._want`처럼 재생할 생각인지도 본다. 고치기 전 코드로 시험이 실패하는지 꼭 확인한다
 - 무선 디버깅 폰이 `adb devices`에 두 줄(IP:포트, adb-…_tcp)로 잡혀 "more than one device" → `adb -s <IP:포트> install …`
+- 무선 디버깅 폰을 `IP:포트` 모양으로만 찾음 → 이름(`adb-…_adb-tls-connect._tcp`) 한 줄로만 잡힐 때도 있다. `adb devices`에서 상태가 `device`인 첫 칸을 그대로 `-s`에 넘긴다
 - 연결·동기화 기능의 spec·계획을 정상 경로만 씀 → 끊김·다시 연결 동안 무엇을 보여 주고 막는지도 시나리오로 함께 정한다 (F-14.4·F-15.4가 하루에 세 번 바뀜)
 - 소리·느낌이 중요한 기능을 바로 다 만듦 → 작은 시험판으로 먼저 들어 보게 하고 사람 판단을 받는다 (F-21은 다 만든 뒤 취소)
 - Bash 도구에서 `python - <<'EOF'`로 백틱·따옴표가 많은 JS 문자열을 고치는 스크립트를 넘김 → "unexpected EOF"로 통째로 실패한다. 스크립트를 스크래치 폴더에 파일로 써서 `python 파일`로 실행한다

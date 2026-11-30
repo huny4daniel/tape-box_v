@@ -11,9 +11,15 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.ConcatenatingMediaSource2;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.SilenceMediaSource;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 
@@ -24,6 +30,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -54,6 +61,9 @@ public class PlaybackService extends MediaSessionService {
     static final String K_RADIO = "radio"; // 듣는 채널 id (""면 라디오가 아님)
     private final List<long[]> air = new ArrayList<>(); // 대기열 곡마다 [편성 시작, 길이]
     private static final long RADIO_SLACK = 1500, RADIO_LOAD = 6 * 3600_000L;
+    private static final long RADIO_GAP = 3000; // 곡과 곡 사이 쉼 (js/radio.js GAP과 같음, F-23)
+    private DefaultMediaSourceFactory radioSources;
+    private JSONObject radioMeta; // 잠금 화면에서 채널을 넘겼다 → 다음 상태 알림에 실어 PC 화면도 그 채널을 보이게
 
     @Override public void onCreate() {
         super.onCreate();
@@ -64,9 +74,33 @@ public class PlaybackService extends MediaSessionService {
                 .setWakeMode(C.WAKE_MODE_LOCAL)
                 .build();
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        session = new MediaSession.Builder(this, player)
+        // 잠금 화면·알림의 이전·다음: 라디오를 듣는 동안은 채널 넘기기 (F-23.15). 그 밖에는 그대로
+        Player forSession = new ForwardingPlayer(player) {
+            @Override public void seekToNext() { if (radio()) radioStep(1); else super.seekToNext(); }
+            @Override public void seekToNextMediaItem() { if (radio()) radioStep(1); else super.seekToNextMediaItem(); }
+            @Override public void seekToPrevious() { if (radio()) radioStep(-1); else super.seekToPrevious(); }
+            @Override public void seekToPreviousMediaItem() { if (radio()) radioStep(-1); else super.seekToPreviousMediaItem(); }
+            // 라디오는 편성 시각을 따르므로 재생 위치를 옮길 수 없다 (F-23.3). 아래 radioCommands가 막대도 감춘다
+            @Override public void seekTo(long ms) { if (!radio()) super.seekTo(ms); }
+            @Override public void seekTo(int i, long ms) { if (!radio()) super.seekTo(i, ms); }
+            // 시스템 재생 패널에는 곡 대신 채널: 제목은 채널 이름, 아래 줄은 채널의 대표 장르(곡·아티스트 없음), 그림은 앨범아트 대신 라디오 (F-23.18)
+            // 곡 길이를 모른다고 알려 재생 시간 막대·숫자도 그리지 않게 한다 (편성 시각을 따르므로 곡 안의 위치는 의미가 없다)
+            @Override public long getDuration() { return radio() ? C.TIME_UNSET : super.getDuration(); }
+            @Override public long getContentDuration() { return radio() ? C.TIME_UNSET : super.getContentDuration(); }
+            @NonNull @Override public MediaMetadata getMediaMetadata() {
+                MediaMetadata m = super.getMediaMetadata();
+                return radio() ? radioMetadata(m) : m;
+            }
+        };
+        session = new MediaSession.Builder(this, forSession)
                 .setSessionActivity(open)
                 .setCallback(new MediaSession.Callback() {
+                    // 알림·잠금 화면(시스템 재생 패널)이 붙을 때: 라디오면 재생 위치 막대를 빼고 허락한다
+                    @NonNull @Override
+                    public MediaSession.ConnectionResult onConnect(@NonNull MediaSession s, @NonNull MediaSession.ControllerInfo c) {
+                        if (!s.isMediaNotificationController(c)) return MediaSession.Callback.super.onConnect(s, c);
+                        return new MediaSession.ConnectionResult.AcceptedResultBuilder(s).setAvailablePlayerCommands(panelCommands()).build();
+                    }
                     // 화면은 곡 id만 보내므로 여기서 파일 주소·표시 정보를 채운다
                     @NonNull @Override
                     public ListenableFuture<List<MediaItem>> onAddMediaItems(@NonNull MediaSession s, @NonNull MediaSession.ControllerInfo c, @NonNull List<MediaItem> items) {
@@ -116,12 +150,117 @@ public class PlaybackService extends MediaSessionService {
             }
             @Override public void onEvents(@NonNull Player p, @NonNull Player.Events ev) { publishNow(); }
         });
+        // 라디오가 켜지고 꺼질 때(화면·PC·잠금 화면 어디서든 K_RADIO가 바뀜) 시스템 재생 패널의 단추를 다시 정한다
+        prefs.registerOnSharedPreferenceChangeListener(radioPrefs);
+        h.post(this::radioCommands); // 라디오를 듣던 채로 서비스가 다시 떴을 때
         self = this;
         h.postDelayed(tick, 5000);
         restoreQueue();
     }
 
     boolean radio() { return !prefs.getString(K_RADIO, "").isEmpty(); }
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener radioPrefs = (sp, k) -> { if (K_RADIO.equals(k)) h.post(this::radioCommands); };
+
+    /** 시스템 재생 패널에 허락하는 조작: 라디오면 재생 위치 옮기기를 뺀다 (이전·다음은 채널 넘기기로 남김) */
+    private Player.Commands panelCommands() {
+        Player.Commands all = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS;
+        return radio() ? all.buildUpon().remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM).build() : all;
+    }
+
+    private String radioTitle = "", radioGenre = ""; // 시스템 재생 패널에 보일 채널 이름 (라디오가 켜지고 꺼질 때·채널을 넘길 때 다시 읽는다)
+    private byte[] radioArt;
+
+    private MediaMetadata radioMetadata(MediaMetadata m) {
+        if (radioArt == null) {
+            try (java.io.InputStream in = getResources().openRawResource(R.drawable.radio_art)) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                radioArt = out.toByteArray();
+            } catch (java.io.IOException e) { radioArt = new byte[0]; }
+        }
+        MediaMetadata.Builder b = m.buildUpon().setTitle(radioTitle.isEmpty() ? "라디오" : radioTitle).setDisplayTitle(null).setSubtitle(null).setDescription(null)
+                .setArtist(radioGenre.isEmpty() ? null : radioGenre).setAlbumTitle(null).setAlbumArtist(null).setArtworkUri(null).setDurationMs(null);
+        if (radioArt.length > 0) b.setArtworkData(radioArt, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+        return b.build();
+    }
+
+    private void readRadioTitle() {
+        String cur = prefs.getString(K_RADIO, "");
+        radioTitle = ""; radioGenre = "";
+        if (cur.isEmpty()) return;
+        JSONObject all = App.get().db.prefs().optJSONObject("radioCh");
+        for (String[] c : radioOrder(all)) if (c[0].equals(cur)) radioTitle = c[1];
+        JSONObject ch = all == null ? null : all.optJSONObject(cur);
+        radioGenre = genreText(ch == null ? null : ch.optJSONObject("rule"));
+    }
+
+    /** 채널의 대표 장르: 장르 조건 「록/메탈 · 재즈」, 없으면 OST만이면 「OST」, 그 밖엔 「모든 장르」 (js/radio.js genreText와 같은 규칙) */
+    static String genreText(@Nullable JSONObject rule) {
+        JSONArray g = rule == null ? null : rule.optJSONArray("genres");
+        if (g != null && g.length() > 0) {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < g.length(); i++) { if (i > 0) b.append(" · "); b.append(g.optString(i)); }
+            return b.toString();
+        }
+        return rule != null && rule.optBoolean("ost", false) ? "OST" : "모든 장르";
+    }
+
+    private void radioCommands() {
+        if (session == null) return;
+        readRadioTitle();
+        MediaSession.ControllerInfo c = session.getMediaNotificationControllerInfo();
+        if (c != null) session.setAvailableCommands(c, MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS, panelCommands());
+    }
+
+    /**
+     * 채널 번호 순서 (js/radio.js numbered와 같은 규칙): 적어 둔 번호, 없으면 만든 순서로 가장 큰 번호 다음부터.
+     * 돌려주는 것: [id, 이름, 번호] 번호 순
+     */
+    static List<String[]> radioOrder(JSONObject all) {
+        List<Object[]> L = new ArrayList<>();
+        int top = 0;
+        if (all != null) for (Iterator<String> it = all.keys(); it.hasNext(); ) {
+            String id = it.next();
+            JSONObject c = all.optJSONObject(id);
+            if (c == null || c.optString("name").isEmpty()) continue;
+            int no = c.optInt("no", 0);
+            if (no > 0) top = Math.max(top, no);
+            L.add(new Object[]{id, c.optString("name"), no, c.optLong("at", 0)});
+        }
+        List<Object[]> none = new ArrayList<>();
+        for (Object[] c : L) if ((int) c[2] <= 0) none.add(c);
+        none.sort((a, b) -> Long.compare((long) a[3], (long) b[3]));
+        for (Object[] c : none) c[2] = ++top;
+        L.sort((a, b) -> (int) a[2] != (int) b[2] ? Integer.compare((int) a[2], (int) b[2]) : Long.compare((long) a[3], (long) b[3]));
+        List<String[]> out = new ArrayList<>();
+        for (Object[] c : L) out.add(new String[]{(String) c[0], (String) c[1], String.valueOf(c[2])});
+        return out;
+    }
+
+    /** 다음(1)·이전(-1) 채널로. 끝에서는 처음으로 돌고, 지금 방송 중인 곡이 없는 채널(방송 시간이 아님·편성 없음)은 건너뛴다 */
+    void radioStep(int dir) {
+        String cur = prefs.getString(K_RADIO, "");
+        List<String[]> L = radioOrder(App.get().db.prefs().optJSONObject("radioCh"));
+        int n = L.size(), i = -1;
+        for (int k = 0; k < n; k++) if (L.get(k)[0].equals(cur)) i = k;
+        long now = System.currentTimeMillis();
+        int base = i >= 0 ? i : dir > 0 ? -1 : n; // 듣던 채널이 지워졌으면 처음(다음)·끝(이전)부터
+        for (int k = 1; k <= n; k++) {
+            String[] c = L.get(((base + dir * k) % n + n) % n);
+            if (c[0].equals(cur)) continue;
+            JSONArray r = App.get().db.radioRange(c[0], now, now + 1);
+            JSONArray it = r.optJSONArray(0);
+            if (it == null || it.optLong(0) > now || App.get().library.toMediaItem(it.optString(1)) == null) continue;
+            prefs.edit().putString(K_RADIO, c[0]).commit();
+            try { radioMeta = new JSONObject().put("ctx", new JSONObject().put("type", "radio").put("id", c[0]).put("name", c[1])).put("shuffle", false); } catch (Exception ignored) {}
+            player.play();
+            radioSync(true);
+            publishNow();
+            return;
+        }
+    }
 
     /** 화면에서 채널을 틀었다 (편성은 화면이 미리 짜 둠) → 지금 방송 지점으로 */
     static void radioKick() {
@@ -135,6 +274,7 @@ public class PlaybackService extends MediaSessionService {
      */
     void radioSync(boolean force) {
         if (player == null || !radio() || !player.getPlayWhenReady()) return;
+        if (force) readRadioTitle(); // 채널을 넘기면 대기열보다 먼저 패널 제목을 바꿔 둔다
         long now = System.currentTimeMillis();
         int i = player.getCurrentMediaItemIndex(), n = player.getMediaItemCount();
         if (!force && n == air.size() && i >= 0 && i < n && n - i > 2) {
@@ -142,22 +282,34 @@ public class PlaybackService extends MediaSessionService {
             long want = now - a[0];
             if (want >= 0 && want < a[1] && Math.abs(player.getCurrentPosition() - want) <= RADIO_SLACK) return; // 맞다
         }
-        JSONArray r = App.get().db.radioRange(prefs.getString(K_RADIO, ""), now, now + RADIO_LOAD);
-        List<MediaItem> list = new ArrayList<>();
+        // 방금 끝나 쉬는 중인 곡도 읽으려고 조금 앞에서부터
+        JSONArray r = App.get().db.radioRange(prefs.getString(K_RADIO, ""), now - RADIO_GAP - 2000, now + RADIO_LOAD);
+        int n0 = r.length();
+        long[] st = new long[n0], du = new long[n0];
+        for (int k = 0; k < n0; k++) { JSONArray it = r.optJSONArray(k); st[k] = it == null ? 0 : it.optLong(0); du[k] = it == null ? 0 : it.optLong(2); }
+        if (radioSources == null) radioSources = new DefaultMediaSourceFactory(this);
+        List<MediaSource> list = new ArrayList<>();
         air.clear();
-        for (int k = 0; k < r.length(); k++) {
+        for (int k = 0; k < n0; k++) {
+            // 곡 뒤 쉼: 다음 곡 시작까지 비는 시간이 쉼 길이쯤이면 그만큼 (방송 시간이 끝나 길게 비는 것·쉼 없이 짠 예전 편성은 0)
+            long gap = k + 1 < n0 ? st[k + 1] - (st[k] + du[k]) : 0;
+            if (gap <= 0 || gap > RADIO_GAP + 500) gap = 0;
+            if (st[k] + du[k] + gap <= now) continue; // 이미 지나간 곡
             JSONArray it = r.optJSONArray(k);
             MediaItem m = it == null ? null : App.get().library.toMediaItem(it.optString(1));
             if (m == null) continue; // 파일이 없어진 곡은 건너뛴다
-            list.add(m);
-            air.add(new long[]{it.optLong(0), it.optLong(2)});
+            MediaSource song = radioSources.createMediaSource(m);
+            // 곡 끝에 소리 없는 쉼을 붙여 한 곡으로: 쉬는 동안도 재생 중이라 화면·알림이 멈춤으로 바뀌지 않는다
+            list.add(gap == 0 ? song : new ConcatenatingMediaSource2.Builder().setMediaItem(m)
+                    .add(song, du[k]).add(new SilenceMediaSource(gap * 1000), gap).build());
+            air.add(new long[]{st[k], du[k] + gap});
         }
         if (list.isEmpty() || air.get(0)[0] > now) { // 방송 시간이 아니다 (또는 편성이 없다)
             player.pause();
             return;
         }
         player.setRepeatMode(Player.REPEAT_MODE_OFF);
-        player.setMediaItems(list, 0, Math.max(0, now - air.get(0)[0]));
+        player.setMediaSources(list, 0, Math.max(0, now - air.get(0)[0]));
         player.prepare();
     }
 
@@ -176,6 +328,7 @@ public class PlaybackService extends MediaSessionService {
                     .put("playing", player.getPlayWhenReady() && st != Player.STATE_ENDED && st != Player.STATE_IDLE)
                     .put("dur", d == C.TIME_UNSET ? 0 : d)
                     .put("repeat", rm == Player.REPEAT_MODE_ONE ? "one" : rm == Player.REPEAT_MODE_ALL ? "all" : "off");
+            if (radioMeta != null) { b.put("meta", radioMeta); radioMeta = null; }
             App.get().now.publish(NowSync.PHONE, b);
         } catch (Exception ignored) {}
     }
@@ -414,6 +567,7 @@ public class PlaybackService extends MediaSessionService {
 
     @Override public void onDestroy() {
         self = null;
+        if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(radioPrefs);
         h.removeCallbacks(tick);
         h.removeCallbacks(xfTick);
         dropTail();

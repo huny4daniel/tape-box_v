@@ -9,9 +9,10 @@ function renderBar() {
   const t = P.current;
   document.body.classList.toggle("no-bar", !t); // 고른 곡이 없으면 아래 재생바를 숨기고 그 자리를 화면에 돌려준다
   if (!t) { bar.innerHTML = ""; return; }
-  const playIc = P.playing ? "ic-pause" : "ic-play";
+  const playIc = P.playing ? "ic-pause" : "ic-play", rc = P.radio && Radio.channel(P.radio);
+  // 라디오: 앨범아트 대신 채널 번호판, 곡·아티스트는 감추고 채널 이름만 (css: html.radio-on #playerbar)
   bar.innerHTML = `
-    <div class="pb-now" data-act="open-full">${art(t, 120)}<div><span class="radio-tag"><i class="ic ic-radio"></i><em></em></span><b><a href="#/track/${encodeURIComponent(t.id)}" data-stop>${esc(t.title)}</a></b><span>${artistLinks(t)}</span></div>
+    <div class="pb-now" data-act="open-full">${rc ? Radio.plate(rc) : art(t, 120)}<div><span class="pb-radio-kicker"><i class="ic ic-radio"></i>라디오</span><span class="radio-tag"><i class="ic ic-radio"></i><em></em></span><b><a href="#/track/${encodeURIComponent(t.id)}" data-stop>${esc(t.title)}</a></b><span>${artistLinks(t)}</span></div>
       <button class="icon-btn fav${t.fav ? " on" : ""}" data-act="fav" data-id="${esc(t.id)}"><i class="ic ${t.fav ? "ic-heart-fill" : "ic-heart"}"></i></button></div>
     <div class="pb-center">
       <div class="pb-ctrl">
@@ -40,7 +41,8 @@ function renderBar() {
   if (vol) bindRange(vol, () => P.volume, (f) => (P.volume = f), (f) => (P.volume = f));
   updateTime();
   radioLook();
-  if (isMobile()) U.tintFrom(API.artUrl(t.albumKey, 64), t.albumKey + t.album).then((c) => { const [h, s] = c.split(" "); bar.style.setProperty("--mini", `${h} ${s} 20%`); });
+  const barTint = (c) => { const [h, s] = c.split(" "); bar.style.setProperty("--mini", `${h} ${s} 20%`); };
+  if (isMobile()) { if (rc) barTint(RADIO_TINT); else U.tintFrom(API.artUrl(t.albumKey, 64), t.albumKey + t.album).then((c) => { if (!P.radio) barTint(c); }); }
 }
 // 라디오를 듣는 동안 (F-23.3): 곡 정보와 재생 시점 숫자, 재생·멈춤 단추만. 멈추면 곡 정보도 숨기고 채널만 (F-23.2).
 // 화면 한 벌(재생바·재생 화면·PC 미니)을 그대로 두고 html의 표시로 감춘다 (css: html.radio-on)
@@ -48,7 +50,7 @@ function radioLook() {
   const ch = typeof P !== "undefined" && P ? P.radio : null, c = ch && Radio.channel(ch);
   document.documentElement.classList.toggle("radio-on", !!ch);
   document.documentElement.classList.toggle("radio-paused", !!ch && !P.playing);
-  $$(".radio-tag em").forEach((e) => (e.textContent = c ? (P.playing ? c.name : `${c.name} · 소리를 껐어요. 다시 틀면 지금 방송부터`) : ""));
+  $$(".radio-tag em").forEach((e) => (e.textContent = c ? (P.playing ? c.name : `${c.name} · 라디오 꺼짐`) : ""));
 }
 // 칸보다 긴 제목은 천천히 흘려 보여 준다 (양 끝에서 잠깐 멈췄다가 되돌아온다)
 function marquee(box) {
@@ -246,15 +248,47 @@ let shelfBox = null;     // 선반에서 열어 본 상자 (null이면 맨 바�
 function openFull() { if (!P.current && !npEjected) return; fp.hidden = false; npId = null; renderFull(); }
 function closeFull() { fp.classList.remove("q-open"); fp.hidden = true; fp.innerHTML = ""; npId = null; npEjected = false; }
 // 재생 화면의 배경과 왼쪽 영역(카세트·제목·음량·재생 위치·단추). PC 미니 재생바(js/mini.js)도 같은 것을 받아 그린다
-const npBgHtml = (t) => { const bg = t.albumKey ? API.artUrl(t.albumKey, 96) : ""; return `<div class="np-bg" style="${U.phStyle(t.albumKey + t.album)}">${bg ? `<img alt="" src="${esc(bg)}" onerror="this.remove()">` : ""}</div>`; };
+// 라디오를 듣는 동안은 곡마다 바뀌는 앨범아트 배경·색 대신 늘 같은 나무빛 배경 (재생 화면·재생바·PC 미니, F-23.16)
+const RADIO_TINT = "28 30% 20%";
+const npBgHtml = (t) => { const bg = t.albumKey && !(P && P.radio) ? API.artUrl(t.albumKey, 96) : ""; return `<div class="np-bg" style="${U.phStyle(t.albumKey + t.album)}">${bg ? `<img alt="" src="${esc(bg)}" onerror="this.remove()">` : ""}</div>`; };
+// 라디오를 듣는 동안은 카세트 대신 빈티지 탁상 라디오 (F-23.16): 눈금판 가운데 바늘이 지금 채널을 가리키고,
+// 왼쪽 끝은 바로 이전 채널, 오른쪽 끝은 바로 다음 채널 번호 (채널이 하나면 가운데만). 손잡이 두 개는 채널 이전·다음
+function dialMarks(cur) {
+  const list = Radio.channels(), c = list.find((x) => x.id === cur);
+  const prev = Radio.around(list, cur, -1)[0], next = Radio.around(list, cur, 1)[0];
+  return [prev && [prev, 10, "prev"], c && [c, 50, "cur"], next && [next, 90, "next"]].filter(Boolean);
+}
+let npNeedle = null; // 마지막으로 그린 바늘 자리 (채널을 넘기면 거기서 새 자리로 움직인다)
+function channelListHtml() {
+  return `<div class="np-chs"><div class="np-chs-head">채널</div>${Radio.channels().map((c) => `<button class="np-ch${c.id === P.radio ? " on" : ""}" data-act="radio-play" data-ch="${esc(c.id)}">
+      ${Radio.plate(c)}<span class="np-ch-txt"><b>${esc(c.name)}</b><small>${esc(Radio.genreText(c))} · ${Radio.hoursText(c.hours)}</small></span>${c.id === P.radio ? `<em>듣는 중</em>` : ""}</button>`).join("")}</div>`;
+}
+// mini: 홈 맨 위 그림 (손잡이는 단추가 아니라 그림만, F-23.17)
+function radioSetHtml(mini) {
+  const t = P.current, c = Radio.channel(P.radio) || { no: "", name: "" }, x = 50;
+  const knob = (act, title) => (mini ? `<i class="rs-knob ${act}"><i></i></i>` : `<button class="rs-knob ${act}" data-act="${act}" title="${title}"><i></i></button>`);
+  return `<div class="radio-set${mini ? " mini" : ""}"${mini ? "" : ' data-act="toggle" title="재생/일시정지"'}>
+      <i class="rs-antenna"><i></i></i>
+      <div class="rs-dial"><div class="rs-glass"><div class="rs-scale"></div>
+        ${dialMarks(P.radio).map(([ch, left, k]) => `<span class="rs-mark ${k}" style="left:${left}%">${ch.no}</span>`).join("")}
+        <i class="rs-needle" style="left:${x}%" data-x="${x}"></i></div></div>
+      <div class="rs-body">
+        <div class="rs-grille"></div>
+        <div class="rs-panel">
+          <div class="rs-top"><div class="rs-plate"><small>CH</small><b>${esc(String(c.no))}</b></div><div class="rs-name"><span>${esc(c.name)}</span></div></div>
+          <div class="rs-song"><span>${esc(t ? t.title : "")}</span></div>
+          <div class="rs-knobs">${knob("prev", "이전 채널")}<i class="rs-lamp"></i>${knob("next", "다음 채널")}</div>
+        </div>
+      </div></div>`;
+}
 const npDeckHtml = (t) => `
-        <div class="np-tape-wrap${npMemo ? " memo" : ""}">${wellHtml("under")}${cassette(contextTape(), t, { big: true, now: true, order: tapeOrder(t), attrs: 'data-act="toggle" title="재생/일시정지"' })}
-          <div class="np-memo ${memoTheme}" data-act="memo-close">${memoThemeBtn()}<div class="np-memo-page"><div data-lyr></div></div></div></div>
+        ${P.radio ? `<div class="np-radio-wrap">${radioSetHtml()}</div>` : `<div class="np-tape-wrap${npMemo ? " memo" : ""}">${wellHtml("under")}${cassette(contextTape(), t, { big: true, now: true, order: tapeOrder(t), attrs: 'data-act="toggle" title="재생/일시정지"' })}
+          <div class="np-memo ${memoTheme}" data-act="memo-close">${memoThemeBtn()}<div class="np-memo-page"><div data-lyr></div></div></div></div>`}
         <div class="np-gap"></div>
         <div class="np-meta">
           <div><span class="radio-tag"><i class="ic ic-radio"></i><em></em></span><b><span>${esc(t.title)}</span></b><span>${artistLinks(t)}</span></div>
           ${P.native ? "" : `<div class="np-vol" title="음량"><i class="ic ic-volume dim"></i><div class="range" data-range="vol"><div class="track"><div class="fill"></div></div><div class="knob"></div></div></div>`}
-          <button class="icon-btn np-q-btn" data-act="mini-queue" title="대기열"><i class="ic ic-queue"></i></button>
+          <button class="icon-btn np-q-btn" data-act="mini-queue" title="${P.radio ? "채널 목록" : "대기열"}"><i class="ic ic-queue"></i></button>
         </div>
         <div class="np-seek"><div class="range" data-range="seek"><div class="track"><div class="fill"></div></div><div class="knob"></div></div>
           <div class="times"><span data-time="pos">${U.fmtDur(P.pos)}</span><span data-time="dur">${U.fmtDur(P.dur)}</span></div></div>
@@ -270,8 +304,9 @@ function renderFull() {
   if (npEjected) return renderEjected();
   const t = P.current; if (!t) return closeFull();
   // 같은 곡이면 버튼 상태만 바꾼다 (카세트 애니메이션이 끊기지 않게)
-  if (npId === t.id) { syncFullControls(); return; }
-  npId = t.id;
+  const key = t.id + "|" + (P.radio || ""); // 라디오가 켜지고 꺼지거나 채널이 바뀌면 다시 그린다
+  if (npId === key) { syncFullControls(); return; }
+  npId = key;
   const qTop = npQueueTop(); // 곡이 바뀌어 다시 그려도 보던 대기열 위치 그대로
   fp.innerHTML = `
     ${npBgHtml(t)}
@@ -289,7 +324,8 @@ function renderFull() {
         <div class="np-side-body"></div>
       </aside>
     </div>`;
-  U.tintFrom(API.artUrl(t.albumKey, 64), t.albumKey + t.album).then((c) => fp.style.setProperty("--fp", c));
+  if (P.radio) fp.style.setProperty("--fp", RADIO_TINT);
+  else U.tintFrom(API.artUrl(t.albumKey, 64), t.albumKey + t.album).then((c) => { if (!P.radio) fp.style.setProperty("--fp", c); });
   bindRange($('[data-range="seek"]', fp), () => (P.dur ? P.pos / P.dur : 0), (f) => P.seek(f * P.dur), (f) => ($('[data-time="pos"]', fp).textContent = U.fmtDur(f * P.dur)));
   const vol = $('[data-range="vol"]', fp);
   if (vol) bindRange(vol, () => P.volume, (f) => (P.volume = f), (f) => (P.volume = f));
@@ -298,12 +334,15 @@ function renderFull() {
   if (npInsert) {
     npInsert = false;
     // 꽂히는 움직임은 한 번만. 클래스가 남아 있으면 가사 메모지를 닫고 테이프가 다시 보일 때 또 재생된다
-    const w = $(".np-tape-wrap", fp); w.classList.add("inserting");
-    $(":scope > .tape", w).addEventListener("animationend", () => w.classList.remove("inserting"), { once: true });
+    const w = $(".np-tape-wrap", fp);
+    if (w) { w.classList.add("inserting"); $(":scope > .tape", w).addEventListener("animationend", () => w.classList.remove("inserting"), { once: true }); }
   }
+  const nd = $(".rs-needle", fp); // 바늘은 앞 채널 자리에서 새 자리로 돌아간다
+  if (nd) { const x = +nd.dataset.x; if (npNeedle != null && npNeedle !== x) { nd.style.transition = "none"; nd.style.left = npNeedle + "%"; nd.getBoundingClientRect(); nd.style.transition = ""; nd.style.left = x + "%"; } npNeedle = x; }
   if (npMemo && !isMobile()) setMemo(false); // PC 재생 화면에는 메모지 가사를 띄우지 않는다
   if (npMemo) mountLyrics($(".np-memo [data-lyr]", fp));
   updateTime();
+  radioLook(); // 새로 그린 채널 이름 칸을 채운다
 }
 // ───────── 테이프 꺼내기 / 꽂기 (폰) ─────────
 // 테이프 고르기: 재생목록 테이프들이 가로로 늘어서고, 누르거나 아래로 끌어 내리면 꽂힌다 (재생은 직접 누를 때)
@@ -384,7 +423,7 @@ let shelfDraw = null;
 // 메모리에만 두므로 프로그램을 닫았다 열면 사라진다. 같은 목록을 또 꺼내면 새로 만들지 않고 그 자리를 그대로 쓴다
 const tempTapes = []; let tempSeq = 0;
 function keepTempTape() {
-  const c = P.context; if (!c || !P.queue.length) return null;
+  const c = P.context; if (!c || !P.queue.length || c.type === "radio") return null; // 라디오 편성은 테이프로 남기지 않는다
   const ctxKey = JSON.stringify([c.type, c.id || "", c.name || ""]);
   let x = tempTapes.find((t) => t.ctxKey === ctxKey);
   if (!x) { x = { id: "tmp-" + ++tempSeq, ctxKey, slot: Math.random() }; tempTapes.push(x); }
@@ -513,7 +552,10 @@ function renderNpSide(keepTop) {
   const oldBtn = $(".np-side > .lyr-revert", fp); if (oldBtn) oldBtn.remove();
   if (isMobile()) npSide = "queue"; // 폰: 가사는 카세트 자리의 메모지로 본다. PC: 옆 패널에서 재생목록·가사를 바꿔 본다
   $$(".np-tabs [data-v]", fp).forEach((b) => b.classList.toggle("on", b.dataset.v === npSide));
+  const qt = $('.np-tabs [data-v="queue"]', fp); if (qt) qt.textContent = P.radio ? "채널" : "대기열";
   body.classList.toggle("lyr", npSide === "lyrics");
+  // 라디오: 재생목록 자리에 채널 목록 (편성표는 보여 주지 않는다, F-23.4·F-23.16). 누르면 그 채널로
+  if (P.radio && npSide !== "lyrics") { body.innerHTML = channelListHtml(); npQueueCtx = null; return; }
   if (npSide === "lyrics") { body.innerHTML = `<div class="np-memo paper panel-memo"><div class="np-memo-page"><div data-lyr></div></div></div>`; mountLyrics($("[data-lyr]", body)); }
   else {
     body.innerHTML = queueHtml();
