@@ -649,25 +649,50 @@ test("F-23 쉼: 곡 뒤 3초 쉬는 동안도 그 곡 자리, 방송 시간이 �
   assert.equal(R.gapAfter([[0, "a", 1000], [1000, "b", 1000]], 0), 0, "쉼 없이 짠 예전 편성");
 });
 
-test("F-23.13 정시 알림: 2시 59분에 시작해 3시 3분에 끝난 곡 뒤에 시각을 알린다, 정각이 없으면 알리지 않는다", () => {
+test("F-23.13 정시 알림: 2시 59분에 시작해 3시 3분에 끝난 곡 뒤에 알림 자리를 두고 시각을 알린다, 정각이 없으면 쉼만", () => {
   const R = radioOf(), s = +new Date(2026, 11, 1, 14, 59, 0), d = 240000;
-  const items = [[s, "a", d], [s + d + R.GAP, "b", 180000], [s + d + R.GAP + 180000 + R.GAP, "c", 180000]];
-  assert.deepEqual([...R.cues(items, 0, { chime: true }, () => null).now], ["오후 3시입니다"]);
-  assert.equal(R.cues(items, 1, { chime: true }, () => null).now.length, 0); // 3시 3분~6분 곡: 정각이 없다
-  assert.equal(R.cues(items, 0, {}, () => null).now.length, 0); // 꺼 두면 알리지 않는다
-  // 곡이 2:59:58에 끝나고 쉬는 사이 정각 → 그 쉼에서 알린다
-  const e = +new Date(2026, 11, 1, 23, 59, 58), g = [[e - 180000, "a", 180000], [e + R.GAP, "b", 180000]];
-  assert.deepEqual([...R.cues(g, 0, { chime: true }, () => null).now], ["자정입니다"]);
+  const C = [{ id: "a", d, a: ["A", "A"] }, { id: "b", d: 180000, a: ["B", "B"] }];
+  const items = JSON.parse(JSON.stringify(R.plan((t) => C, [], s, s + 9 * 60000, () => 0, () => [], null, { chime: true })));
+  assert.equal(items[1][0] - (items[0][0] + items[0][2]), R.GAP + R.CHIME); // 정각이 든 곡 뒤: 쉼 + 알림 자리
+  assert.equal(items[2][0] - (items[1][0] + items[1][2]), R.GAP); // 3시 7분~10분 곡: 정각이 없다
+  assert.deepEqual([...R.cues(items, 0, () => null).now], ["오후 3시입니다"]);
+  assert.equal(R.cues(items, 1, () => null).now.length, 0);
+  // 끈 채널은 쉼만, 읽을 것 없음
+  const off = JSON.parse(JSON.stringify(R.plan((t) => C, [], s, s + 9 * 60000, () => 0, () => [], null, {})));
+  assert.equal(off[1][0] - (off[0][0] + off[0][2]), R.GAP);
+  assert.equal(R.cues(off, 0, () => null).now.length, 0);
+  // 23시 57분~자정 곡 → 「자정입니다」
+  const e = +new Date(2026, 11, 1, 23, 57, 0), g = [[e, "a", 180000], [e + 180000 + R.GAP + R.CHIME, "b", 180000]];
+  assert.deepEqual([...R.cues(g, 0, () => null).now], ["자정입니다"]);
 });
 
-test("F-23.14 곡 소개: 다음 곡을 아티스트와 제목으로 소개하고, 같은 시각이면 같은 문장", () => {
+test("F-23.14 곡 소개: 소개 자리를 두고 다음 곡 시작 6초 전에 아티스트·제목으로 소개, 같은 시각이면 같은 문장", () => {
   const R = radioOf(), s = +new Date(2026, 11, 1, 14, 0, 0);
-  const items = [[s, "a", 180000], [s + 183000, "b", 200000]];
-  const info = (id) => (id === "b" ? { title: "스물셋", artist: "아이유" } : null);
-  const q = R.cues(items, 0, { intro: true }, info);
-  assert.equal(q.intro.length, 1);
-  assert.match(q.intro[0], /아이유/); assert.match(q.intro[0], /스물셋/);
-  assert.deepEqual([...R.cues(items, 0, { intro: true }, info).intro], [...q.intro]);
-  assert.equal(R.cues(items, 1, { intro: true }, info).intro.length, 0); // 다음 곡이 없다
-  assert.equal(R.cues(items, 0, { chime: true }, info).intro.length, 0); // 꺼 두면 소개하지 않는다
+  const C = [{ id: "a", d: 180000, a: ["A", "A"] }, { id: "b", d: 200000, a: ["B", "B"] }];
+  const items = JSON.parse(JSON.stringify(R.plan((t) => C, [], s, s + 5 * 60000, () => 0, () => [], null, { intro: true })));
+  const info = (id) => (id === "b" ? { title: "스물셋", artist: "아이유" } : { title: "곡", artist: "" });
+  assert.equal(items[1][0] - (items[0][0] + items[0][2]), R.GAP + R.INTRO);
+  const q = R.cues(items, 0, info);
+  assert.equal(q.intro.length, 1); assert.match(q.intro[0], /아이유/); assert.match(q.intro[0], /스물셋/);
+  assert.equal(q.introAt, items[1][0] - R.INTRO); // 쉼 3초가 지난 뒤
+  assert.ok(q.introAt >= items[0][0] + items[0][2] + R.GAP);
+  assert.deepEqual([...R.cues(items, 0, info).intro], [...q.intro]);
+  assert.equal(q.now.length, 0); // 정각이 없다
+  assert.equal(R.introText(0, { title: "곡", artist: "" }), "다음 곡은 곡"); // 아티스트를 모르면 제목만
+  // 둘 다 켬 + 정각: 쉼 + 알림 + 소개
+  const s2 = +new Date(2026, 11, 1, 14, 58, 0);
+  const both = JSON.parse(JSON.stringify(R.plan((t) => C, [], s2, s2 + 5 * 60000, () => 0, () => [], null, { chime: true, intro: true })));
+  const qb = R.cues(both, 0, info);
+  assert.equal(both[1][0] - (both[0][0] + both[0][2]), R.GAP + R.CHIME + R.INTRO);
+  assert.equal(qb.now.length, 1); assert.equal(qb.intro.length, 1);
+  assert.equal(R.at(both, both[0][0] + both[0][2] + 8000), 0); // 늘어난 쉼 동안도 앞 곡 자리
+});
+
+test("F-23.6 시간대 탭은 방송 시간에 걸치는 시간대만 (18시~2시면 저녁·밤·새벽, 24시간이면 모두)", () => {
+  const R = radioOf();
+  assert.deepEqual([...R.partsOnAir({ from: 18, to: 2 })], ["dawn", "evening", "night"]);
+  assert.deepEqual([...R.partsOnAir({ from: 9, to: 12 })], ["forenoon"]);
+  assert.deepEqual([...R.partsOnAir({ from: 8, to: 10 })], ["morning", "forenoon"]);
+  assert.equal(R.partsOnAir(null).length, 6);
+  assert.equal(R.partsOnAir({ from: 5, to: 5 }).length, 6);
 });

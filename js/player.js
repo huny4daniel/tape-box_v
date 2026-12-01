@@ -126,9 +126,11 @@
       on("ended", () => {
         this._tickListen();
         if (!this.radio) return this.next(true);
-        const q = this.radioCue ? this.radioCue() : null; // 정시 알림은 곡이 끝나자마자, 곡 소개는 쉼 뒤에 (F-23.13·14)
+        // 정시 알림은 곡이 끝나자마자, 곡 소개는 다음 곡 시작 조금 전에 (F-23.13·14). 다음 곡은 편성 시각 그대로
+        const q = this.radioCue ? this.radioCue() : null;
         if (q && q.now.length) Radio.say(q.now);
-        this.radioWait(this.radioGap ? this.radioGap() : 3000, true, q && q.intro.length ? q.intro : null);
+        const gap = this.radioGap ? this.radioGap() : 3000;
+        this.radioWait(gap, true, q && q.intro.length ? q.intro : null, q && q.introAt ? q.introAt - Radio.now() : -1);
       });
       on("error", () => this._recover());
       on("playing", () => { this._fails = 0; });
@@ -204,8 +206,8 @@
       const id = this.currentId; const t = id && this.getTrack(id);
       if (!t) return;
       if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; Radio.hush(); } // 다른 곡을 열면 쉼(과 안내)은 끝
+      clearTimeout(this._sayT); this._sayT = 0;
       this._silent = false;
-      this._lag = 0;
       if (this._tail && this._tail.timer) this._endFade(); // 겹치는 중에 다른 곡으로 넘기면 앞 곡은 바로 멈춘다
       if (this.blocked) autoplay = false; // 폰과 끊긴 동안은 틀지 않는다 (F-14.4)
       this.dur = t.duration || 0; this.pos = pos; this._want = !!autoplay; this._fails = 0;
@@ -233,19 +235,20 @@
     pause() {
       if (this._silent) { this._silent = false; this.playing = false; this._state(); } // 조용한 채널을 끔
       if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; Radio.hush(); this.playing = false; this._state(); } // 쉬는 중에 멈춤
+      clearTimeout(this._sayT); this._sayT = 0;
       this._want = false; this._endFade(); this.audio.pause();
     }
     // 라디오 쉼 (F-23): ms 뒤에 다음 곡(next) 또는 지금 곡(load해 둔 첫 곡)을 튼다. 그동안 소리는 없지만 듣는 중이다
-    // say: 쉼이 끝나면 먼저 읽을 말 (곡 소개). 읽는 동안도 쉼이고, 다 읽은 뒤 곡을 튼다 → 곡은 읽은 만큼 늦게 시작한다(_lag)
-    radioWait(ms, next, say) {
-      clearTimeout(this._gapT);
+    // say: sayIn ms 뒤에 읽을 말 (곡 소개, 편성의 안내 자리). 곡은 ms 뒤 편성 시각 그대로 틀고, 그때 덜 읽었으면 끊는다
+    radioWait(ms, next, say, sayIn) {
+      clearTimeout(this._gapT); clearTimeout(this._sayT); this._sayT = 0;
       this.playing = true; this._want = true; this._state();
-      const go = (lag) => { this._gapT = 0; if (next) this.next(true); else this.play(); this._lag = lag; };
+      ms = Math.max(0, Math.min(Radio.GAP + Radio.CHIME + Radio.INTRO + 1000, ms));
+      if (say && sayIn >= 0 && sayIn < ms) this._sayT = setTimeout(() => { this._sayT = 0; Radio.say(say); }, sayIn);
       this._gapT = setTimeout(() => {
-        if (!say) return go(0);
-        const tok = this._gapT, t0 = performance.now();
-        Radio.say(say).then(() => { if (this._gapT === tok) go(performance.now() - t0); }); // 읽는 사이 멈추거나 다른 곡을 열었으면 그대로
-      }, Math.max(0, Math.min(8000, ms)));
+        this._gapT = 0; clearTimeout(this._sayT); this._sayT = 0; Radio.hush();
+        if (next) this.next(true); else this.play();
+      }, ms);
     }
     // 폰과 끊겼다 (F-14.4): 받아 둔 데이터가 남아 있어도 멈추고, 곡을 받던 연결도 놓는다.
     // 브라우저는 한 곳에 동시에 여는 연결 수가 정해져 있어, 끊긴 연결을 붙잡고 있으면 다시 닿아도 요청이 밀린다.
@@ -646,7 +649,8 @@
       this.local.radio = true;
       // 곡이 끝나면 다음 곡 편성 시각까지 쉰다 (편성의 쉼 그대로)
       this.local.radioGap = () => { const A = this._radioAir, n = A && A[this.local.index + 1]; return n ? n[0] - Radio.now() : Radio.GAP; };
-      this.local.radioCue = () => { const A = this._radioAir, c = Radio.channel(ch); return A && c ? Radio.cues(A, this.local.index, c, Radio.info) : null; };
+      // 곡이 끝났을 때 읽을 말과 때 (편성의 쉼 길이로 정해진다, F-23.13·14)
+      this.local.radioCue = () => { const A = this._radioAir; return A ? Radio.cues(A, this.local.index, Radio.info) : null; };
       this.owner = this.dev;
       this.local.setRepeat("off");
       this.local.load(lv.items.map((x) => x[1]), 0, lv.pos, !lv.wait);
@@ -666,8 +670,7 @@
         return;
       }
       const i = L.index, a = A[i], t = Radio.now();
-      const lag = L._lag || 0; // 곡 소개를 읽느라 늦게 시작한 만큼은 어긋남이 아니다 (다음 쉼에서 다시 맞는다)
-      if (a && a[1] === L.currentId && A.length - i > 2 && t - a[0] >= 0 && t - a[0] < a[2] + lag && Math.abs(L.pos + lag - (t - a[0])) <= 1500) return;
+      if (a && a[1] === L.currentId && A.length - i > 2 && t - a[0] >= 0 && t - a[0] < a[2] && Math.abs(L.pos - (t - a[0])) <= 1500) return;
       this._radioBusy = true;
       this.playRadio(ch).then((ok) => { if (!ok) L.pause(); }).catch(() => {}).finally(() => { this._radioBusy = false; });
     }

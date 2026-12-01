@@ -485,12 +485,22 @@ def main():
               f2.querySelector('.rf-tab[data-tab="night"]').click(); await wait(50);
               r.editShown = chip(f2, g[1]).checked && f2.querySelector('input[name="often"]').checked;
               await mode(f2, "base");
+              // 시간대 탭은 방송 시간에 걸치는 것만, 방송 시간을 바꾸면 바로 바뀐다
+              const tabs2 = () => [...f2.querySelectorAll(".rf-tab")].map((b) => b.textContent).join();
+              const setAir = async (v, a, b) => {
+                const x = f2.querySelector(`input[name="air"][value="${v}"]`); x.checked = true; x.dispatchEvent(new Event("change", { bubbles: true }));
+                if (a != null) { f2.hFrom.value = String(a); f2.hTo.value = String(b); f2.hTo.dispatchEvent(new Event("change", { bubbles: true })); }
+                await wait(50);
+              };
+              await setAir("set", 18, 2); r.air1 = tabs2();
+              await setAir("set", 9, 12); r.air2 = tabs2(); r.backBase = f2.querySelector(".rf-tab.on").dataset.tab === "base";
+              await setAir("all"); r.air3 = tabs2();
               f2.requestSubmit(); await wait(300);
               r.cleared = !Radio.channel(c.id).slots && JSON.stringify(Radio.channel(c.id).rule.genres) === JSON.stringify([g[0]]);
               Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
               return r;
             }""")
-            check("F-23.6 채널 창 시간대 탭: 밤에만 따로 정한 조건 저장, 기본 따르기로 되돌리면 없어짐", rs["tabs"] == "기본,새벽,아침,오전,오후,저녁,밤" and all(v for k, v in rs.items() if k != "tabs"), str(rs))
+            check("F-23.6 채널 창 시간대 탭: 밤에만 따로 정한 조건 저장, 기본 따르기로 되돌리면 없어짐", rs["tabs"] == "기본,새벽,아침,오전,오후,저녁,밤" and rs["air1"] == "기본,새벽,저녁,밤" and rs["air2"] == "기본,오전" and rs["air3"] == rs["tabs"] and all(v for k, v in rs.items() if not k.startswith("air") and k != "tabs"), str(rs))
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")

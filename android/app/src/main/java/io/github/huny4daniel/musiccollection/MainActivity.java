@@ -268,6 +268,9 @@ public class MainActivity extends ComponentActivity {
             });
         }
 
+        /** 라디오 안내 미리 듣기 (F-23.13·14). 폰 화면(WebView)은 읽기 기능이 없어 재생 서비스의 음성으로. 읽을 수 없으면 false */
+        @JavascriptInterface public boolean radioSay(String text) { return PlaybackService.preview(text == null ? "" : text); }
+
         /** 지금 곡은 그대로 두고 앞뒤 대기열만 바꾼다 (끊김 없이) */
         @JavascriptInterface public void syncQueue(String idsJson, int newIndex) {
             List<MediaItem> list = items(idsJson);

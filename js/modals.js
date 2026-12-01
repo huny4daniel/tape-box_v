@@ -520,7 +520,7 @@ function radioModal(id) {
         <div class="rf-seg"><label><input type="radio" name="air" value="all"${timed ? "" : " checked"}><span>24시간</span></label><label><input type="radio" name="air" value="set"${timed ? " checked" : ""}><span>시간 정하기</span></label></div>
         <div class="rf-hours"${timed ? "" : " hidden"}><span class="select"><select name="hFrom" aria-label="시작">${hourOpt(h ? +h.from : 18)}</select></span><i>부터</i><span class="select"><select name="hTo" aria-label="끝">${hourOpt(h ? +h.to : 2)}</select></span><i>까지</i></div>
       </div>
-      <div class="rf-sec rf-wide">안내 <small>시험판: 지금은 PC에서만 소리가 나요</small></div>
+      <div class="rf-sec rf-wide">안내 <small>켜면 곡 사이 쉼이 조금 길어져요</small></div>
       <div class="rf-voice rf-wide">
         <div class="rf-checks"><label><input type="checkbox" name="chime"${edit && edit.chime ? " checked" : ""}> 정시 알림</label><button type="button" class="btn ghost sm" data-say="chime">미리 듣기</button></div>
         <div class="rf-checks"><label><input type="checkbox" name="intro"${edit && edit.intro ? " checked" : ""}> 곡 소개</label><button type="button" class="btn ghost sm" data-say="intro">미리 듣기</button></div>
@@ -544,17 +544,20 @@ function radioModal(id) {
       <div class="rf-wide rf-genres"><span>제외할 장르</span><div class="rf-chips">${allG.concat(ex.filter((g) => !allG.includes(g))).map((g) => `<label class="rf-chip ex"><input type="checkbox" name="exGenres" value="${esc(g)}"${ex.includes(g) ? " checked" : ""}><span>${esc(g)}</span></label>`).join("")}</div></div>`;
   };
   const ownNow = () => tab === "base" || (form.slotMode && form.slotMode.value === "own");
+  // 시간대 탭은 방송 시간에 걸치는 시간대만 (F-23.6). 보던 탭이 빠지면 기본으로
+  const parts = () => Radio.partsOnAir(allDay() ? null : { from: +form.hFrom.value, to: +form.hTo.value });
   const drawCond = () => {
-    $("#rf-tabs").innerHTML = ["base"].concat(Daypart.CODES).map((k) => `<button type="button" role="tab" class="rf-tab${k === tab ? " on" : ""}${k !== "base" && R[k] ? " set" : ""}" data-tab="${k}" aria-selected="${k === tab}"${k === "base" ? ' title="하루 종일 (따로 정한 시간대 빼고)"' : ` title="${Daypart.range(k)}"`}>${k === "base" ? "기본" : Daypart.INFO[k].label}</button>`).join("");
+    if (tab !== "base" && !parts().includes(tab)) { save(); tab = "base"; }
+    $("#rf-tabs").innerHTML = ["base"].concat(parts()).map((k) => `<button type="button" role="tab" class="rf-tab${k === tab ? " on" : ""}${k !== "base" && R[k] ? " set" : ""}" data-tab="${k}" aria-selected="${k === tab}"${k === "base" ? ' title="하루 종일 (따로 정한 시간대 빼고)"' : ` title="${Daypart.range(k)}"`}>${k === "base" ? "기본" : Daypart.INFO[k].label}</button>`).join("");
     const own = tab === "base" || !!R[tab];
     $("#rf-cond").innerHTML = (tab === "base" ? "" : `<div class="rf-slot rf-wide"><div class="rf-seg"><label><input type="radio" name="slotMode" value="base"${own ? "" : " checked"}><span>기본 조건 따르기</span></label><label><input type="radio" name="slotMode" value="own"${own ? " checked" : ""}><span>따로 정하기</span></label></div><small>${Daypart.INFO[tab].label} ${Daypart.range(tab)}</small></div>`)
       + (own ? ruleFields(R[tab], false, true) + exHtml(R[tab]) : "");
   };
+  const allDay = () => form.air.value !== "set";
   drawCond();
   if (!edit) setTimeout(() => form.name.focus(), 40); // 새 채널은 이름부터 (번호는 비우면 자동)
   const read = () => { const x = readRuleForm(form); delete x.sort; delete x.limit; const ex = new FormData(form).getAll("exGenres").map(String).filter(Boolean); if (ex.length) x.exGenres = ex; return x; };
-  const save = () => { if (ownNow()) R[tab] = read(); else delete R[tab]; }; // 보이는 탭의 칸을 R에 담는다 (탭을 바꾸거나 저장하기 전에)
-  const allDay = () => form.air.value !== "set";
+  function save() { if (ownNow()) R[tab] = read(); else delete R[tab]; } // 보이는 탭의 칸을 R에 담는다 (탭을 바꾸거나 저장하기 전에)
   const count = () => {
     if (!form.isConnected) return; // 적자마자 저장해 창이 닫힌 뒤에 미뤄 둔 계산이 돌았다
     $(".rf-hours", form).hidden = allDay();
@@ -572,6 +575,7 @@ function radioModal(id) {
       if (e.target.value === "own") R[tab] = JSON.parse(JSON.stringify(R.base)); else delete R[tab];
       drawCond();
     }
+    if (["air", "hFrom", "hTo"].includes(e.target.name)) { save(); drawCond(); } // 방송 시간이 바뀌면 보이는 시간대 탭도 (적던 조건은 담아 두고)
     count();
   });
   $("#rf-tabs").addEventListener("click", (e) => {
@@ -586,7 +590,7 @@ function radioModal(id) {
     if (name.length > Radio.NAME_MAX) { toast(`이름은 ${Radio.NAME_MAX}자까지예요`); form.name.focus(); return; }
     save();
     const rule = R.base, slots = {};
-    Daypart.CODES.forEach((k) => { if (R[k]) slots[k] = R[k]; });
+    parts().forEach((k) => { if (R[k]) slots[k] = R[k]; }); // 방송 시간 밖 시간대의 조건은 쓰이지 않으니 버린다
     const sl = Object.keys(slots).length ? slots : null;
     if (!Daypart.CODES.some((p) => L.tracks.some(Radio.matcher(rule, p)))) { toast("기본 조건에 맞는 곡이 없어요"); return; }
     const from = +form.hFrom.value, to = +form.hTo.value;
@@ -612,13 +616,17 @@ function radioModal(id) {
   // 안내 미리 듣기: 지금 시각 알림, 라이브러리의 아무 곡 소개
   form.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-say]"); if (!b) return;
-    if (P.native) { toast("시험판이라 지금은 PC에서만 소리가 나요"); return; } // 폰 화면(WebView)은 읽기 기능이 없다 → 폰은 재생 서비스가 읽게 할 예정
+    const t = L.tracks[Math.floor(Math.random() * L.tracks.length)];
+    const text = b.dataset.say === "chime" ? Radio.hourText(new Date().getHours()) : t ? Radio.introText(Date.now(), Radio.info(t.id)) : "";
+    if (!text) return;
+    if (P.native) { // 폰 화면(WebView)은 읽기 기능이 없다 → 라디오 안내처럼 재생 서비스가 읽는다
+      let ok = false; try { ok = window.NativeBridge.radioSay(text); } catch (err) {}
+      if (!ok) toast("이 폰에 한국어 음성이 없어 읽을 수 없어요");
+      return;
+    }
     if (!(await Radio.voiceReady())) { toast("이 기기에 한국어 목소리가 없어 읽을 수 없어요"); return; }
     Radio.hush();
-    if (b.dataset.say === "chime") { Radio.say([Radio.hourText(new Date().getHours())]); return; }
-    const t = L.tracks[Math.floor(Math.random() * L.tracks.length)]; if (!t) return;
-    const q = Radio.cues([[0, "", 0], [Date.now(), t.id, 1]], 0, { intro: true }, Radio.info);
-    Radio.say(q.intro);
+    Radio.say([text]);
   });
   // 지우기는 한 번 더 눌러야 (실수로 지우지 않게). 잠시 뒤 원래대로
   const del = $("#radio-del");

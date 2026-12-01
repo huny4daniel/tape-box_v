@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.speech.tts.TextToSpeech;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -31,7 +32,9 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 실제 재생. 화면이 꺼지거나 앱을 내려도 다음 곡으로 넘어가고, 알림·잠금 화면에서 조작할 수 있다.
@@ -62,6 +65,8 @@ public class PlaybackService extends MediaSessionService {
     private final List<long[]> air = new ArrayList<>(); // 대기열 곡마다 [편성 시작, 길이]
     private static final long RADIO_SLACK = 1500, RADIO_LOAD = 6 * 3600_000L;
     private static final long RADIO_GAP = 3000; // 곡과 곡 사이 쉼 (js/radio.js GAP과 같음, F-23)
+    // 안내 자리 (F-23.13·14, js/radio.js CHIME·INTRO와 같음): 곡 뒤 쉼이 GAP보다 이만큼 길면 그 안내를 읽는다
+    private static final long RADIO_CHIME = 3000, RADIO_INTRO = 6000, RADIO_MAX_GAP = RADIO_GAP + RADIO_CHIME + RADIO_INTRO + 500;
     private static final long RADIO_QUIET = 60_000; // 조용한 채널: 이만큼마다 편성을 다시 본다 (F-23.19)
     static final String RADIO_QUIET_ID = "radio:quiet"; // 조용한 채널의 소리 없는 항목 (화면은 곡이 없는 것으로 본다)
     private DefaultMediaSourceFactory radioSources;
@@ -70,6 +75,14 @@ public class PlaybackService extends MediaSessionService {
     @Override public void onCreate() {
         super.onCreate();
         prefs = getSharedPreferences("playback", MODE_PRIVATE);
+        // 라디오 안내를 읽는 목소리 (F-23.13·14). 한국어 음성이 없으면 읽지 않는다(쉼만 둔다)
+        tts = new TextToSpeech(this, st -> {
+            if (st != TextToSpeech.SUCCESS || tts == null) return;
+            int r = tts.setLanguage(Locale.KOREAN);
+            ttsOk = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+            tts.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+        });
         player = new ExoPlayer.Builder(this)
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
                 .setHandleAudioBecomingNoisy(true)
@@ -148,7 +161,7 @@ public class PlaybackService extends MediaSessionService {
         player.addListener(new Player.Listener() {
             @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
                 if (play) { App.get().now.claim(NowSync.PHONE, null); if (radio()) h.post(() -> radioSync(false)); }
-                else dropTail(); // 멈추면 겹치던 앞 곡도 멈춘다
+                else { dropTail(); if (tts != null) tts.stop(); } // 멈추면 겹치던 앞 곡과 읽던 안내도 멈춘다
             }
             @Override public void onEvents(@NonNull Player p, @NonNull Player.Events ev) { publishNow(); }
         });
@@ -293,7 +306,7 @@ public class PlaybackService extends MediaSessionService {
         for (int k = 0; k < n0; k++) {
             // 곡 뒤 쉼: 다음 곡 시작까지 비는 시간이 쉼 길이쯤이면 그만큼 (방송 시간이 끝나 길게 비는 것·쉼 없이 짠 예전 편성은 0)
             long gap = k + 1 < n0 ? st[k + 1] - (st[k] + du[k]) : 0;
-            if (gap <= 0 || gap > RADIO_GAP + 500) gap = 0;
+            if (gap <= 0 || gap > RADIO_MAX_GAP) gap = 0;
             if (st[k] + du[k] + gap <= now) continue; // 이미 지나간 곡
             JSONArray it = r.optJSONArray(k);
             MediaItem m = it == null ? null : App.get().library.toMediaItem(it.optString(1));
@@ -307,6 +320,7 @@ public class PlaybackService extends MediaSessionService {
         if (list.isEmpty() || air.get(0)[0] > now) { // 방송 시간이 아니다 (또는 편성이 없다)
             // 막지 않고 켜 둔 채 조용히: 첫 곡 시작까지(길어도 1분씩) 소리 없는 항목을 튼다. 끝나면 다시 편성을 보고,
             // 그사이 방송이 시작됐거나 화면이 새 곡으로 편성을 짰으면 그때부터 들린다
+            cueGen++; // 조용한 동안은 읽을 안내가 없다
             long wait = list.isEmpty() ? RADIO_QUIET : Math.max(1000, Math.min(RADIO_QUIET, air.get(0)[0] - now));
             MediaItem quiet = new MediaItem.Builder().setMediaId(RADIO_QUIET_ID).build();
             air.clear();
@@ -320,6 +334,80 @@ public class PlaybackService extends MediaSessionService {
         player.setRepeatMode(Player.REPEAT_MODE_OFF);
         player.setMediaSources(list, 0, Math.max(0, now - air.get(0)[0]));
         player.prepare();
+        scheduleCues(r, now);
+    }
+
+    // ───── 라디오 안내 (F-23.13·14): 편성의 쉼 길이로 무엇을 읽을지 정하고(js/radio.js cues와 같은 규칙), 그 시각에 읽는다 ─────
+    private TextToSpeech tts;
+    private boolean ttsOk;
+    private int cueGen; // 편성을 다시 넣으면 올려, 예전에 걸어 둔 안내는 읽지 않는다
+
+    /** 정각 안내 문장 (js/radio.js hourText와 같음) */
+    static String hourText(int h) {
+        return h == 0 ? "자정입니다" : h == 12 ? "정오입니다" : (h < 12 ? "오전 " : "오후 ") + (h % 12) + "시입니다";
+    }
+    private static final String[] INTROS = {"다음 곡은 {a}의 {t}", "이어서 {a}의 {t} 듣겠습니다", "{a}, {t}", "이번에 들으실 곡은 {a}의 {t}입니다"};
+    /** 곡 소개 문장 (js/radio.js introText와 같음). 문장은 곡 시작 시각으로 골라 PC와 같은 말을 한다 */
+    static String introText(long start, String title, String artist) {
+        if (title == null || title.isEmpty()) title = "제목 없음";
+        String a = artist == null ? "" : artist.split(",")[0].trim();
+        String s = a.isEmpty() ? "다음 곡은 {t}" : INTROS[(int) ((start / 1000) % INTROS.length)];
+        return s.replace("{a}", a).replace("{t}", title);
+    }
+    /** t 뒤 첫 정각 (이 기기 시각) */
+    static long hourAfter(long t) {
+        Calendar c = Calendar.getInstance(); c.setTimeInMillis(t);
+        c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0); c.add(Calendar.HOUR_OF_DAY, 1);
+        return c.getTimeInMillis();
+    }
+    /**
+     * k번째 곡 뒤 쉼에서 읽을 것: [정시 알림 문장 또는 null, 곡 소개 문장 또는 null]. 쉼이 GAP보다 CHIME만큼 길면 정시 알림,
+     * INTRO만큼 길면 곡 소개, 둘 다 더한 만큼이면 둘 다
+     */
+    static String[] cueTexts(long start, long dur, long gap, long nextStart, String nextTitle, String nextArtist) {
+        long extra = gap - RADIO_GAP;
+        String[] out = new String[2];
+        if (gap <= 0 || gap > RADIO_MAX_GAP || extra < RADIO_CHIME - 500) return out;
+        boolean intro = extra >= RADIO_INTRO - 500, chime = !intro || extra >= RADIO_INTRO + RADIO_CHIME - 500;
+        if (chime) { Calendar c = Calendar.getInstance(); c.setTimeInMillis(hourAfter(start)); out[0] = hourText(c.get(Calendar.HOUR_OF_DAY)); }
+        if (intro) out[1] = introText(nextStart, nextTitle, nextArtist);
+        return out;
+    }
+
+    private void scheduleCues(JSONArray r, long now) {
+        final int gen = ++cueGen;
+        final String ch = prefs.getString(K_RADIO, "");
+        for (int k = 0; k + 1 < r.length(); k++) {
+            JSONArray a = r.optJSONArray(k), n = r.optJSONArray(k + 1);
+            if (a == null || n == null) continue;
+            long st = a.optLong(0), du = a.optLong(2), ns = n.optLong(0), end = st + du;
+            if (ns - RADIO_INTRO < now && end < now) continue; // 이미 지나간 쉼
+            if (end > now + RADIO_LOAD) break;
+            Track t = App.get().library.get(n.optString(1));
+            String[] c = cueTexts(st, du, ns - end, ns, t == null ? null : t.title, t == null ? null : t.artist);
+            if (c[0] != null && end >= now) cueAt(gen, ch, end, c[0], 0);
+            if (c[1] != null) cueAt(gen, ch, ns - RADIO_INTRO, c[1], ns);
+        }
+    }
+    /** at에 text를 읽는다. 그사이 편성을 다시 넣었거나(gen) 채널이 바뀌었거나 멈췄으면 읽지 않는다. cutAt: 이때 다음 곡이 시작하니 덜 읽었으면 끊는다 */
+    private void cueAt(int gen, String ch, long at, String text, long cutAt) {
+        h.postDelayed(() -> {
+            if (gen != cueGen || player == null || !radio() || !player.getPlayWhenReady() || !ch.equals(prefs.getString(K_RADIO, ""))) return;
+            if (!say(text)) return;
+            if (cutAt > 0) h.postDelayed(() -> { if (gen == cueGen && tts != null) tts.stop(); }, Math.max(0, cutAt - System.currentTimeMillis()));
+        }, Math.max(0, at - System.currentTimeMillis()));
+    }
+    private boolean say(String text) {
+        if (tts == null || !ttsOk || text == null || text.isEmpty()) return false;
+        tts.speak(text, TextToSpeech.QUEUE_ADD, null, "radio-" + SystemClock.elapsedRealtime());
+        return true;
+    }
+    /** 채널 창의 안내 미리 듣기 (폰 화면은 읽기 기능이 없어 재생 서비스가 읽는다). 읽을 수 없으면 false */
+    static boolean preview(String text) {
+        PlaybackService s = self;
+        if (s == null || s.tts == null || !s.ttsOk) return false;
+        s.h.post(() -> { if (s.tts != null) { s.tts.stop(); s.say(text); } });
+        return true;
     }
 
     /** 폰이 소리를 맡고 있으면 지금 상태를 알린다 (PC 화면이 따라 움직인다) */
@@ -586,6 +674,7 @@ public class PlaybackService extends MediaSessionService {
         }
         if (session != null) { session.release(); session = null; }
         if (player != null) { player.release(); player = null; }
+        if (tts != null) { tts.shutdown(); tts = null; }
         super.onDestroy();
     }
 }
