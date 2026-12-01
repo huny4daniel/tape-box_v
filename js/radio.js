@@ -287,6 +287,7 @@ const Radio = (() => {
   };
   // 채널 조건에 맞는 곡인지: 편성 조건(조건 테이프와 같은 규칙)을 만족하고, 제외할 장르(rule.exGenres)에는 들지 않는 곡 (F-23.5)
   // 제외도 화면에 보이는 장르로 판단한다 (장르 칩 조건과 같은 규칙을 그대로 쓴다)
+  // rule.tapes: 고른 내 테이프에 든 곡만 (F-23.5)
   // rule.often: 「그 시간대에 자주 듣는 곡」 — part 시간대(없으면 지금)의 시간대 컬렉션(홈)에 든 곡만
   const partAt = (t) => Daypart.of(new Date(t).getHours());
   function matcher(rule, part) {
@@ -295,7 +296,10 @@ const Radio = (() => {
     const exG = (Array.isArray(r.exGenres) ? r.exGenres : []).concat(r.noInst ? ["연주곡"] : []);
     const ex = exG.length ? ruleMatch({ genres: exG }, ost) : null;
     const often = r.often ? new Set(partTracks(part || partAt(now())).map((t) => t.id)) : null;
-    return (t) => base(t) && !(ex && ex(t)) && !(often && !often.has(t.id));
+    // 테이프 (rule.tapes): 고른 내 테이프 중 하나에라도 든 곡. 지워진 테이프는 없는 셈 (모두 지워졌으면 테이프 조건 없음)
+    const tps = (Array.isArray(r.tapes) ? r.tapes : []).map((id) => L.playlists.find((p) => p.id === id)).filter(Boolean);
+    const inTape = tps.length ? new Set([].concat(...tps.map((p) => p.items || []))) : null;
+    return (t) => base(t) && !(ex && ex(t)) && !(often && !often.has(t.id)) && !(inTape && !inTape.has(t.id));
   }
   // 채널의 조건에 맞는 곡 (시각의 시간대에 따라, F-23.6)
   function candsAt(ch) {

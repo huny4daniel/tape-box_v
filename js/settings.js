@@ -59,7 +59,9 @@ function instCount(pref, has) {
 function radioCard() {
   const C = Radio.channels();
   const rows = C.map((c) => {
-    const ex = (c.rule && c.rule.exGenres) || [], n = L.tracks.filter(Radio.matcher(c.rule)).length, sum = ruleSummary(c.rule || {}, true).concat(ex.length ? [`제외 「${ex.join("·")}」`] : []);
+    const ex = (c.rule && c.rule.exGenres) || [], n = L.tracks.filter(Radio.matcher(c.rule)).length;
+    const tn = ((c.rule && c.rule.tapes) || []).map((id) => (L.playlists.find((p) => p.id === id) || {}).name).filter(Boolean); // 테이프 조건 (지워진 테이프는 빼고)
+    const sum = ruleSummary(c.rule || {}, true).filter((x) => x !== "모든 곡").concat(tn.length ? [`테이프 「${tn.join("·")}」`] : [], ex.length ? [`제외 「${ex.join("·")}」`] : []);
     return `<button class="rc-row" data-act="radio-edit" data-ch="${esc(c.id)}">${Radio.plate(c)}
       <span class="rc-txt"><b>${esc(c.name)}${P.radio === c.id ? `<em>듣는 중</em>` : ""}</b><small>${esc((sum.length ? sum : ["모든 곡"]).join(" · "))}</small><small>${Radio.hoursText(c.hours)} · ${U.num(n)}곡</small></span>
       <i class="ic ic-pen"></i></button>`;

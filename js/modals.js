@@ -438,6 +438,7 @@ function ruleFields(r, withSort, radio) {
   return `<label><span>언어</span><span class="select"><select name="lang">${langOpt.map(([k, n]) => `<option value="${k}"${(r.lang || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
       <div class="rf-checks">${radio ? "" : `<label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label>`}<label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label>${radio ? `<label title="방송 시각의 시간대 컬렉션(홈)에 든 곡"><input type="checkbox" name="often"${r.often ? " checked" : ""}> 그 시간대에 자주 듣는 곡만</label><label title="연주 아티스트·앨범으로 지정한 곡을 빼요"><input type="checkbox" name="noInst"${r.noInst ? " checked" : ""}> 연주곡 제외</label>` : ""}</div>
       <div class="rf-wide rf-genres"><span>장르 <small>여러 개 고르면 그중 하나라도 맞는 곡</small></span><div class="rf-chips">${genres.map((g) => `<label class="rf-chip"><input type="checkbox" name="genres" value="${esc(g)}"${pick.includes(g) ? " checked" : ""}><span>${esc(g)}</span></label>`).join("")}</div></div>
+      ${radio ? tapeChips(r) : ""}
       ${decades.length ? `<div class="rf-wide rf-genres"><span>시대 <small>여러 개 고르면 그중 하나라도 맞는 곡</small></span><div class="rf-chips">${decades.map((d) => `<label class="rf-chip"><input type="checkbox" name="decades" value="${d}"${decPick.includes(d) ? " checked" : ""}><span>${d}년대</span></label>`).join("")}</div></div>` : ""}
       ${tagField("keywords", "키워드", ruleList(r, "keywords", "keyword"), "제목·아티스트·앨범에 든 글자 (초성도)")}
       ${tagField("artists", "아티스트", ruleList(r, "artists", "artist"), "이 글자가 든 아티스트", true)}
@@ -483,18 +484,43 @@ document.addEventListener("click", (e) => {
   const form = x.closest("form"); x.closest(".rf-tag").remove();
   form && form.dispatchEvent(new Event("change", { bubbles: true }));
 });
-// 장르 칩은 지금 조건에 있는 장르만 (F-05.6): fit(t)인 곡에 있는 장르만 보이고, 이미 고른 칩은 그대로 둔다
-function fitGenreChips(form, name, fit) {
-  const ins = form.querySelectorAll(`input[name="${name}"]`); if (!ins.length) return;
-  const T = L.tracks.filter(fit), byName = new Map(allGenres().map((x) => [x.name, x.tracks]));
-  const ids = new Set(T.map((t) => t.id));
-  ins.forEach((i) => { const G = byName.get(i.value); i.closest(".rf-chip").hidden = !i.checked && !(G && G.some((t) => ids.has(t.id))); });
+// 골라도 맞는 곡이 하나도 늘거나 줄지 않는 칩은 감춘다 (F-05.6). 이미 고른 칩은 그대로 둔다
+//  fit: 이 칩 묶음을 빼고 다른 칸을 모두 적용한 조건 (제외 칩이면 지금 고른 제외까지 적용한 조건)
+//  groupOf(값): 그 칩에 드는 곡 id Set
+//  넣는 칩(ex 아님): 아무것도 안 골랐으면 맞는 곡 일부만 그 칩에 들 때(다 들면 골라도 그대로), 골라 둔 게 있으면 아직 안 걸린 곡을 더할 때만
+//  빼는 칩(ex): 지금 맞는 곡 중 그 칩에 드는 곡이 있을 때만
+function fitChips(form, name, fit, groupOf, ex) {
+  const ins = [...form.querySelectorAll(`input[name="${name}"]`)]; if (!ins.length) return;
+  const B = L.tracks.filter(fit).map((t) => t.id);
+  const picks = ins.filter((i) => i.checked).map((i) => groupOf(i.value));
+  const covered = !ex && picks.length ? new Set(B.filter((id) => picks.some((G) => G.has(id)))) : null;
+  ins.forEach((i) => {
+    if (i.checked) { i.closest(".rf-chip").hidden = false; return; }
+    const G = groupOf(i.value);
+    let show;
+    if (ex) show = B.some((id) => G.has(id));
+    else if (covered) show = B.some((id) => G.has(id) && !covered.has(id));
+    else { const n = B.filter((id) => G.has(id)).length; show = n > 0 && n < B.length; }
+    i.closest(".rf-chip").hidden = !show;
+  });
+}
+function genreGroups() { const m = new Map(allGenres().map((x) => [x.name, new Set(x.tracks.map((t) => t.id))])); return (g) => m.get(g) || new Set(); }
+// 라디오 편성 조건의 테이프 칩 (내 테이프만): 테이프 id → 든 곡 id
+function tapeGroups() { const m = new Map(L.playlists.map((p) => [p.id, new Set(p.items || [])])); return (id) => m.get(id) || new Set(); }
+const myTapes = () => L.playlists.filter((p) => p && p.id && !isSysTape(p.id) && !isHistTape(p.id) && !isTempTape(p.id) && p.id !== "liked")
+  .slice().sort((a, b) => String(a.name).localeCompare(String(b.name), "ko", { numeric: true }));
+// 테이프 칩 (라디오 편성 조건, F-23.5): 내 테이프 중 고른 것 하나에라도 든 곡. 지워진 테이프는 보이지 않고 저장할 때 빠진다
+function tapeChips(r) {
+  const T = myTapes(), pick = Array.isArray(r.tapes) ? r.tapes : [];
+  if (!T.length) return "";
+  return `<div class="rf-wide rf-genres"><span>테이프 <small>여러 개 고르면 그중 하나에라도 든 곡</small></span><div class="rf-chips">${T.map((p) => `<label class="rf-chip"><input type="checkbox" name="tapes" value="${esc(p.id)}"${pick.includes(p.id) ? " checked" : ""}><span>${esc(p.name)}</span></label>`).join("")}</div></div>`;
 }
 // 조건 칸에서 고른 값 (비워 둔 칸은 넣지 않는다)
 function readRuleForm(form) {
   const fd = new FormData(form), out = {};
   const gs = fd.getAll("genres").map(String).filter(Boolean); if (gs.length) out.genres = gs;
   const ds = fd.getAll("decades").map(Number).filter((x) => x > 0); if (ds.length) out.decades = ds;
+  const tp = fd.getAll("tapes").map(String).filter(Boolean); if (tp.length) out.tapes = tp; // 라디오만 (F-23.5)
   for (const [many, one] of Object.entries(TAG_ONE)) {
     const xs = fd.getAll(many).map(String).concat(String(fd.get(one) || "").split(/[,，]/)).map((x) => x.trim()).filter(Boolean);
     const seen = new Set(), uniq = xs.filter((x) => !seen.has(U.norm(x)) && seen.add(U.norm(x)));
@@ -525,7 +551,7 @@ function ruleModal(p, opts) {
   const count = () => {
     if (!form.isConnected) return;
     const r = read(); $("#rule-count").textContent = `지금 조건에 맞는 곡: ${U.num(ruleItems(r, isOst).length)}곡`;
-    fitGenreChips(form, "genres", ruleMatch(Object.assign({}, r, { genres: null }), isOst)); // 장르 말고 다른 칸에 맞는 곡의 장르만 (F-05.6)
+    fitChips(form, "genres", ruleMatch(Object.assign({}, r, { genres: null }), isOst), genreGroups()); // 골라도 곡이 그대로인 장르는 감춤 (F-05.6)
   };
   form.addEventListener("input", U.debounce(count, 150));
   form.addEventListener("change", count);
@@ -622,9 +648,11 @@ function radioModal(id) {
     const slot = tab !== "base" ? Daypart.INFO[tab].label : "";
     if (!ownNow()) { $("#rule-count").innerHTML = `${slot}에는 기본 조건에 맞는 곡이 나와요`; return; }
     const rr = read(), part = slot ? tab : null;
-    // 넣을 장르는 장르 말고 다른 칸에 맞는 곡, 제외할 장르는 넣을 장르까지 맞는 곡에 있는 장르만 (F-05.6)
-    fitGenreChips(form, "genres", Radio.matcher(Object.assign({}, rr, { genres: null, exGenres: null }), part));
-    fitGenreChips(form, "exGenres", Radio.matcher(Object.assign({}, rr, { exGenres: null }), part));
+    // 골라도 곡이 하나도 늘거나 줄지 않는 장르·테이프 칩은 감춘다 (F-05.6)
+    const gg = genreGroups();
+    fitChips(form, "genres", Radio.matcher(Object.assign({}, rr, { genres: null }), part), gg);
+    fitChips(form, "tapes", Radio.matcher(Object.assign({}, rr, { tapes: null }), part), tapeGroups());
+    fitChips(form, "exGenres", Radio.matcher(rr, part), gg, true);
     const T = L.tracks.filter(Radio.matcher(rr, part)), hr = T.reduce((n, t) => n + (t.duration || 0), 0) / 3600e3;
     $("#rule-count").innerHTML = T.length
       ? `${slot ? slot + " · " : ""}맞는 곡 <b>${U.num(T.length)}곡</b> · 모두 들으면 약 <b>${hr < 10 ? hr.toFixed(1) : Math.round(hr)}시간</b>` + (hr < 1 ? `<small>1시간보다 짧아서, 다 틀고 나면 오래전에 나온 곡부터 다시 나와요</small>` : "")
@@ -723,7 +751,7 @@ function mixExcludeModal(i) {
   const count = () => {
     if (!form.isConnected) return;
     const x = read(); $("#rule-count").textContent = ruleHasCond(x) ? `이 조건에 걸리는 곡: ${U.num(L.tracks.filter(ruleMatch(x, isOst)).length)}곡` : "칸을 하나 이상 채워 주세요";
-    fitGenreChips(form, "genres", ruleMatch(Object.assign({}, x, { genres: null }), isOst)); // F-05.6
+    fitChips(form, "genres", ruleMatch(Object.assign({}, x, { genres: null }), isOst), genreGroups()); // F-05.6
   };
   form.addEventListener("input", U.debounce(count, 150));
   form.addEventListener("change", count);

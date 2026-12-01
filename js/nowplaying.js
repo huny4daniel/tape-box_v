@@ -56,6 +56,14 @@ function radioLook() {
   $$(".radio-tag .radio-air").forEach((e) => { e.textContent = air; e.classList.toggle("off", air === "OFF AIR"); });
   $$(".radio-tag .radio-hrs").forEach((e) => (e.textContent = air ? Radio.hoursText(c.hours) : "")); // 뱃지 옆에 방송 시간
 }
+// 라디오 표시창의 곡 제목(재생 화면·PC 미니 창)이 창보다 길면 재생바처럼 흘려 보여 준다 (F-23.16).
+// 크기가 정해질 때(재생 화면을 열 때·창 크기를 바꿀 때)마다 다시 재므로 크기 변화를 지켜본다
+function rsMarquee(root) {
+  (root || document).querySelectorAll(".radio-set:not(.mini) .rs-song span").forEach((s) => {
+    if (s._ro || typeof ResizeObserver === "undefined") { marquee(s); return; }
+    s._ro = new ResizeObserver(() => marquee(s)); s._ro.observe(s); // 지켜보기 시작할 때 한 번 잰다
+  });
+}
 // 칸보다 긴 제목은 천천히 흘려 보여 준다 (양 끝에서 잠깐 멈췄다가 되돌아온다)
 function marquee(box) {
   const inner = box && box.firstElementChild; if (!inner) return;
@@ -280,7 +288,7 @@ function radioSetHtml(mini) {
         <div class="rs-grille"></div>
         <div class="rs-panel">
           <div class="rs-top"><div class="rs-plate"><small>CH</small><b>${esc(String(c.no))}</b></div><div class="rs-name"><span>${esc(c.name)}</span></div></div>
-          <div class="rs-song"><span>${esc(t ? t.title : "")}</span></div>
+          <div class="rs-song"><span><i>${esc(t ? t.title : "")}</i></span></div>
           <div class="rs-knobs">${knob("prev", "이전 채널")}<i class="rs-lamp"></i>${knob("next", "다음 채널")}</div>
         </div>
       </div></div>`;
@@ -330,6 +338,7 @@ function renderFull() {
     </div>`;
   if (P.radio) fp.style.setProperty("--fp", RADIO_TINT);
   else U.tintFrom(API.artUrl(t.albumKey, 64), t.albumKey + t.album).then((c) => { if (!P.radio) fp.style.setProperty("--fp", c); });
+  rsMarquee(fp);
   bindRange($('[data-range="seek"]', fp), () => (P.dur ? P.pos / P.dur : 0), (f) => P.seek(f * P.dur), (f) => ($('[data-time="pos"]', fp).textContent = U.fmtDur(f * P.dur)));
   const vol = $('[data-range="vol"]', fp);
   if (vol) bindRange(vol, () => P.volume, (f) => (P.volume = f), (f) => (P.volume = f));

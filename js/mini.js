@@ -77,7 +77,7 @@
       const seek = $f('[data-range="seek"]'), vol = $f('[data-range="vol"]');
       if (seek) bindRange(seek, () => (cur.dur ? cur.pos / cur.dur : 0), (f) => send("mini_cmd", JSON.stringify({ act: "seek", f })), (f) => setTimes("pos", f * cur.dur));
       if (vol) bindRange(vol, () => cur.vol, (f) => send("mini_cmd", JSON.stringify({ act: "vol", f })), (f) => send("mini_cmd", JSON.stringify({ act: "vol", f })));
-      requestAnimationFrame(() => marquee($f(".np-meta b")));
+      requestAnimationFrame(() => { marquee($f(".np-meta b")); rsMarquee(fp); });
     }
     Object.assign(cur, { pos: s.pos, dur: s.dur, vol: s.vol });
     root.classList.toggle("link-off", s.link === false);
