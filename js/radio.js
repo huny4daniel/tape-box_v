@@ -196,7 +196,7 @@ const Radio = (() => {
     const t0 = Date.now(), poll = setInterval(() => { if (voice() || Date.now() - t0 > 1500) { clearInterval(poll); res(voice()); } }, 100);
   });
   const RATE = 0.8; // 읽는 빠르기 (1이 보통). 라디오 안내는 느긋하게 — 폰(PlaybackService)도 같은 값
-  const PAUSE = 300; // 문장 안 「|」 자리에서 쉬는 길이 — 폰도 같은 값
+  const PAUSE = 200; // 문장 안 「|」 자리에서 쉬는 길이 — 폰도 같은 값
   let hushAt = 0, speaking = [], sayGen = 0; // 읽는 중인 문장: 붙잡아 두지 않으면 브라우저가 치워 끝 신호가 안 오기도 한다
   async function say(texts) {
     const v = await voiceReady();
