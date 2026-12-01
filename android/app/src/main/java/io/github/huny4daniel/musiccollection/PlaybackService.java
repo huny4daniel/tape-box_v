@@ -62,6 +62,8 @@ public class PlaybackService extends MediaSessionService {
     private final List<long[]> air = new ArrayList<>(); // 대기열 곡마다 [편성 시작, 길이]
     private static final long RADIO_SLACK = 1500, RADIO_LOAD = 6 * 3600_000L;
     private static final long RADIO_GAP = 3000; // 곡과 곡 사이 쉼 (js/radio.js GAP과 같음, F-23)
+    private static final long RADIO_QUIET = 60_000; // 조용한 채널: 이만큼마다 편성을 다시 본다 (F-23.19)
+    static final String RADIO_QUIET_ID = "radio:quiet"; // 조용한 채널의 소리 없는 항목 (화면은 곡이 없는 것으로 본다)
     private DefaultMediaSourceFactory radioSources;
     private JSONObject radioMeta; // 잠금 화면에서 채널을 넘겼다 → 다음 상태 알림에 실어 PC 화면도 그 채널을 보이게
 
@@ -239,20 +241,16 @@ public class PlaybackService extends MediaSessionService {
         return out;
     }
 
-    /** 다음(1)·이전(-1) 채널로. 끝에서는 처음으로 돌고, 지금 방송 중인 곡이 없는 채널(방송 시간이 아님·편성 없음)은 건너뛴다 */
+    /** 다음(1)·이전(-1) 채널로. 끝에서는 처음으로 돌고, 방송 시간이 아니거나 곡이 없는 채널도 건너뛰지 않는다 (들어가면 조용할 뿐, F-23.15·F-23.19) */
     void radioStep(int dir) {
         String cur = prefs.getString(K_RADIO, "");
         List<String[]> L = radioOrder(App.get().db.prefs().optJSONObject("radioCh"));
         int n = L.size(), i = -1;
         for (int k = 0; k < n; k++) if (L.get(k)[0].equals(cur)) i = k;
-        long now = System.currentTimeMillis();
         int base = i >= 0 ? i : dir > 0 ? -1 : n; // 듣던 채널이 지워졌으면 처음(다음)·끝(이전)부터
         for (int k = 1; k <= n; k++) {
             String[] c = L.get(((base + dir * k) % n + n) % n);
             if (c[0].equals(cur)) continue;
-            JSONArray r = App.get().db.radioRange(c[0], now, now + 1);
-            JSONArray it = r.optJSONArray(0);
-            if (it == null || it.optLong(0) > now || App.get().library.toMediaItem(it.optString(1)) == null) continue;
             prefs.edit().putString(K_RADIO, c[0]).commit();
             try { radioMeta = new JSONObject().put("ctx", new JSONObject().put("type", "radio").put("id", c[0]).put("name", c[1])).put("shuffle", false); } catch (Exception ignored) {}
             player.play();
@@ -270,13 +268,15 @@ public class PlaybackService extends MediaSessionService {
 
     /**
      * 지금 곡·지점이 편성과 맞는지 보고, 어긋났거나(1.5초 넘게) 대기열이 바닥나 가면 편성의 지금부터 다시 넣는다.
-     * 방송 시간이 아니거나 편성이 없으면 멈춘다. force면 맞아도 다시 넣는다
+     * 방송 시간이 아니거나 편성이 없으면 소리 없는 항목으로 켜 둔다(조용한 채널, F-23.19). force면 맞아도 다시 넣는다
      */
     void radioSync(boolean force) {
         if (player == null || !radio() || !player.getPlayWhenReady()) return;
         if (force) readRadioTitle(); // 채널을 넘기면 대기열보다 먼저 패널 제목을 바꿔 둔다
         long now = System.currentTimeMillis();
         int i = player.getCurrentMediaItemIndex(), n = player.getMediaItemCount();
+        if (!force && n == 1 && air.size() == 1 && RADIO_QUIET_ID.equals(player.getMediaItemAt(0).mediaId)
+                && now < air.get(0)[0] + air.get(0)[1]) return; // 조용히 기다리는 중 (끝나면 STATE_ENDED에서 다시 본다)
         if (!force && n == air.size() && i >= 0 && i < n && n - i > 2) {
             long[] a = air.get(i);
             long want = now - a[0];
@@ -305,7 +305,16 @@ public class PlaybackService extends MediaSessionService {
             air.add(new long[]{st[k], du[k] + gap});
         }
         if (list.isEmpty() || air.get(0)[0] > now) { // 방송 시간이 아니다 (또는 편성이 없다)
-            player.pause();
+            // 막지 않고 켜 둔 채 조용히: 첫 곡 시작까지(길어도 1분씩) 소리 없는 항목을 튼다. 끝나면 다시 편성을 보고,
+            // 그사이 방송이 시작됐거나 화면이 새 곡으로 편성을 짰으면 그때부터 들린다
+            long wait = list.isEmpty() ? RADIO_QUIET : Math.max(1000, Math.min(RADIO_QUIET, air.get(0)[0] - now));
+            MediaItem quiet = new MediaItem.Builder().setMediaId(RADIO_QUIET_ID).build();
+            air.clear();
+            air.add(new long[]{now, wait});
+            player.setRepeatMode(Player.REPEAT_MODE_OFF);
+            player.setMediaSources(java.util.Collections.singletonList(new ConcatenatingMediaSource2.Builder().setMediaItem(quiet)
+                    .add(new SilenceMediaSource(wait * 1000), wait).build()), 0, 0);
+            player.prepare();
             return;
         }
         player.setRepeatMode(Player.REPEAT_MODE_OFF);

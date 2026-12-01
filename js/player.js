@@ -19,6 +19,8 @@
 
   // 한 번 들은 것으로 치는 기준: 30초 또는 곡 길이의 절반 중 짧은 쪽
   const countThreshold = (dur) => Math.min(30000, Math.max(5000, (dur || 0) * 0.5));
+  // 조용한 채널(F-23.19)에서 지금 곡 대신 쓰는 빈 곡: 제목·아티스트 칸이 비고, 기록·하트 등은 id가 없어 아무 일도 하지 않는다
+  const SILENT = Object.freeze({ id: "", title: "", artist: "", album: "", albumKey: "", duration: 0, _artists: [], silent: true });
 
   class Emitter {
     constructor() { this._h = {}; }
@@ -40,6 +42,7 @@
     get currentId() { return this.queue[this.index]; }
     load(queue, index, pos, autoplay) {
       this._finishListen();
+      this._silent = false;
       this.queue = queue.slice(); this.index = index;
       this._open(pos || 0, autoplay !== false);
     }
@@ -120,7 +123,13 @@
       on("pause", () => { if (this.radio && a.ended) return; /* 라디오는 곡이 끝나도 쉬는 동안 듣는 중 */ this._tickListen(); this.playing = false; this._state(); });
       on("timeupdate", () => { if (!a.src) return; /* suspend()로 비울 때 0으로 돌아가는 것은 위치가 아니다 */ this.pos = a.currentTime * 1000; this._tickListen(); this.emit("time", { pos: this.pos, dur: this.dur }); this._maybeXfade(); });
       on("durationchange", () => { if (isFinite(a.duration)) this.dur = a.duration * 1000; this._state(); });
-      on("ended", () => { this._tickListen(); if (this.radio) this.radioWait(this.radioGap ? this.radioGap() : 3000, true); else this.next(true); });
+      on("ended", () => {
+        this._tickListen();
+        if (!this.radio) return this.next(true);
+        const q = this.radioCue ? this.radioCue() : null; // 정시 알림은 곡이 끝나자마자, 곡 소개는 쉼 뒤에 (F-23.13·14)
+        if (q && q.now.length) Radio.say(q.now);
+        this.radioWait(this.radioGap ? this.radioGap() : 3000, true, q && q.intro.length ? q.intro : null);
+      });
       on("error", () => this._recover());
       on("playing", () => { this._fails = 0; });
       return a;
@@ -194,7 +203,9 @@
     _open(pos, autoplay) {
       const id = this.currentId; const t = id && this.getTrack(id);
       if (!t) return;
-      if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; } // 다른 곡을 열면 쉼은 끝
+      if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; Radio.hush(); } // 다른 곡을 열면 쉼(과 안내)은 끝
+      this._silent = false;
+      this._lag = 0;
       if (this._tail && this._tail.timer) this._endFade(); // 겹치는 중에 다른 곡으로 넘기면 앞 곡은 바로 멈춘다
       if (this.blocked) autoplay = false; // 폰과 끊긴 동안은 틀지 않는다 (F-14.4)
       this.dur = t.duration || 0; this.pos = pos; this._want = !!autoplay; this._fails = 0;
@@ -211,15 +222,30 @@
       if (this.audio.error) return this._recover();
       this.audio.play().catch(() => {});
     }
+    // 조용한 채널 (F-23.19): 방송 시간이 아니거나 곡이 없는 채널을 틀었다. 곡은 없지만 라디오는 켜진 채(듣는 중)로 둔다
+    radioSilent() {
+      this._finishListen();
+      clearTimeout(this._gapT); this._gapT = 0; this._endFade(); this.audio.pause();
+      try { this.audio.removeAttribute("src"); this.audio.load(); } catch (e) {}
+      this.queue = []; this.index = -1; this.pos = 0; this.dur = 0;
+      this._silent = true; this.playing = true; this._want = true; this._state();
+    }
     pause() {
-      if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; this.playing = false; this._state(); } // 쉬는 중에 멈춤
+      if (this._silent) { this._silent = false; this.playing = false; this._state(); } // 조용한 채널을 끔
+      if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; Radio.hush(); this.playing = false; this._state(); } // 쉬는 중에 멈춤
       this._want = false; this._endFade(); this.audio.pause();
     }
     // 라디오 쉼 (F-23): ms 뒤에 다음 곡(next) 또는 지금 곡(load해 둔 첫 곡)을 튼다. 그동안 소리는 없지만 듣는 중이다
-    radioWait(ms, next) {
+    // say: 쉼이 끝나면 먼저 읽을 말 (곡 소개). 읽는 동안도 쉼이고, 다 읽은 뒤 곡을 튼다 → 곡은 읽은 만큼 늦게 시작한다(_lag)
+    radioWait(ms, next, say) {
       clearTimeout(this._gapT);
       this.playing = true; this._want = true; this._state();
-      this._gapT = setTimeout(() => { this._gapT = 0; if (next) this.next(true); else this.play(); }, Math.max(0, Math.min(8000, ms)));
+      const go = (lag) => { this._gapT = 0; if (next) this.next(true); else this.play(); this._lag = lag; };
+      this._gapT = setTimeout(() => {
+        if (!say) return go(0);
+        const tok = this._gapT, t0 = performance.now();
+        Radio.say(say).then(() => { if (this._gapT === tok) go(performance.now() - t0); }); // 읽는 사이 멈추거나 다른 곡을 열었으면 그대로
+      }, Math.max(0, Math.min(8000, ms)));
     }
     // 폰과 끊겼다 (F-14.4): 받아 둔 데이터가 남아 있어도 멈추고, 곡을 받던 연결도 놓는다.
     // 브라우저는 한 곳에 동시에 여는 연결 수가 정해져 있어, 끊긴 연결을 붙잡고 있으면 다시 닿아도 요청이 밀린다.
@@ -231,7 +257,7 @@
       try { const a = this.audio; a.removeAttribute("src"); a.load(); } catch (e) {}
       return was;
     }
-    toggle() { this.audio.paused && !this._gapT ? this.play() : this.pause(); }
+    toggle() { this.audio.paused && !this._gapT && !this._silent ? this.play() : this.pause(); }
     seek(ms) { this.pos = ms; if (this.audio.src) this.audio.currentTime = ms / 1000; this.emit("time", { pos: ms, dur: this.dur }); }
     get volume() { return this._vol; }
     set volume(v) { this._vol = v; if (!this._tail) this.audio.volume = v; try { localStorage.setItem("mc.vol", String(v)); } catch (e) {} }
@@ -586,7 +612,8 @@
     }
     get queue() { return this.eng.queue; }
     get index() { return this.eng.index; }
-    get current() { return this.getTrack(this.eng.currentId); }
+    // 라디오를 켰는데 지금 곡이 없으면(조용한 채널, F-23.19) 빈 곡을 돌려준다: 재생바·재생 화면은 채널을 보이고 곡 칸은 비운다
+    get current() { const t = this.getTrack(this.eng.currentId); return t || (this.radio ? SILENT : t); }
     get currentId() { return this.eng.currentId; }
     get playing() { return this.eng.playing; }
     get pos() { return this.eng.posNow != null ? this.eng.posNow : this.eng.pos; }
@@ -605,14 +632,21 @@
       this._radioWait = tok; // 편성을 기다리는 동안은 어긋남 맞추기(_radioCheck)가 예전 채널을 다시 틀지 않게
       const lv = await Radio.live(ch).finally(() => { if (this._radioWait === tok) this._radioWait = 0; }); // 편성이 비어 있으면 여기서 이어 짠다
       if (tok !== this._radioTok) return false; // 기다리는 사이 다른 곡·테이프·채널을 틀었다 → 늦게 온 편성으로 라디오를 다시 켜지 않는다
-      if (!lv) return false; // 방송 시간이 아니거나 맞는 곡이 없다
       this.context = { type: "radio", id: ch, name: c.name };
       this.shuffle = false; this.original = null; this._tellShuffle();
-      if (this.native) { this.local.radioPlay(ch); this.emit("queue"); return true; }
+      if (this.native) { this.local.radioPlay(ch); this.emit("queue"); return true; } // 조용한 채널도 재생 서비스가 소리 없이 켜 둔다
+      if (!lv) { // 방송 시간이 아니거나 맞는 곡이 없다 → 막지 않고 소리 없이 켜 둔다 (F-23.19). 방송이 시작되면 _radioCheck가 튼다
+        this._radioAir = []; this.local.radio = true; this.owner = this.dev;
+        this.local.radioSilent();
+        this._claim();
+        this.emit("queue"); this.emit("state", {});
+        return true;
+      }
       this._radioAir = lv.items;
       this.local.radio = true;
       // 곡이 끝나면 다음 곡 편성 시각까지 쉰다 (편성의 쉼 그대로)
       this.local.radioGap = () => { const A = this._radioAir, n = A && A[this.local.index + 1]; return n ? n[0] - Radio.now() : Radio.GAP; };
+      this.local.radioCue = () => { const A = this._radioAir, c = Radio.channel(ch); return A && c ? Radio.cues(A, this.local.index, c, Radio.info) : null; };
       this.owner = this.dev;
       this.local.setRepeat("off");
       this.local.load(lv.items.map((x) => x[1]), 0, lv.pos, !lv.wait);
@@ -626,12 +660,18 @@
     _radioCheck() {
       const ch = this.radio, L = this.local, A = this._radioAir;
       if (!ch || this.native || this.eng !== L || !L.playing || !A || this._radioBusy || this._radioWait || L._gapT) return;
+      if (L._silent) { // 조용한 채널: 방송이 시작됐거나 맞는 곡이 생겼으면 그때부터 들린다 (F-23.19)
+        this._radioBusy = true;
+        Radio.live(ch).then((lv) => { if (lv && this.radio === ch && L._silent) return this.playRadio(ch); }).catch(() => {}).finally(() => { this._radioBusy = false; });
+        return;
+      }
       const i = L.index, a = A[i], t = Radio.now();
-      if (a && a[1] === L.currentId && A.length - i > 2 && t - a[0] >= 0 && t - a[0] < a[2] && Math.abs(L.pos - (t - a[0])) <= 1500) return;
+      const lag = L._lag || 0; // 곡 소개를 읽느라 늦게 시작한 만큼은 어긋남이 아니다 (다음 쉼에서 다시 맞는다)
+      if (a && a[1] === L.currentId && A.length - i > 2 && t - a[0] >= 0 && t - a[0] < a[2] + lag && Math.abs(L.pos + lag - (t - a[0])) <= 1500) return;
       this._radioBusy = true;
       this.playRadio(ch).then((ok) => { if (!ok) L.pause(); }).catch(() => {}).finally(() => { this._radioBusy = false; });
     }
-    // 번호 순서의 다음(1)·이전(-1) 채널로. 틀 수 있는 채널이 없으면 그대로 두고 false
+    // 번호 순서의 다음(1)·이전(-1) 채널로 (방송 시간이 아닌 채널도 건너뛰지 않는다, F-23.15). 다른 채널이 없으면 false
     async radioStep(dir) {
       const cur = this.radio; if (!cur) return false;
       const id = await Radio.step(cur, dir);
@@ -689,7 +729,7 @@
       this.emit("queue"); this.emit("state", {});
     }
     // 라디오: 멈춘 뒤 다시 틀면 지금 방송 지점부터 (폰은 재생 서비스가 직접 맞춘다). 이전·다음은 채널 넘기기 (F-23.15), 탐색·셔플·반복은 없다 (F-23.3)
-    toggle() { if (this.index < 0) return; if (this.radio && !this.playing) return this.play(); this.eng.toggle(); }
+    toggle() { if (this.index < 0 && !this.radio) return; if (this.radio && !this.playing) return this.play(); this.eng.toggle(); }
     play() { if (this.radio && !this.native) { this.playRadio(this.radio); return; } if (this.radio && this.eng !== this.local) { this.playRadio(this.radio); return; } this.eng.play(); }
     pause() { this.eng.pause(); }
     next() { if (this.radio) return this.radioStep(1); this.eng.next(); }

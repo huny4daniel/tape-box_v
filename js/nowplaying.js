@@ -50,7 +50,7 @@ function radioLook() {
   const ch = typeof P !== "undefined" && P ? P.radio : null, c = ch && Radio.channel(ch);
   document.documentElement.classList.toggle("radio-on", !!ch);
   document.documentElement.classList.toggle("radio-paused", !!ch && !P.playing);
-  $$(".radio-tag em").forEach((e) => (e.textContent = c ? (P.playing ? c.name : `${c.name} · 라디오 꺼짐`) : ""));
+  $$(".radio-tag em").forEach((e) => (e.textContent = c ? (P.playing ? c.name : "라디오 꺼짐") : ""));
 }
 // 칸보다 긴 제목은 천천히 흘려 보여 준다 (양 끝에서 잠깐 멈췄다가 되돌아온다)
 function marquee(box) {
@@ -129,7 +129,7 @@ function lyricsHtml(d) {
 }
 function mountLyrics(box) {
   const t = P.current;
-  if (!t) { box.innerHTML = `<div class="lyrics plain"><p class="note">재생 중인 곡이 없어요</p></div>`; return; }
+  if (!t || !t.id) { box.innerHTML = `<div class="lyrics plain"><p class="note">재생 중인 곡이 없어요</p></div>`; return; } // 조용한 채널은 빈 곡 (F-23.19)
   box.innerHTML = `<div class="lyrics plain"><p class="note">가사를 불러오는 중…</p></div>`;
   box.dataset.lyr = t.id;
   lyrRevertBtn(box, null);

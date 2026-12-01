@@ -17,7 +17,7 @@ pages.home = () => {
   const longAgo = U.pick(T.filter((t) => t.plays >= 3 && t.lastPlayed && U.daysAgo(t.lastPlayed) > 90), 14, rnd);
   const unheard = T.filter((t) => !t.plays);
   const top = T.filter((t) => t.plays).sort((a, b) => b.plays - a.plays).slice(0, 10);
-  const topArtists = Array.from(L.artists.values()).filter((r) => r.plays).sort((a, b) => b.plays - a.plays || b.tracks.length - a.tracks.length).slice(0, 14);
+  const topArtists = listedArtists().filter((r) => r.plays).sort((a, b) => b.plays - a.plays || b.tracks.length - a.tracks.length).slice(0, 14);
 
   // 발매 연대
   const dec = {}; T.forEach((t) => { if (t.year > 1900) { const d = Math.floor(t.year / 10) * 10; (dec[d] = dec[d] || []).push(t); } });
@@ -569,7 +569,7 @@ function allGenres() {
   return Object.keys(m).map((name) => ({ name, tracks: m[name] })).sort((a, b) => b.tracks.length - a.tracks.length);
 }
 function sortedArtists() {
-  const R = Array.from(L.artists.values());
+  const R = listedArtists();
   const s = libSort.artists;
   const byName = (a, b) => ko.compare(a.name, b.name);
   return R.sort(s === "name" ? byName : s === "plays" ? (a, b) => b.plays - a.plays : s === "first" ? (a, b) => a.first - b.first
@@ -936,7 +936,7 @@ function search(q, opts) {
     ? (t) => { const s = score(0, t.title); if (s === 0) return 0; const a = byArtist(t); return a === 2 ? 1 : a === 1 ? 2 : s + 2; }
     : (t) => score(0, t.title);
   const tracks = L.tracks.filter(hit).sort((a, b) => tScore(a) - tScore(b) || b.plays - a.plays).slice(0, o.all ? Infinity : o.limit || 50);
-  const artists = Array.from(L.artists.values()).filter(hit).sort((a, b) => score(0, a.name) - score(0, b.name) || b.tracks.length - a.tracks.length).slice(0, o.all ? Infinity : 50);
+  const artists = listedArtists().filter(hit).sort((a, b) => score(0, a.name) - score(0, b.name) || b.tracks.length - a.tracks.length).slice(0, o.all ? Infinity : 50);
   // 앨범·OST는 제목이 맞는 정도로 나눈 뒤 같은 단계 안에서는 최근 발매순, 발매 연도가 같으면 제목순
   // OST 모드면 OST 앨범은 앨범 갈래에서 빼고 작품으로 묶어 OST 갈래에 따로
   const ostOn = ostMode();
@@ -1309,7 +1309,7 @@ pages.radio.after = () => {
       if (id && L.byId.has(id)) { card.classList.remove("off"); n.textContent = P.radio === c.id ? "듣는 중" : "ON AIR"; n.title = ""; return; }
       const next = Radio.onAirFrom(c.hours)(Radio.now()), wait = next > Radio.now();
       card.classList.add("off");
-      n.textContent = wait ? `${new Date(next).getHours()}시 시작` : "곡 없음";
+      n.textContent = P.radio === c.id ? "듣는 중" : wait ? `${new Date(next).getHours()}시 시작` : "곡 없음"; // 조용한 채널도 들을 수 있다 (F-23.19)
       n.title = wait ? "방송 시간이 아니에요" : "편성할 곡이 없어요";
     }).catch(() => { const n = $(`[data-ch-live="${CSS.escape(c.id)}"]`); if (n) n.title = "편성을 불러오지 못했어요"; }).finally(reorder);
   });

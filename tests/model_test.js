@@ -648,3 +648,26 @@ test("F-23 쉼: 곡 뒤 3초 쉬는 동안도 그 곡 자리, 방송 시간이 �
   assert.equal(R.gapAfter(items, 1), 0);
   assert.equal(R.gapAfter([[0, "a", 1000], [1000, "b", 1000]], 0), 0, "쉼 없이 짠 예전 편성");
 });
+
+test("F-23.13 정시 알림: 2시 59분에 시작해 3시 3분에 끝난 곡 뒤에 시각을 알린다, 정각이 없으면 알리지 않는다", () => {
+  const R = radioOf(), s = +new Date(2026, 11, 1, 14, 59, 0), d = 240000;
+  const items = [[s, "a", d], [s + d + R.GAP, "b", 180000], [s + d + R.GAP + 180000 + R.GAP, "c", 180000]];
+  assert.deepEqual([...R.cues(items, 0, { chime: true }, () => null).now], ["오후 3시입니다"]);
+  assert.equal(R.cues(items, 1, { chime: true }, () => null).now.length, 0); // 3시 3분~6분 곡: 정각이 없다
+  assert.equal(R.cues(items, 0, {}, () => null).now.length, 0); // 꺼 두면 알리지 않는다
+  // 곡이 2:59:58에 끝나고 쉬는 사이 정각 → 그 쉼에서 알린다
+  const e = +new Date(2026, 11, 1, 23, 59, 58), g = [[e - 180000, "a", 180000], [e + R.GAP, "b", 180000]];
+  assert.deepEqual([...R.cues(g, 0, { chime: true }, () => null).now], ["자정입니다"]);
+});
+
+test("F-23.14 곡 소개: 다음 곡을 아티스트와 제목으로 소개하고, 같은 시각이면 같은 문장", () => {
+  const R = radioOf(), s = +new Date(2026, 11, 1, 14, 0, 0);
+  const items = [[s, "a", 180000], [s + 183000, "b", 200000]];
+  const info = (id) => (id === "b" ? { title: "스물셋", artist: "아이유" } : null);
+  const q = R.cues(items, 0, { intro: true }, info);
+  assert.equal(q.intro.length, 1);
+  assert.match(q.intro[0], /아이유/); assert.match(q.intro[0], /스물셋/);
+  assert.deepEqual([...R.cues(items, 0, { intro: true }, info).intro], [...q.intro]);
+  assert.equal(R.cues(items, 1, { intro: true }, info).intro.length, 0); // 다음 곡이 없다
+  assert.equal(R.cues(items, 0, { chime: true }, info).intro.length, 0); // 꺼 두면 소개하지 않는다
+});

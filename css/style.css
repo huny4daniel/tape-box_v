@@ -1128,6 +1128,10 @@ body.selecting #toast { bottom: calc(var(--bar-h) + 96px); }
 .rule-form .rf-checks { display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; font-size: 14px; }
 .rule-form .rf-checks label { display: flex; align-items: center; gap: 8px; }
 .rule-form .rf-checks input { width: 18px; height: 18px; accent-color: var(--accent); }
+.rule-form .rf-voice { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.rule-form .rf-voice .rf-checks { flex-direction: row; align-items: center; gap: 10px; }
+.rule-form .rf-voice .rf-checks label { margin: 0; }
+.rule-form .rf-voice .btn { padding: 4px 10px; font-size: 12px; min-height: 0; }
 /* 설정 · 오늘의 믹스에서 뺄 곡 */
 .mixex-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .mixex-row { padding-top: 10px; border-top: 1px solid var(--line); align-items: center; }
@@ -1192,8 +1196,9 @@ html.radio-on #fullplayer .np-meta .radio-tag { position: absolute; left: 0; rig
 html.radio-paused #playerbar :is(.pb-now .art, .pb-now > div > b, .pb-now > div > span:not(.radio-tag):not(.pb-radio-kicker), .pb-now .fav, [data-time]) { display: none !important; }
 html.radio-paused #fullplayer :is(.np-meta b, .np-meta > div > span:not(.radio-tag), [data-time]) { visibility: hidden; }
 html.radio-paused .radio-tag { font-size: 13px; }
+html.radio-paused #fullplayer .radio-tag .ic { display: none; } /* 꺼지면 재생 화면에도 「라디오 꺼짐」 글자만 */
 /* 빈티지 탁상 라디오 (F-23.16, 홈 그림 F-23.17). 크기는 라디오 너비(cqw)를 따라 함께 줄고 는다. 안테나 자리만큼 위를 비운다 */
-.np-radio-wrap { width: min(530px, 100%, calc((100vh - 380px) * 1.28)); } /* 테이프(.np-tape-wrap)와 같은 크기. 안테나는 자리를 차지하지 않고 위로 삐져나온다 */
+.np-radio-wrap { width: min(530px, 100%, calc((100vh - 380px) * 1.28)); container-type: inline-size; } /* 테이프(.np-tape-wrap)와 같은 크기. 안테나는 자리를 차지하지 않고 위로 삐져나온다 */ /* 라디오 틀의 여백·간격(cqw)이 화면 너비가 아니라 라디오 너비를 따르게 */
 .radio-set { container-type: inline-size; position: relative; aspect-ratio: 1.6; border-radius: 4.5cqw 4.5cqw 3cqw 3cqw; padding: 4.2cqw 4.2cqw 3.6cqw; display: flex; flex-direction: column; gap: 3.2cqw; cursor: pointer;
   background: repeating-linear-gradient(97deg, rgba(0,0,0,.07) 0 .35cqw, transparent .35cqw 1.6cqw), repeating-linear-gradient(93deg, rgba(255,220,170,.05) 0 .2cqw, transparent .2cqw 2.7cqw), linear-gradient(180deg, #8a5a32, #6b4123 55%, #55331b);
   box-shadow: inset 0 .5cqw 0 rgba(255,225,180,.25), inset 0 -.8cqw 0 rgba(0,0,0,.35), inset 0 0 0 .35cqw rgba(40,20,8,.35), 0 5cqw 9cqw rgba(0,0,0,.55); }
@@ -1234,6 +1239,7 @@ html.radio-paused .rs-glass { filter: brightness(.62) saturate(.6); }
 .rs-song span { display: block; padding: 1cqw 2cqw; border-radius: .9cqw; background: radial-gradient(130% 160% at 50% 110%, #f7e4b3, #e8cf96 55%, #cfb27a); box-shadow: inset 0 .4cqw .9cqw rgba(90,55,15,.45);
   font: 800 3.5cqw/1.25 Georgia, "Times New Roman", "Nanum Myeongjo", serif; color: #2a1606; text-shadow: 0 .12cqw 0 rgba(255,240,210,.65); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: filter .6s; }
 html.radio-paused .rs-song span { filter: brightness(.62) saturate(.6); color: transparent; text-shadow: none; } /* 꺼지면 곡 제목은 지운다 (창만 남김) */
+html.radio-paused .rs-name span { color: transparent; text-shadow: none; } /* 채널 이름도 곡 제목처럼 지운다 (테두리만 남김) */
 .rs-knobs { display: flex; align-items: center; gap: 2.6cqw; }
 .rs-knob { display: block; width: 11.5cqw; height: 11.5cqw; border-radius: 50%; padding: 0; border: 0; cursor: pointer; position: relative; background: radial-gradient(circle at 35% 30%, #f3e6c8, #b99a64 55%, #6d5130); box-shadow: 0 .6cqw 1.2cqw rgba(0,0,0,.5), inset 0 -.4cqw .6cqw rgba(0,0,0,.3); }
 .rs-knob i { position: absolute; left: 50%; top: 1.3cqw; width: .7cqw; height: 3.1cqw; margin-left: -.3cqw; border-radius: .3cqw; background: #4a2c16; }

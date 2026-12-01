@@ -295,7 +295,7 @@ def main():
             lk = rd["look"]
             check("F-23.3 라디오 모습: 막대·셔플·곡 정보 없이 번호판·채널 이름, 재생 단추·채널 이전·다음", lk["on"] and not lk["seek"] and not lk["shuffle"] and lk["prev"] and lk["next"] and lk["play"] and not lk["title"] and lk["plate"] and lk["tag"] == "시험 채널" and rd["locked"], str(lk))
             pz = rd["paused"]
-            check("F-23.2 멈추면 채널만, 다시 틀면 흐른 만큼 건너뛴 지점부터", pz["cls"] and not pz["title"] and pz["plate"] and pz["kicker"] and not pz["time"] and pz["tag"].endswith("라디오 꺼짐") and rd["rejoin"], str(rd))
+            check("F-23.2 멈추면 채널만, 다시 틀면 흐른 만큼 건너뛴 지점부터", pz["cls"] and not pz["title"] and pz["plate"] and pz["kicker"] and not pz["time"] and pz["tag"] == "라디오 꺼짐" and rd["rejoin"], str(rd))
             check("F-23.7 라디오로 들은 곡은 기록에 넣지 않음", rd["noRecord"], str(rd))
             check("F-23 곡 사이 쉼: 쉬는 동안 듣는 중, 지나면 다음 곡, 멈추면 꺼짐", rd["gapOn"] and rd["gapNext"] and rd["gapPause"], str({k: rd.get(k) for k in ("gapOn", "gapNext", "gapPause")}))
             check("F-23 곡·테이프를 틀면 라디오는 끝", rd["exit"], str(rd))
@@ -329,8 +329,10 @@ def main():
               r.tabCount = (document.querySelector(".radio-count") || {}).textContent;
               r.tabOrder = [...document.querySelectorAll(".radio-ch")].map((e) => e.dataset.no).join(",");
               r.tabArt = document.querySelectorAll(".radio-ch .art").length;
-              // 넘기기 (F-23.15): 방송 시간이 아닌 CH 5는 건너뛰고, 끝에서는 처음으로
+              // 넘기기 (F-23.15): 방송 시간이 아닌 CH 5도 건너뛰지 않고 들어가 조용히 켜 둠 (F-23.19), 끝에서는 처음으로
               await P.playRadio(c1.id); await wait(300);
+              await P.next(); await wait(300);
+              r.quiet = P.radio === c5.id && P.playing && !P.currentId && P.current && P.current.silent && P.local.audio.paused && !document.body.classList.contains("no-bar");
               await P.next(); await wait(300); r.skip = P.radio === c6.id;
               await P.next(); await wait(300); r.wrap = P.radio === c1.id;
               await P.prev(); await wait(300); r.back = P.radio === c6.id;
@@ -347,6 +349,9 @@ def main():
               r.noTime = getComputedStyle(fp.querySelector('[data-time="pos"]')).visibility === "hidden" && getComputedStyle(fp.querySelector('[data-range="seek"] .track')).height === "1px";
               r.fixedBg = fp.style.getPropertyValue("--fp") === RADIO_TINT && !fp.querySelector(".np-bg img") && !fp.querySelector(".rs-print");
               r.layRadio = lay(); r.antenna = !!fp.querySelector(".radio-set .rs-antenna");
+              // 라디오 안 비율은 화면 너비와 상관없이 라디오 너비를 따른다 (넓고 낮은 PC 창에서 몸통이 눌리던 것)
+              const sb = fp.querySelector(".radio-set").getBoundingClientRect(), bb = fp.querySelector(".rs-body").getBoundingClientRect();
+              r.prop = bb.height / sb.height > 0.45 && bb.bottom <= sb.bottom;
               const box = (e) => { const b = e.getBoundingClientRect(); return [b.top, b.width, b.height].map(Math.round).join(","); };
               r.boxRadio = box(fp.querySelector(".radio-set"));
               const pl = fp.querySelector(".rs-plate").getBoundingClientRect(), nm = fp.querySelector(".rs-name").getBoundingClientRect();
@@ -389,7 +394,14 @@ def main():
               const exChip = f.querySelector(`input[name="exGenres"][value="${CSS.escape(g[0])}"]`);
               r.exChip = !!exChip;
               const all = L.tracks.filter(Radio.matcher({})).length, gN = genreTracks(g[0]).length, exN = L.tracks.filter(Radio.matcher({ exGenres: [g[0]] })).length;
-              r.exclude = gN > 0 && exN === all - gN && !L.tracks.filter(Radio.matcher({ exGenres: [g[0]] })).some((t) => genreTracks(g[0]).includes(t)); f.no.value = "1"; f.requestSubmit(); await wait(100);
+              r.exclude = gN > 0 && exN === all - gN && !L.tracks.filter(Radio.matcher({ exGenres: [g[0]] })).some((t) => genreTracks(g[0]).includes(t));
+              // 연주곡 제외: 연주 아티스트로 지정한 곡이 빠지고, 체크는 자주 듣는 곡 아래 (F-23.5)
+              const ia = L.tracks[0].artist; Prefs.set({ artistInst: { [ia]: Date.now() } });
+              const iN = L.tracks.filter((t) => isInstTrack(t)).length, niN = L.tracks.filter(Radio.matcher({ noInst: true })).length;
+              const ck = [...f.querySelectorAll(".rf-checks input")].map((x) => x.name);
+              r.noInst = iN > 0 && niN === all - iN && !L.tracks.filter(Radio.matcher({ noInst: true })).some((t) => isInstTrack(t)) && ck.indexOf("noInst") === ck.indexOf("often") + 1;
+              Prefs.set({ artistInst: { [ia]: null } });
+              f.no.value = "1"; f.requestSubmit(); await wait(100);
               r.editDupBlocked = !!document.querySelector("#rule-form") && Radio.channel(c6.id).no === 6; closeModal();
               // 듣는 채널을 지우면 라디오가 끝난다. 지우기는 고치기 창에서 한 번 더 눌러야 (F-23.5)
               await P.playRadio(c1.id); await wait(200);
@@ -403,15 +415,15 @@ def main():
             }""")
             check("F-23.5 채널 번호: 비우면 다음 번호, 겹치면 막기, 탭에 번호", rn["nos"] == ["1:하나", "5:다섯", "6:여섯"] and rn["dupBlocked"] and rn["tabNo"] == ["CH 1", "CH 6", "CH 5"], str(rn))
             check("F-23.4 라디오 탭: 앨범아트 대신 번호판, 장르·방송 시간", rn["tabArt"] == 0 and len(rn["tabMeta"]) == 3 and all(":00 ~ " in m and " · " in m for m in rn["tabMeta"]) and rn["tabMeta"][0].endswith("00:00 ~ 24:00") and not rn["tabMeta"][2].endswith("00:00 ~ 24:00") and rn["tabOff"].endswith("시 시작") and rn["tabCount"] == "채널 3개" and rn["tabOrder"] == "1,6,5", str([rn.get("tabMeta"), rn.get("tabOff")]))
-            check("F-23.15 채널 넘기기: 못 트는 채널은 건너뛰고 끝에서 처음으로", rn["skip"] and rn["wrap"] and rn["back"] and rn["knob"], str(rn))
+            check("F-23.15·F-23.19 채널 넘기기: 방송 시간이 아닌 채널도 들어가 조용히, 끝에서 처음으로", rn["quiet"] and rn["skip"] and rn["wrap"] and rn["back"] and rn["knob"], str(rn))
             check("F-23.16 라디오 재생 화면: 카세트 대신 라디오, 지금 채널 번호", rn["set"]["radio"] and not rn["set"]["tape"] and rn["set"]["no"] == "6" and rn["set"]["cur"] == "6" and rn["set"]["prev"] == "5" and rn["set"]["next"] == "1", str(rn["set"]))
             check("F-23.3 재생 단추는 가운데 (멈춰도)", rn["center"] < 2 and rn["centerPaused"] < 2, str(rn))
-            check("F-23.16 곡 정보·단추는 테이프와 같은 자리, 채널 이름은 제목 위, 안테나", rn["layRadio"] == rn["layTape"] == rn["layPaused"] and rn["boxRadio"] == rn["boxTape"] and rn["song"] and rn["noTime"] and rn["fixedBg"] and rn["tagAbove"] and rn["chList"] and rn["antenna"], str(rn))
+            check("F-23.16 곡 정보·단추는 테이프와 같은 자리, 채널 이름은 제목 위, 안테나", rn["layRadio"] == rn["layTape"] == rn["layPaused"] and rn["boxRadio"] == rn["boxTape"] and rn["song"] and rn["noTime"] and rn["fixedBg"] and rn["tagAbove"] and rn["chList"] and rn["antenna"] and rn["prop"], str(rn))
             check("대기열 곡 오른쪽 클릭 메뉴·대기열에서 빼기", rn["qMenu"], str(rn.get("qMenu")))
             check("F-23.17 홈 맨 위는 지금 듣는 라디오", rn["home"]["kicker"] == "지금 듣고 있는 라디오" and rn["home"]["genre"] and rn["home"]["radio"] and not rn["home"]["tape"] and rn["home"]["name"] == "하나", str(rn["home"]))
             check("F-23.7 라디오는 최근 들은 테이프에 넣지 않음", rn["noRecent"], str(rn))
             check("F-23.10 조건을 고치면 지금 곡 다음부터 다시 짬, 이름만은 그대로", rn["renameNoCut"] and rn["recut"], str(rn))
-            check("F-23.5 고치기: 다른 채널 번호로는 못 바꿈, 듣던 채널 지우면 라디오 끝", rn["editNo"] == "6" and rn["nameMax"] == 10 and rn["noOpts"] and rn["exChip"] and rn["exclude"] and rn["editDupBlocked"] and rn["delArmed"] and rn["deleted"], str(rn))
+            check("F-23.5 고치기: 다른 채널 번호로는 못 바꿈, 듣던 채널 지우면 라디오 끝", rn["editNo"] == "6" and rn["nameMax"] == 10 and rn["noOpts"] and rn["exChip"] and rn["exclude"] and rn["noInst"] and rn["editDupBlocked"] and rn["delArmed"] and rn["deleted"], str(rn))
             # F-23.11 맞는 곡이 없는 채널, F-23.10 지금 곡 파일이 없어지면 바로 다음 곡
             rx = pg.evaluate("""async () => {
               const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
@@ -420,7 +432,17 @@ def main():
               const n = document.querySelector(`[data-ch-live="${none}"]`);
               r.none = { text: n.textContent, title: n.title, off: n.closest(".radio-ch").classList.contains("off") };
               document.querySelector(`[data-act="radio-play"][data-ch="${none}"]`).click(); await wait(300);
-              r.none.toast = document.querySelector("#toast").textContent; r.none.notPlaying = P.radio !== none;
+              r.none.toast = document.querySelector("#toast").textContent;
+              r.none.quiet = P.radio === none && P.playing && !P.currentId && P.local.audio.paused;
+              r.none.side = (document.querySelector(`[data-ch-live="${none}"]`) || {}).textContent;
+              // 멈췄다 다시 켜도 조용한 채널 그대로
+              P.toggle(); await wait(100); r.none.off = !P.playing && P.radio === none; P.toggle(); await wait(300); r.none.on = P.playing && P.radio === none;
+              // 켜 둔 사이 맞는 곡이 생기면(조건을 고침) 그때부터 들린다 (F-23.19)
+              // (가끔 돌던 맞추기가 고치기 전 편성을 읽는 중일 수 있어, 다음 맞추기까지 기다린다)
+              await Radio.update(none, { rule: {} });
+              const started = () => P.radio === none && !!P.currentId && !!L.byId.get(P.currentId) && !P.local._silent;
+              for (let k = 0; k < 70 && !started(); k++) { P._radioCheck(); await wait(100); }
+              r.none.starts = started();
               // 듣는 중에 지금 곡이 라이브러리에서 빠짐 (폰에서 파일을 지우고 다시 읽음)
               const all = Radio.create("모든 곡", {}, null);
               await P.playRadio(all); await wait(500);
@@ -433,7 +455,8 @@ def main():
               P.eject(); Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
               return r;
             }""")
-            check("F-23.11 맞는 곡이 없는 채널은 「곡 없음」, 누르면 「편성할 곡이 없어요」", rx["none"]["text"] == "곡 없음" and rx["none"]["title"] == "편성할 곡이 없어요" and rx["none"]["off"] and rx["none"]["toast"] == "편성할 곡이 없어요" and rx["none"]["notPlaying"], str(rx["none"]))
+            check("F-23.11·F-23.19 곡 없는 채널은 「곡 없음」, 눌러도 막지 않고 조용히 켜짐", rx["none"]["text"] == "곡 없음" and rx["none"]["title"] == "편성할 곡이 없어요" and rx["none"]["off"] and "편성할 곡" not in rx["none"]["toast"] and rx["none"]["quiet"] and rx["none"]["on"], str(rx["none"]))
+            check("F-23.19 조용한 채널을 켜 둔 사이 곡이 생기면 저절로 들림", rx["none"]["starts"], str(rx["none"]))
             check("F-23.10 지금 곡 파일이 없어지면 지금부터 다음 곡, 편성에서도 빠짐", all(rx["gone"].values()), str(rx["gone"]))
             # F-23.6 채널 창의 시간대 탭: 밤에만 따로 정한 조건, 기본 따르기로 되돌리면 없어짐
             rs = pg.evaluate("""async () => {
@@ -525,6 +548,22 @@ def main():
                   closeFull(); return out;
                 }""")
                 check("랜덤 테이프: 꽂을 때마다 바뀜", len(set(runs)) == 3, f"{len(set(runs))}/3 가지")
+            # F-01.4 아티스트 태그가 빈 곡: 곡 목록엔 그대로, 아티스트 목록·라이브러리·홈·검색 아티스트엔 「알 수 없는 아티스트」가 없음
+            unk = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), t = L.tracks[0], r = {};
+              const keep = { artist: t.artist, _artists: t._artists };
+              t.artist = UNKNOWN_ARTIST; t._artists = [UNKNOWN_ARTIST];
+              L.artists.set(UNKNOWN_ARTIST, { name: UNKNOWN_ARTIST, tracks: [t], albums: new Set([t.albumKey]), first: t.addedAt, plays: 999, _q: U.norm(UNKNOWN_ARTIST), _cho: "" });
+              const has = () => !!document.querySelector(`.card[data-artist="${UNKNOWN_ARTIST}"]`);
+              location.hash = "#/artists"; await wait(300); r.list = has();
+              location.hash = "#/library"; await wait(300); r.lib = has();
+              location.hash = "#/"; await wait(300); r.home = has();
+              r.listed = listedArtists().some((x) => x.name === UNKNOWN_ARTIST);
+              r.trackKept = L.tracks.includes(t);
+              L.artists.delete(UNKNOWN_ARTIST); Object.assign(t, keep); rerender();
+              return r;
+            }""")
+            check("F-01.4 「알 수 없는 아티스트」는 아티스트로 나오지 않음", not unk["list"] and not unk["lib"] and not unk["home"] and not unk["listed"] and unk["trackKept"], str(unk))
             # 아티스트 팔로우: 카드 메뉴로 팔로우 → 목록이 팔로우 / 일반으로 나뉘고, 각 묶음 안은 고른 정렬 그대로
             pg.evaluate("location.hash = '#/artists'"); pg.wait_for_timeout(300)
             names = pg.evaluate("[...document.querySelectorAll('#lib-grid .card[data-artist]')].slice(2, 5).map((c) => c.dataset.artist)")

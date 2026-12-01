@@ -436,7 +436,7 @@ function ruleFields(r, withSort, radio) {
   const decades = Array.from(new Set(L.tracks.filter((t) => t.year > 0).map((t) => Math.floor(t.year / 10) * 10).concat(decPick))).sort((a, b) => a - b);
   const numIn = (k, ph) => `<input class="field" type="number" inputmode="numeric" min="0" name="${k}" value="${v(k)}" placeholder="${ph}">`;
   return `<label><span>언어</span><span class="select"><select name="lang">${langOpt.map(([k, n]) => `<option value="${k}"${(r.lang || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
-      <div class="rf-checks">${radio ? "" : `<label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label>`}<label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label>${radio ? `<label title="방송 시각의 시간대 컬렉션(홈)에 든 곡"><input type="checkbox" name="often"${r.often ? " checked" : ""}> 그 시간대에 자주 듣는 곡만</label>` : ""}</div>
+      <div class="rf-checks">${radio ? "" : `<label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label>`}<label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label>${radio ? `<label title="방송 시각의 시간대 컬렉션(홈)에 든 곡"><input type="checkbox" name="often"${r.often ? " checked" : ""}> 그 시간대에 자주 듣는 곡만</label><label title="연주 아티스트·앨범으로 지정한 곡을 빼요"><input type="checkbox" name="noInst"${r.noInst ? " checked" : ""}> 연주곡 제외</label>` : ""}</div>
       <div class="rf-wide rf-genres"><span>장르 <small>여러 개 고르면 그중 하나라도 맞는 곡</small></span><div class="rf-chips">${genres.map((g) => `<label class="rf-chip"><input type="checkbox" name="genres" value="${esc(g)}"${pick.includes(g) ? " checked" : ""}><span>${esc(g)}</span></label>`).join("")}</div></div>
       ${decades.length ? `<div class="rf-wide rf-genres"><span>시대 <small>여러 개 고르면 그중 하나라도 맞는 곡</small></span><div class="rf-chips">${decades.map((d) => `<label class="rf-chip"><input type="checkbox" name="decades" value="${d}"${decPick.includes(d) ? " checked" : ""}><span>${d}년대</span></label>`).join("")}</div></div>` : ""}
       <label><span>키워드</span><input class="field" name="keyword" value="${v("keyword")}" placeholder="제목·아티스트·앨범에 든 글자 (초성도)" autocomplete="off"></label>
@@ -458,6 +458,7 @@ function readRuleForm(form) {
   if (fd.get("ost")) out.ost = true;
   if (fd.get("fav")) out.fav = true;
   if (fd.get("often")) out.often = true; // 라디오만 (F-23.5)
+  if (fd.get("noInst")) out.noInst = true; // 라디오만 (F-23.5)
   if (out.limit === 0) delete out.limit;
   return out;
 }
@@ -518,6 +519,11 @@ function radioModal(id) {
       <div class="rf-air rf-wide">
         <div class="rf-seg"><label><input type="radio" name="air" value="all"${timed ? "" : " checked"}><span>24시간</span></label><label><input type="radio" name="air" value="set"${timed ? " checked" : ""}><span>시간 정하기</span></label></div>
         <div class="rf-hours"${timed ? "" : " hidden"}><span class="select"><select name="hFrom" aria-label="시작">${hourOpt(h ? +h.from : 18)}</select></span><i>부터</i><span class="select"><select name="hTo" aria-label="끝">${hourOpt(h ? +h.to : 2)}</select></span><i>까지</i></div>
+      </div>
+      <div class="rf-sec rf-wide">안내 <small>시험판: 지금은 PC에서만 소리가 나요</small></div>
+      <div class="rf-voice rf-wide">
+        <div class="rf-checks"><label><input type="checkbox" name="chime"${edit && edit.chime ? " checked" : ""}> 정시 알림</label><button type="button" class="btn ghost sm" data-say="chime">미리 듣기</button></div>
+        <div class="rf-checks"><label><input type="checkbox" name="intro"${edit && edit.intro ? " checked" : ""}> 곡 소개</label><button type="button" class="btn ghost sm" data-say="intro">미리 듣기</button></div>
       </div>
       <div class="rf-sec rf-wide">편성 조건 <small>고르지 않은 칸은 따지지 않아요</small></div>
       <div class="rf-tabs rf-wide" id="rf-tabs" role="tablist" aria-label="시간대"></div>
@@ -590,17 +596,29 @@ function radioModal(id) {
     const other = no && Radio.taken(no, id);
     if (other) { toast(`CH ${no}은 이미 「${other.name}」 채널이 쓰고 있어요`); form.no.focus(); return; }
     const hours = allDay() ? null : { from, to };
+    const voice = { chime: form.chime.checked, intro: form.intro.checked }; // 정시 알림·곡 소개 (F-23.13·14). 편성은 그대로
     closeModal();
     if (!edit) {
-      Radio.create(name, rule, hours, no, newHue, sl);
+      Radio.create(name, rule, hours, no, newHue, sl, voice);
       rerender();
       toast(`「${name}」 채널을 만들었어요. 라디오 탭에서 들을 수 있어요`);
       return;
     }
-    Radio.update(id, { no: no || edit.no, name, rule, hours, slots: sl }).then((replan) => {
+    Radio.update(id, Object.assign({ no: no || edit.no, name, rule, hours, slots: sl }, voice)).then((replan) => {
       if (replan && P.radio === id && P.playing) P.playRadio(id); // 지금 곡은 그대로, 다음 곡부터 새 편성
       rerender(); toast(replan ? "채널을 고쳤어요. 지금 곡 다음부터 새 조건으로 나와요" : "채널을 고쳤어요");
     }).catch((err) => toast("채널을 고치지 못했어요: " + err.message));
+  });
+  // 안내 미리 듣기: 지금 시각 알림, 라이브러리의 아무 곡 소개
+  form.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-say]"); if (!b) return;
+    if (P.native) { toast("시험판이라 지금은 PC에서만 소리가 나요"); return; } // 폰 화면(WebView)은 읽기 기능이 없다 → 폰은 재생 서비스가 읽게 할 예정
+    if (!(await Radio.voiceReady())) { toast("이 기기에 한국어 목소리가 없어 읽을 수 없어요"); return; }
+    Radio.hush();
+    if (b.dataset.say === "chime") { Radio.say([Radio.hourText(new Date().getHours())]); return; }
+    const t = L.tracks[Math.floor(Math.random() * L.tracks.length)]; if (!t) return;
+    const q = Radio.cues([[0, "", 0], [Date.now(), t.id, 1]], 0, { intro: true }, Radio.info);
+    Radio.say(q.intro);
   });
   // 지우기는 한 번 더 눌러야 (실수로 지우지 않게). 잠시 뒤 원래대로
   const del = $("#radio-del");

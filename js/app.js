@@ -18,12 +18,15 @@ const lists = {}; // 화면에 그린 목록들: 목록 이름 → 곡 id 배열
 
 // 폰: 좁은 화면, 또는 가로로 눕힌 폰 (높이가 낮은 터치 화면). CSS의 @media와 같은 기준
 const isMobile = () => window.matchMedia("(max-width: 820px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)").matches;
-const splitArtists = (s) => String(s || "알 수 없는 아티스트").split(/\s*,\s*/).filter(Boolean);
+const UNKNOWN_ARTIST = "알 수 없는 아티스트"; // 아티스트 태그가 빈 곡에 화면이 붙이는 이름
+const splitArtists = (s) => String(s || UNKNOWN_ARTIST).split(/\s*,\s*/).filter(Boolean);
+// 아티스트로 보여 줄 것: 태그가 빈 곡을 묶은 「알 수 없는 아티스트」는 빼고 (F-01.4). 곡 목록·앨범에서는 그대로 보인다
+const listedArtists = () => Array.from(L.artists.values()).filter((r) => r.name !== UNKNOWN_ARTIST);
 
 function indexLibrary(tracks) {
   L.tracks = tracks; L.byId = new Map(); L.albums = new Map(); L.artists = new Map();
   for (const t of tracks) {
-    t.title = t.title || "제목 없음"; t.artist = t.artist || "알 수 없는 아티스트"; t.album = t.album || "";
+    t.title = t.title || "제목 없음"; t.artist = t.artist || UNKNOWN_ARTIST; t.album = t.album || "";
     t.plays = t.plays || 0; t.listenedMs = t.listenedMs || 0;
     t._artists = splitArtists(t.artist);
     t._q = U.norm(t.title + " " + t.artist + " " + t.album);

@@ -17,7 +17,7 @@ pages.settings = () => {
   }
   // 묶음마다 제목을 달고, 안의 카드는 한 덩어리 목록처럼 붙여 보여 준다 (PC 창에서만 채워지는 카드는 비어 있으면 숨는다)
   const group = (title, desc, body) => `<section class="set-group"><div class="set-group-head"><h2>${title}</h2>${desc ? `<p>${desc}</p>` : ""}</div><div class="set-list">${body}</div></section>`;
-  const stats = `${U.num(L.tracks.length)}곡 · 앨범 ${U.num(L.albums.size)}장 · 아티스트 ${U.num(L.artists.size)}명 · 테이프 ${L.playlists.length}개`;
+  const stats = `${U.num(L.tracks.length)}곡 · 앨범 ${U.num(L.albums.size)}장 · 아티스트 ${U.num(listedArtists().length)}명 · 테이프 ${L.playlists.length}개`;
   return `<div class="page settings-page"><h2 style="font-size:30px;margin:8px 0 0">설정 · 연결</h2>
     ${group("연결", "", conn)}
     ${group("재생 · 가사", "", `

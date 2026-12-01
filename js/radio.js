@@ -111,7 +111,58 @@ const Radio = (() => {
     return -1;
   }
 
+  // 정시 알림·곡 소개 (F-23.13·14, 시험판): k번째 곡이 끝났을 때 읽을 말
+  //  now: 곡이 끝나자마자 (그 곡이 도는 동안이나 뒤 쉼 안에 정각이 지났으면 시각 알림)
+  //  intro: 쉼이 끝난 뒤, 다음 곡 바로 앞 (곡 소개). 문장은 다음 곡 시작 시각으로 골라 폰·PC가 같은 말을 한다
+  //  opt: 채널 { chime, intro }, info(id): { title, artist } (모르면 null)
+  const hourText = (h) => (h === 0 ? "자정입니다" : h === 12 ? "정오입니다" : `${h < 12 ? "오전" : "오후"} ${h % 12}시입니다`);
+  const INTROS = ["다음 곡은 {a}의 {t}", "이어서 {a}의 {t} 듣겠습니다", "{a}, {t}", "이번에 들으실 곡은 {a}의 {t}입니다"];
+  function cues(items, k, opt, info) {
+    const a = items[k], n = items[k + 1], out = { now: [], intro: [] };
+    if (!a || !opt) return out;
+    if (opt.chime) {
+      const h = new Date(a[0]); h.setMinutes(60, 0, 0); // 곡이 시작한 뒤 첫 정각
+      if (+h <= a[0] + a[2] + gapAfter(items, k)) out.now.push(hourText(h.getHours()));
+    }
+    const x = opt.intro && n && info(n[1]);
+    if (x && x.title) {
+      const s = x.artist ? INTROS[Math.floor(n[0] / 1000) % INTROS.length] : "다음 곡은 {t}";
+      out.intro.push(s.replace("{a}", x.artist || "").replace("{t}", x.title));
+    }
+    return out;
+  }
+
   // ───── 화면에서만 ─────
+  // 소리 내어 읽기 (브라우저 speechSynthesis). 한국어 목소리가 없으면 읽지 않고 false. 다 읽으면(또는 멈추면) 끝난다
+  const synth = typeof speechSynthesis !== "undefined" ? speechSynthesis : null;
+  if (synth) synth.getVoices(); // 목소리 목록은 처음 부를 때 늦게 채워진다 → 미리 불러 둔다
+  const voice = () => (synth && synth.getVoices().find((v) => /^ko/i.test(v.lang))) || null;
+  // 목소리 목록이 아직 비었으면 채워질 때까지 잠깐(1.5초까지) 기다린다
+  const voiceReady = () => new Promise((res) => {
+    if (!synth || voice()) return res(voice());
+    const t0 = Date.now(), poll = setInterval(() => { if (voice() || Date.now() - t0 > 1500) { clearInterval(poll); res(voice()); } }, 100);
+  });
+  let hushAt = 0, speaking = []; // 읽는 중인 문장: 붙잡아 두지 않으면 브라우저가 치워 끝 신호가 안 오기도 한다
+  async function say(texts) {
+    const v = await voiceReady();
+    if (!v || !texts || !texts.length) return false;
+    const w = 120 - (Date.now() - hushAt); // 멈춘(cancel) 바로 뒤에 읽으면 그 문장을 버리는 브라우저가 있다 → 조금 띄운다
+    if (w > 0) await new Promise((r) => setTimeout(r, w));
+    if (synth.paused) synth.resume(); // 멈춤 상태에 걸려 있으면 아무것도 읽지 않는다
+    return new Promise((res) => {
+      let left = texts.length;
+      const t = setTimeout(() => res(true), 15000); // 끝 신호가 안 오는 엔진도 있다 → 라디오가 멈춰 서지 않게
+      const done = (u) => () => { speaking = speaking.filter((x) => x !== u); if (--left <= 0) { clearTimeout(t); res(true); } };
+      texts.forEach((x) => { const u = new SpeechSynthesisUtterance(x); u.voice = v; u.lang = v.lang; u.onend = u.onerror = done(u); speaking.push(u); synth.speak(u); });
+    });
+  }
+  const hush = () => { if (synth) { synth.cancel(); hushAt = Date.now(); speaking = []; } };
+  // 곡 소개에 쓸 제목·대표 아티스트. 태그가 비어 화면이 채운 「알 수 없는 아티스트」는 읽지 않는다 (제목만 소개)
+  const info = (id) => {
+    const t = L.byId.get(id); if (!t) return null;
+    const a = (t._artists || splitArtists(t.artist))[0] || "";
+    return { title: t.title, artist: a === UNKNOWN_ARTIST ? "" : a };
+  };
   let skew = 0; // 폰 시계 - 이 기기 시계. 폰·PC가 같은 지점을 듣게 폰 시계를 따른다 (F-23.8)
   const now = () => Date.now() + skew;
   const channels = () => numbered((typeof Prefs !== "undefined" && Prefs.get("radioCh", {})) || {});
@@ -129,7 +180,9 @@ const Radio = (() => {
   const partAt = (t) => Daypart.of(new Date(t).getHours());
   function matcher(rule, part) {
     const r = rule || {}, ost = ruleOst(), base = ruleMatch(r, ost);
-    const ex = Array.isArray(r.exGenres) && r.exGenres.length ? ruleMatch({ genres: r.exGenres }, ost) : null;
+    // 「연주곡 제외」(r.noInst)도 화면에 보이는 장르 「연주곡」으로 판단한다 (제외할 장르와 같은 규칙)
+    const exG = (Array.isArray(r.exGenres) ? r.exGenres : []).concat(r.noInst ? ["연주곡"] : []);
+    const ex = exG.length ? ruleMatch({ genres: exG }, ost) : null;
     const often = r.often ? new Set(partTracks(part || partAt(now())).map((t) => t.id)) : null;
     return (t) => base(t) && !(ex && ex(t)) && !(often && !often.has(t.id));
   }
@@ -212,9 +265,10 @@ const Radio = (() => {
 
   // hours: { from, to } 방송 시간 (없으면 24시간, F-23.12), no: 채널 번호 (없으면 가장 큰 번호 다음, F-23.5)
   // slots: { 시간대: 조건 } 시간대별 조건 (없으면 하루 종일 기본 조건, F-23.6)
-  function create(name, rule, hours, no, h, slots) {
+  // more: 그 밖의 설정 { chime(정시 알림), intro(곡 소개) } (F-23.13·14)
+  function create(name, rule, hours, no, h, slots, more) {
     const id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // 같은 때 만들어도 겹치지 않게
-    Prefs.set({ radioCh: { [id]: Object.assign({ no: no || nextNo(), name, rule, at: Date.now(), hue: h >= 0 ? h : Math.floor(Math.random() * 360) }, hours ? { hours } : {}, slots ? { slots } : {}) } });
+    Prefs.set({ radioCh: { [id]: Object.assign({ no: no || nextNo(), name, rule, at: Date.now(), hue: h >= 0 ? h : Math.floor(Math.random() * 360) }, hours ? { hours } : {}, slots ? { slots } : {}, more || {}) } });
     return id;
   }
 
@@ -241,12 +295,11 @@ const Radio = (() => {
   }
 
   // 지금 틀 수 있는 채널 중 cur 다음·이전 (방송 시간이 아니거나 틀 곡이 없는 채널은 건너뜀, F-23.15). 없으면 null
+  // 방송 시간이 아니거나 곡이 없는 채널도 건너뛰지 않는다 (들어가면 조용할 뿐, F-23.15·F-23.19)
   async function step(cur, dir) {
-    for (const c of around(channels(), cur, dir)) {
-      try { if (await live(c.id)) return c.id; } catch (e) { /* 이 채널은 읽지 못했다 → 다음 채널 */ }
-    }
-    return null;
+    const c = around(channels(), cur, dir)[0];
+    return c ? c.id : null;
   }
 
-  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, at, gapAfter, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
+  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, at, gapAfter, cues, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
 })();

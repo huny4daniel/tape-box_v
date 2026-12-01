@@ -83,7 +83,7 @@
     root.classList.toggle("link-off", s.link === false);
     // 라디오 (F-23.3): 본 창과 같은 모습. 미니 창에는 재생기가 없어 받은 채널 이름으로
     root.classList.toggle("radio-on", !!s.radio); root.classList.toggle("radio-paused", !!s.radio && !s.playing);
-    fp.querySelectorAll(".radio-tag em").forEach((e) => (e.textContent = s.radio ? (s.playing ? s.radio : `${s.radio} · 라디오 꺼짐`) : "")); // 끊김 (F-14.4): 제목 자리에 알리고 단추·막대를 막는다
+    fp.querySelectorAll(".radio-tag em").forEach((e) => (e.textContent = s.radio ? (s.playing ? s.radio : "라디오 꺼짐") : "")); // 끊김 (F-14.4): 제목 자리에 알리고 단추·막대를 막는다
     const pi = $f(".np-play .ic"); if (pi) pi.className = "ic " + (s.playing ? "ic-pause" : "ic-play");
     const pb = $f(".np-play"); if (pb) pb.dataset.remote = s.remote || "";
     const sh = $f('[data-np="shuffle"]'); if (sh) sh.classList.toggle("on", !!s.shuffle);
