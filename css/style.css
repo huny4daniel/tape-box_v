@@ -1121,6 +1121,20 @@ body.selecting #toast { bottom: calc(var(--bar-h) + 96px); }
 .rf-chip input:checked + span { background: var(--accent); color: var(--accent-ink); }
 .rf-chip.ex input:checked + span { background: #c0412c; color: #fff; text-decoration: line-through; text-decoration-thickness: 1.5px; } /* 제외할 장르 (F-23.5) */
 .rf-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rf-chips .rf-chip[hidden] { display: none; } /* 지금 조건에 없는 장르 (F-05.6) */
+/* 여러 개 적는 칸 (아티스트·키워드, F-05.5): 입력 칸 모양 안에 칩과 적는 칸 */
+.rule-form .rf-tags { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rule-form .rf-tags > span { font-size: 12px; font-weight: 700; color: var(--text-2); }
+.rule-form .rf-tags > span small { font-weight: 500; color: var(--text-3); margin-left: 4px; }
+.rf-tagbox { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 6px 8px; background: var(--surface-3); border: 1px solid transparent; border-radius: 6px; }
+.rf-tagbox:focus-within { border-color: var(--text-3); }
+.rf-tag { display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px 0 11px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 600; }
+.rf-tag-x { width: 22px; height: 22px; border-radius: 50%; font-size: 15px; line-height: 1; color: inherit; opacity: .75; }
+.rf-tag-x:hover { opacity: 1; background: rgba(0,0,0,.12); }
+.rf-tagbox .rf-tagin { flex: 1 1 120px; min-width: 0; height: 30px; border: 0; outline: none; background: transparent; padding: 0 4px; font-size: 15px; color: var(--text); }
+.radio-form .rf-parts { flex-basis: 100%; }
+.radio-form .rf-parts[hidden] { display: none; }
+.rf-parts .rf-chip span small { margin-left: 4px; font-size: 11px; font-weight: 500; opacity: .7; }
 .rule-form .rf-range { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 6px; row-gap: 6px; }
 .rule-form .rf-range > span { grid-column: 1 / -1; }
 .rule-form .rf-range > i { font-style: normal; font-size: 13px; color: var(--text-3); }
@@ -1277,6 +1291,9 @@ html.radio-paused .rs-lamp { background: #5a3a1e; box-shadow: inset 0 -.3cqw .4c
 .ch-plate { --h: 40; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 10px; background: linear-gradient(180deg, hsl(var(--h) 62% 80%), hsl(var(--h) 44% 58%)); color: hsl(var(--h) 55% 15%); box-shadow: inset 0 1px 0 rgba(255,255,255,.45); }
 .ch-plate small { font-size: 9.5px; font-weight: 800; letter-spacing: .12em; line-height: 1; }
 .ch-plate b { font: 700 22px/1.05 Georgia, "Times New Roman", serif; }
+.ch-plate b[data-n="3"] { transform: scale(.82); } /* 소수 번호(89.1)도 번호판 안에 (F-23) */
+.ch-plate b[data-n="4"] { transform: scale(.68); }
+.ch-plate b[data-n="5"] { transform: scale(.56); }
 .rc-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .rc-txt b { font-size: 15.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-txt b em { font-style: normal; margin-left: 8px; font-size: 11px; font-weight: 800; color: var(--accent); vertical-align: 1px; }

@@ -739,3 +739,48 @@ test("F-23.6 시간대 탭은 방송 시간에 걸치는 시간대만 (18시~2�
   assert.equal(R.partsOnAir(null).length, 6);
   assert.equal(R.partsOnAir({ from: 5, to: 5 }).length, 6);
 });
+
+test("F-23.21 시간대로 방송 시간: 고른 시간대(떨어져도)에만 방송, 다음 시작 시각, 탭·목록 글자", () => {
+  const R = radioOf();
+  const at = (d, h, m) => new Date(2026, 11, d, h, m, 0, 0).getTime();
+  const H = { parts: ["morning", "night"] }; // 아침 6–9시, 밤 21–24시
+  const on = R.onAirFrom(H);
+  assert.equal(on(at(31, 7, 30)), at(31, 7, 30)); // 아침 방송 중
+  assert.equal(on(at(31, 10, 0)), at(31, 21, 0)); // 오전 → 그날 21시
+  assert.equal(on(at(31, 23, 59)), at(31, 23, 59)); // 밤 끝자락
+  assert.equal(on(at(31, 2, 0)), at(31, 6, 0)); // 새벽 → 6시
+  assert.deepEqual([...R.partsOnAir(H)], ["morning", "night"]);
+  assert.equal(R.hoursText(H), "아침 · 밤");
+  assert.equal(R.hoursText({ parts: ["night", "dawn"] }), "새벽 · 밤"); // 시간대 순서로
+  assert.equal(R.hoursText({ parts: ["dawn", "morning", "forenoon", "day", "evening", "night"] }), "00:00 ~ 24:00"); // 모두 고르면 24시간
+  assert.equal(R.hoursText({ from: 18, to: 2 }), "18:00 ~ 02:00");
+  assert.equal(R.airHours({ parts: [] }), null);
+});
+
+test("F-23.5 소수 채널 번호: 소수 첫째 자리까지, 비우면 가장 큰 번호의 정수 부분 다음", () => {
+  const R = radioOf();
+  eq(R.parseNo("89.1"), 89.1); eq(R.parseNo("7"), 7); eq(R.parseNo("0.1"), 0.1); eq(R.parseNo("999.9"), 999.9);
+  assert.ok([R.parseNo("1.25"), R.parseNo("0"), R.parseNo("1000"), R.parseNo("-1"), R.parseNo("a"), R.parseNo(".5")].every(Number.isNaN));
+  const L = JSON.parse(JSON.stringify(R.numbered({ a: { name: "가", no: 7.5, at: 1 }, b: { name: "나", no: 7, at: 2 }, c: { name: "다", at: 3 }, d: { name: "라", no: 10.1, at: 4 } })));
+  eq(L.map((c) => [c.id, c.no]), [["b", 7], ["a", 7.5], ["d", 10.1], ["c", 11]]);
+});
+
+test("F-05.5 아티스트·키워드 여러 개: 그중 하나라도 맞는 곡, 예전 하나짜리 조건도 그대로", () => {
+  const w = load();
+  const tracks = [
+    { id: "a", n: 1, title: "여름밤", artist: "윤슬", album: "기억" },
+    { id: "b", n: 2, title: "Blue", artist: "LUMEN", album: "Night" },
+    { id: "c", n: 3, title: "편지", artist: "새벽세시, 윤슬", album: "여름의 끝" },
+    { id: "d", n: 4, title: "바다", artist: "누구", album: "" },
+  ];
+  const M = w.TapeModel(lib({ tracks }), w.U);
+  const hit = (r) => tracks.filter(M.ruleMatch(r)).map((t) => t.id);
+  eq(hit({ artists: ["lumen", "누구"] }), ["b", "d"]);
+  eq(hit({ artists: ["윤슬"] }), ["a", "c"]);
+  eq(hit({ artist: "누구" }), ["d"]); // 예전 글자 조건
+  eq(hit({ keywords: ["blue", "ㅂㄷ"] }), ["b", "d"]); // 글자와 초성 섞어서
+  eq(hit({ keywords: ["여름"], artists: ["새벽"] }), ["c"]); // 칸끼리는 모두 만족
+  assert.equal(M.ruleHasCond({ artists: ["x"] }), true);
+  assert.equal(M.ruleHasCond({ keywords: [] }), false);
+  eq(M.ruleSummary({ keywords: ["밤", "비"], artists: ["윤슬", "LUMEN"] }, true), ["키워드 「밤·비」", "아티스트 「윤슬·LUMEN」"]);
+});

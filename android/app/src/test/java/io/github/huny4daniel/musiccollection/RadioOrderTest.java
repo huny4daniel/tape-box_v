@@ -25,6 +25,15 @@ public class RadioOrderTest {
         assertEquals(List.of("d", "b", "c", "a"), ids);
     }
 
+    // 소수 번호 (CH 89.1): 순서는 숫자 크기로, 번호가 없는 채널은 가장 큰 번호의 정수 부분 다음
+    @Test public void f23_5_decimalNumbers() throws Exception {
+        JSONObject all = new JSONObject("{\"a\":{\"name\":\"가\",\"no\":7.5,\"at\":1},\"b\":{\"name\":\"나\",\"no\":7,\"at\":2},"
+                + "\"c\":{\"name\":\"다\",\"at\":3},\"d\":{\"name\":\"라\",\"no\":10.1,\"at\":4}}");
+        List<String> got = new ArrayList<>();
+        for (String[] c : PlaybackService.radioOrder(all)) got.add(c[0] + ":" + c[2]);
+        assertEquals(List.of("b:7", "a:7.5", "d:10.1", "c:11"), got);
+    }
+
     @Test public void f23_18_panelGenre() throws Exception {
         assertEquals("록/메탈 · 재즈", PlaybackService.genreText(new JSONObject("{\"genres\":[\"록/메탈\",\"재즈\"]}")));
         assertEquals("OST", PlaybackService.genreText(new JSONObject("{\"ost\":true}")));

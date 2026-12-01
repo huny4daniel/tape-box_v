@@ -108,17 +108,32 @@ const Radio = (() => {
     return Math.min(INTRO_MAX, Math.max(INTRO_MIN, Math.ceil(ms / 10) * 10));
   }
 
-  // 방송 시간 { from: 시, to: 시 } (이 기기 시각 기준, to가 from보다 작으면 자정을 넘김, 같거나 없으면 24시간)
-  // → t가 방송 시간이면 t, 아니면 다음 방송 시작 시각
+  // 방송 시간 (이 기기 시각 기준). 없으면 24시간
+  //  { from: 시, to: 시 }: to가 from보다 작으면 자정을 넘김, 같으면 24시간
+  //  { parts: [시간대 …] }: 고른 시간대에만 (떨어져도 됨, F-23.21)
+  // → 방송하는 시(0~23)마다 true인 24칸. 24시간이면 null
+  function airHours(hours) {
+    if (!hours) return null;
+    const on = new Array(24).fill(false);
+    if (Array.isArray(hours.parts)) {
+      hours.parts.forEach((k) => { const x = Daypart.INFO[k]; if (x) for (let h = x.from; h <= x.to; h++) on[h] = true; });
+    } else {
+      const f = +hours.from, e = +hours.to;
+      if (!(f >= 0 && f < 24 && e >= 0 && e < 24) || f === e) return null;
+      for (let h = f; h !== e; h = (h + 1) % 24) on[h] = true;
+    }
+    return on.every(Boolean) || !on.some(Boolean) ? null : on;
+  }
+  // → t가 방송 시간이면 t, 아니면 다음 방송 시작 시각 (정시)
   function onAirFrom(hours) {
-    const f = hours ? +hours.from : 0, e = hours ? +hours.to : 0;
-    if (!hours || !(f >= 0 && f < 24 && e >= 0 && e < 24) || f === e) return (t) => t;
+    const on = airHours(hours);
+    if (!on) return (t) => t;
     return (t) => {
-      const d = new Date(t), h = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
-      if (f < e ? h >= f && h < e : h >= f || h < e) return t;
-      const s = new Date(t); s.setHours(f, 0, 0, 0);
-      if (s.getTime() <= t) s.setDate(s.getDate() + 1);
-      return s.getTime();
+      const d = new Date(t);
+      if (on[d.getHours()]) return t;
+      const s = new Date(t); s.setMinutes(0, 0, 0);
+      for (let k = 0; k < 25; k++) { s.setHours(s.getHours() + 1); if (on[s.getHours()]) return s.getTime(); }
+      return t;
     };
   }
 
@@ -142,11 +157,11 @@ const Radio = (() => {
 
   // 방송 시간 { from, to }에 걸치는 시간대 (Daypart.CODES 순서). 24시간이면 모두. 채널 창의 시간대 탭에 쓴다 (F-23.6)
   function partsOnAir(hours) {
-    const f = hours ? +hours.from : 0, e = hours ? +hours.to : 0;
-    if (!hours || f === e) return Daypart.CODES.slice();
-    const on = new Set();
-    for (let h = f; h !== e; h = (h + 1) % 24) on.add(Daypart.of(h));
-    return Daypart.CODES.filter((k) => on.has(k));
+    const on = airHours(hours);
+    if (!on) return Daypart.CODES.slice();
+    const P = new Set();
+    on.forEach((x, h) => { if (x) P.add(Daypart.of(h)); });
+    return Daypart.CODES.filter((k) => P.has(k));
   }
 
   // 채널 번호 (F-23): 적어 둔 번호는 그대로, 없는 채널(번호가 생기기 전에 만든 것)은 만든 순서로 가장 큰 번호 다음부터.
@@ -154,7 +169,7 @@ const Radio = (() => {
   // all: { id: { no, at, … } } → [{ id, no, … }] 번호 순
   function numbered(all) {
     const L = Object.entries(all || {}).filter(([, c]) => c && c.name).map(([id, c]) => Object.assign({ id }, c));
-    let top = L.reduce((m, c) => (c.no > 0 ? Math.max(m, c.no) : m), 0);
+    let top = Math.floor(L.reduce((m, c) => (c.no > 0 ? Math.max(m, c.no) : m), 0));
     L.filter((c) => !(c.no > 0)).sort((a, b) => (a.at || 0) - (b.at || 0)).forEach((c) => (c.no = ++top));
     return L.sort((a, b) => a.no - b.no || (a.at || 0) - (b.at || 0));
   }
@@ -352,14 +367,20 @@ const Radio = (() => {
 
   // 채널을 한눈에: 방송 시간 「18:00 ~ 02:00」·「00:00 ~ 24:00」(하루 종일), 장르 조건 「록/메탈 · 재즈」 (장르를 걸지 않았으면 「모든 장르」)
   const hh = (n) => String(n).padStart(2, "0") + ":00";
-  const hoursText = (h) => (h && +h.from !== +h.to ? `${hh(+h.from)} ~ ${hh(+h.to)}` : "00:00 ~ 24:00");
+  // 시간대로 정한 방송 시간은 「아침 · 밤」 (F-23.21)
+  const hoursText = (h) => !airHours(h) ? "00:00 ~ 24:00"
+    : Array.isArray(h.parts) ? Daypart.CODES.filter((k) => h.parts.includes(k)).map((k) => Daypart.INFO[k].label).join(" · ")
+    : `${hh(+h.from)} ~ ${hh(+h.to)}`;
   const genreText = (c) => { const g = (c.rule && c.rule.genres) || []; return g.length ? g.join(" · ") : c.rule && c.rule.ost ? "OST" : "모든 장르"; };
   // 번호판 색(색상환 각도 0~359): 채널을 만들 때 무작위로 정해 두고, 그 전에 만든 채널은 id로 늘 같은 색
   const hue = (c) => { if (c && c.hue >= 0) return c.hue; let h = 0; for (const ch of String((c && c.id) || "")) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
-  const plate = (c, cls, noView) => `<span class="ch-plate${cls ? " " + cls : ""}" style="--h:${hue(c)}"><small>CH</small><b${noView ? ` id="${noView}"` : ""}>${c.no}</b></span>`;
+  const plate = (c, cls, noView) => `<span class="ch-plate${cls ? " " + cls : ""}" style="--h:${hue(c)}"><small>CH</small><b${noView ? ` id="${noView}"` : ""} data-n="${String(c.no).length}">${c.no}</b></span>`; // data-n: 글자 수 (89.1처럼 길면 숫자를 줄인다)
   // 그 번호를 이미 쓰는 채널 (except 채널은 빼고). 없으면 null
   const taken = (no, except) => channels().find((c) => c.no === no && c.id !== except) || null;
-  const nextNo = () => channels().reduce((m, c) => Math.max(m, c.no), 0) + 1;
+  // 번호는 소수점 아래 첫째 자리까지 (CH 89.1). 비우면 가장 큰 번호의 정수 부분 다음 (F-23)
+  const nextNo = () => Math.floor(channels().reduce((m, c) => Math.max(m, c.no), 0)) + 1;
+  // 적은 번호 글자 → 번호 (0.1~999.9, 소수 첫째 자리까지). 맞지 않으면 NaN
+  const parseNo = (txt) => { const s = String(txt || "").trim(); if (!/^\d{1,3}(\.\d)?$/.test(s)) return NaN; const n = Math.round(+s * 10) / 10; return n >= 0.1 && n <= 999.9 ? n : NaN; };
 
   // hours: { from, to } 방송 시간 (없으면 24시간, F-23.12), no: 채널 번호 (없으면 가장 큰 번호 다음, F-23.5)
   // slots: { 시간대: 조건 } 시간대별 조건 (없으면 하루 종일 기본 조건, F-23.6)
@@ -405,5 +426,5 @@ const Radio = (() => {
     return c ? c.id : null;
   }
 
-  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step, planKey };
+  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
 })();

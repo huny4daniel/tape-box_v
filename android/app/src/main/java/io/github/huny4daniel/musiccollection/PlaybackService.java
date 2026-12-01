@@ -236,28 +236,36 @@ public class PlaybackService extends MediaSessionService {
     }
 
     /**
-     * 채널 번호 순서 (js/radio.js numbered와 같은 규칙): 적어 둔 번호, 없으면 만든 순서로 가장 큰 번호 다음부터.
-     * 돌려주는 것: [id, 이름, 번호] 번호 순
+     * 채널 번호 순서 (js/radio.js numbered와 같은 규칙): 적어 둔 번호(소수 첫째 자리까지, 89.1), 없으면 만든 순서로 가장 큰 번호의 정수 부분 다음부터.
+     * 돌려주는 것: [id, 이름, 번호] 번호 순 (번호는 화면과 같게 89.1 · 7)
      */
     static List<String[]> radioOrder(JSONObject all) {
         List<Object[]> L = new ArrayList<>();
-        int top = 0;
+        double max = 0;
         if (all != null) for (Iterator<String> it = all.keys(); it.hasNext(); ) {
             String id = it.next();
             JSONObject c = all.optJSONObject(id);
             if (c == null || c.optString("name").isEmpty()) continue;
-            int no = c.optInt("no", 0);
-            if (no > 0) top = Math.max(top, no);
+            double no = c.optDouble("no", 0);
+            if (!(no > 0)) no = 0;
+            max = Math.max(max, no);
             L.add(new Object[]{id, c.optString("name"), no, c.optLong("at", 0)});
         }
+        long top = (long) Math.floor(max);
         List<Object[]> none = new ArrayList<>();
-        for (Object[] c : L) if ((int) c[2] <= 0) none.add(c);
+        for (Object[] c : L) if ((double) c[2] <= 0) none.add(c);
         none.sort((a, b) -> Long.compare((long) a[3], (long) b[3]));
-        for (Object[] c : none) c[2] = ++top;
-        L.sort((a, b) -> (int) a[2] != (int) b[2] ? Integer.compare((int) a[2], (int) b[2]) : Long.compare((long) a[3], (long) b[3]));
+        for (Object[] c : none) c[2] = (double) ++top;
+        L.sort((a, b) -> (double) a[2] != (double) b[2] ? Double.compare((double) a[2], (double) b[2]) : Long.compare((long) a[3], (long) b[3]));
         List<String[]> out = new ArrayList<>();
-        for (Object[] c : L) out.add(new String[]{(String) c[0], (String) c[1], String.valueOf(c[2])});
+        for (Object[] c : L) out.add(new String[]{(String) c[0], (String) c[1], noText((double) c[2])});
         return out;
+    }
+
+    /** 채널 번호 글자: 정수면 「7」, 아니면 「89.1」 (js의 String(no)와 같게) */
+    static String noText(double no) {
+        double r = Math.round(no * 10) / 10.0;
+        return r == Math.rint(r) ? String.valueOf((long) r) : String.valueOf(r);
     }
 
     /** 다음(1)·이전(-1) 채널로. 끝에서는 처음으로 돌고, 방송 시간이 아니거나 곡이 없는 채널도 건너뛰지 않는다 (들어가면 조용할 뿐, F-23.15·F-23.19) */

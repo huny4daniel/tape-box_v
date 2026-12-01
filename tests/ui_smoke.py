@@ -542,6 +542,58 @@ def main():
               return r;
             }""")
             check("F-23.6 채널 창 시간대 탭: 밤에만 따로 정한 조건 저장, 기본 따르기로 되돌리면 없어짐", rs["tabs"] == "기본,새벽,아침,오전,오후,저녁,밤" and rs["air1"] == "기본,새벽,저녁,밤" and rs["air2"] == "기본,오전" and rs["air3"] == rs["tabs"] and all(v for k, v in rs.items() if not k.startswith("air") and k != "tabs"), str(rs))
+            # F-23.21 시간대로 방송 시간, F-23.5 소수 채널 번호
+            ra = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
+              const pick = async (f, v) => { const x = f.querySelector(`input[name="air"][value="${v}"]`); x.checked = true; x.dispatchEvent(new Event("change", { bubbles: true })); await wait(50); };
+              const part = async (f, k) => { const x = f.querySelector(`input[name="airParts"][value="${k}"]`); x.checked = !x.checked; x.dispatchEvent(new Event("change", { bubbles: true })); await wait(50); };
+              location.hash = "#/settings"; await wait(250);
+              document.querySelector('[data-act="radio-new"]').click(); await wait(80);
+              const f = document.querySelector("#rule-form");
+              f.name.value = "아침밤"; f.no.value = "12.5"; f.no.dispatchEvent(new Event("input", { bubbles: true }));
+              await pick(f, "parts");
+              r.chipsShown = !f.querySelector(".rf-parts").hidden && f.querySelector(".rf-hours").hidden;
+              f.requestSubmit(); await wait(80);
+              r.noneBlocked = !!document.querySelector("#rule-form"); // 시간대를 하나도 안 고르면 저장하지 않음
+              await part(f, "night"); await part(f, "morning");
+              r.tabs = [...f.querySelectorAll(".rf-tab")].map((b) => b.textContent).join();
+              await wait(200); r.plateView = document.querySelector("#rc-no-view").textContent;
+              f.requestSubmit(); await wait(200);
+              const c = Radio.channels().find((x) => x.name === "아침밤");
+              r.saved = !!c && c.no === 12.5 && JSON.stringify(c.hours) === JSON.stringify({ parts: ["morning", "night"] });
+              r.text = c && Radio.hoursText(c.hours);
+              // 고치기 창에서 고른 시간대가 그대로, 잘못된 번호는 막음
+              radioModal(c.id); await wait(80);
+              const f2 = document.querySelector("#rule-form");
+              r.editKept = f2.air.value === "parts" && [...f2.querySelectorAll('input[name="airParts"]:checked')].map((i) => i.value).join() === "morning,night";
+              f2.no.value = "1.25"; f2.requestSubmit(); await wait(80);
+              r.badNoBlocked = !!document.querySelector("#rule-form") && Radio.channel(c.id).no === 12.5; closeModal();
+              location.hash = "#/radio"; await wait(300);
+              const card = document.querySelector(`.radio-ch[data-ch="${c.id}"]`);
+              r.tab = card ? card.querySelector(".ch-plate b").textContent + "|" + card.querySelector(".radio-hours").textContent : "";
+              Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
+              return r;
+            }""")
+            check("F-23.21 시간대로 방송 시간·F-23.5 소수 번호", ra["tabs"] == "기본,아침,밤" and ra["text"] == "아침 · 밤" and ra["tab"] == "12.5|아침 · 밤" and ra["plateView"] == "12.5" and all(v for k, v in ra.items() if k not in ("tabs", "text", "tab", "plateView")), str(ra))
+            # F-05.5 아티스트·키워드 여러 개 (적고 Enter → 칩, Enter로 창이 저장되지 않음), F-05.6 장르 칩은 지금 조건에 있는 장르만
+            arts = pg.evaluate("() => { const m = new Map(); L.tracks.forEach((t) => { const a = String(t.artist || '').split(',')[0].trim(); if (a && a !== UNKNOWN_ARTIST) m.set(a, (m.get(a) || 0) + 1); }); return [...m.keys()].slice(0, 2); }")
+            pg.evaluate("() => ruleModal(null, {})"); pg.wait_for_timeout(150)
+            box = '#rule-form .rf-tags[data-many="artists"] .rf-tagin'
+            for a in arts:
+                pg.fill(box, a); pg.press(box, "Enter"); pg.wait_for_timeout(120)
+            pg.fill('#rule-form .rf-tags[data-many="keywords"] .rf-tagin', "zzz없는글자"); pg.press('#rule-form .rf-tags[data-many="keywords"] .rf-tagin', "Enter"); pg.wait_for_timeout(100)
+            pg.click('#rule-form .rf-tags[data-many="keywords"] .rf-tag-x'); pg.wait_for_timeout(200)
+            tg = pg.evaluate("""(arts) => {
+              const f = document.querySelector("#rule-form"), r = readRuleForm(f), U2 = (x) => U.norm(x);
+              const want = L.tracks.filter((t) => arts.some((a) => U2(t.artist || "").includes(U2(a))));
+              const G = new Set(allGenres().filter((x) => x.tracks.some((t) => want.includes(t))).map((x) => x.name));
+              const shown = [...f.querySelectorAll('input[name="genres"]')].filter((i) => !i.closest(".rf-chip").hidden).map((i) => i.value);
+              const out = { open: !!f, artists: r.artists, keywords: r.keywords || null, chips: f.querySelectorAll('.rf-tags[data-many="artists"] .rf-tag').length,
+                count: document.querySelector("#rule-count").textContent.includes(want.length + "곡"),
+                genresFit: shown.length === G.size && shown.every((g) => G.has(g)), fewer: shown.length < allGenres().length || G.size === allGenres().length };
+              closeModal(); return out;
+            }""", arts)
+            check("F-05.5 아티스트 여러 개 칩·F-05.6 지금 조건의 장르만", len(arts) == 2 and tg["open"] and tg["artists"] == arts and tg["keywords"] is None and tg["chips"] == 2 and tg["count"] and tg["genresFit"] and tg["fewer"], f"{arts} {tg}")
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")

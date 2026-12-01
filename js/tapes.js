@@ -146,30 +146,32 @@
     const pinSystemBoxes = (list) => list.filter((b) => b.id === "sys").concat(list.filter((b) => b.id === "hist"), list.filter((b) => !b.system));
 
     // ── 조건 테이프: 조건(rule)을 걸어 두면 곡이 저절로 채워지는 내 테이프. 걸어 둔 조건은 모두 만족해야 한다 ──
-    //  rule: { lang, genre, genres, decades, keyword, ost, artist, yearFrom, yearTo, playsMin, playsMax, fav, addedDays, idleDays, sort, limit }
+    //  rule: { lang, genre, genres, decades, keywords, ost, artists, yearFrom, yearTo, playsMin, playsMax, fav, addedDays, idleDays, sort, limit }
     //  곡 목록은 화면이 조건으로 계산해 폰 DB의 items에 써 넣는다 (파일 저장·상자·재생은 보통 테이프와 똑같이)
     const RULE_SORTS = [["plays", "많이 들은 순"], ["recent", "최근 들은 순"], ["added", "최근 들인 순"], ["title", "제목순"], ["no", "수집 번호순"]];
     const num = (v) => (v === "" || v == null || isNaN(+v) ? null : +v);
+    // 아티스트·키워드는 여러 개 (F-05.5). 예전에 하나만 적어 둔 글자 조건(artist·keyword)도 그 하나로 읽는다
+    const ruleList = (r, many, one) => (Array.isArray(r[many]) ? r[many] : []).concat(r[one] ? [r[one]] : []).map((x) => String(x).trim()).filter(Boolean);
     // 곡이 조건을 모두 만족하는가 (조건 테이프와 오늘의 믹스 제외 조건이 같이 쓴다)
     function ruleMatch(rule, isOst) {
       const r = rule || {}, now = Date.now();
-      const genre = U.norm(r.genre || ""), artist = U.norm(r.artist || "");
+      const genre = U.norm(r.genre || ""), artists = ruleList(r, "artists", "artist").map(U.norm).filter(Boolean);
       const genres = Array.isArray(r.genres) ? r.genres.filter(Boolean) : [];
       const G = (genre || genres.length) && H.genre ? H.genre() : null;
       const gOf = G ? G.of : (t) => t.genre, gHas = G ? G.has : (t, g) => t.genre === g;
       const yFrom = num(r.yearFrom), yTo = num(r.yearTo), pMin = num(r.playsMin), pMax = num(r.playsMax), added = num(r.addedDays), idle = num(r.idleDays);
       const decades = Array.isArray(r.decades) ? r.decades.map(Number).filter((x) => x > 0) : [];
-      // 키워드 (F-05.4): 제목·아티스트·앨범에 든 글자. 초성만 적으면 초성으로
-      const kw = U.norm(r.keyword || ""), kwCho = !!kw && U.isChoQuery(String(r.keyword).trim());
-      const kwHit = (t) => { const n = U.norm(`${t.title || ""} ${t.artist || ""} ${t.album || ""}`); return (kwCho ? U.chosung(n) : n).includes(kw); };
+      // 키워드 (F-05.4): 제목·아티스트·앨범에 든 글자. 초성만 적으면 초성으로. 여러 개면 그중 하나라도 (F-05.5)
+      const kws = ruleList(r, "keywords", "keyword").map((k) => ({ q: U.norm(k), cho: U.isChoQuery(k) })).filter((k) => k.q);
+      const kwHit = (t) => { const n = U.norm(`${t.title || ""} ${t.artist || ""} ${t.album || ""}`); let c = null; return kws.some((k) => (k.cho ? (c = c || U.chosung(n)) : n).includes(k.q)); };
       return (t) => {
         if (r.lang && t.lg !== r.lang) return false;
         if (genre && !U.norm(gOf(t) || "").includes(genre)) return false; // 예전 글자 조건 (고치면 칩으로 바뀐다)
         if (genres.length && !genres.some((g) => gHas(t, g))) return false; // 고른 장르 중 하나라도
         if (r.ost && !(isOst && isOst(t))) return false;
-        if (artist && !U.norm(t.artist || "").includes(artist)) return false;
+        if (artists.length) { const a = U.norm(t.artist || ""); if (!artists.some((x) => a.includes(x))) return false; } // 적은 아티스트 중 하나라도 (F-05.5)
         if (decades.length && !(t.year && decades.includes(Math.floor(t.year / 10) * 10))) return false; // 고른 시대 중 하나라도 (F-05.4)
-        if (kw && !kwHit(t)) return false;
+        if (kws.length && !kwHit(t)) return false;
         if ((yFrom != null || yTo != null) && (!t.year || (yFrom != null && t.year < yFrom) || (yTo != null && t.year > yTo))) return false;
         if (pMin != null && (t.plays || 0) < pMin) return false;
         if (pMax != null && (t.plays || 0) > pMax) return false;
@@ -202,8 +204,9 @@
       if (r.genre) out.push(`장르 「${r.genre}」`);
       if (Array.isArray(r.genres) && r.genres.length) out.push(`장르 「${r.genres.join("·")}」`);
       if (Array.isArray(r.decades) && r.decades.length) out.push(r.decades.slice().sort().map((d) => `${d}년대`).join("·"));
-      if (r.keyword) out.push(`키워드 「${r.keyword}」`);
-      if (r.artist) out.push(`아티스트 「${r.artist}」`);
+      const kws = ruleList(r, "keywords", "keyword"), ars = ruleList(r, "artists", "artist");
+      if (kws.length) out.push(`키워드 「${kws.join("·")}」`);
+      if (ars.length) out.push(`아티스트 「${ars.join("·")}」`);
       if (has(r.yearFrom) || has(r.yearTo)) out.push(has(r.yearFrom) && has(r.yearTo) ? (+r.yearFrom === +r.yearTo ? `${r.yearFrom}년 발매` : `${r.yearFrom}~${r.yearTo}년 발매`) : has(r.yearFrom) ? `${r.yearFrom}년 이후 발매` : `${r.yearTo}년 이전 발매`);
       if (has(r.playsMin) && has(r.playsMax)) out.push(`${r.playsMin}~${r.playsMax}번 들은 곡`); else if (has(r.playsMin)) out.push(`${r.playsMin}번 이상 들은 곡`); else if (has(r.playsMax)) out.push(`${r.playsMax}번 이하 들은 곡`);
       if (r.fav) out.push("아끼는 곡");
@@ -215,7 +218,7 @@
       return out.concat(sort + (num(r.limit) > 0 ? ` ${r.limit}곡까지` : ""));
     }
     // 곡을 거르는 조건 칸 (순서·곡 수는 거르지 않는다). 하나도 안 걸린 조건은 모든 곡에 맞으므로 제외 조건으로 두지 않는다
-    const RULE_KEYS = ["lang", "genre", "genres", "decades", "keyword", "ost", "artist", "yearFrom", "yearTo", "playsMin", "playsMax", "fav", "addedDays", "idleDays"];
+    const RULE_KEYS = ["lang", "genre", "genres", "decades", "keyword", "keywords", "ost", "artist", "artists", "yearFrom", "yearTo", "playsMin", "playsMax", "fav", "addedDays", "idleDays"];
     const ruleHasCond = (r) => !!r && RULE_KEYS.some((k) => r[k] != null && r[k] !== "" && r[k] !== false && !(Array.isArray(r[k]) && !r[k].length));
     // 오늘의 믹스에서 뺄 곡 조건 목록 (폰 DB에 두어 폰·PC가 같이 본다). 조건 하나 안의 칸은 모두 만족해야 맞고, 조건끼리는 하나라도 맞으면 빠진다
     const mixExclude = () => { const v = Prefs.get("mixExclude", []); return Array.isArray(v) ? v.filter(ruleHasCond) : []; };
@@ -240,6 +243,6 @@
     const canEditTape = (id) => canBox(id) && !isRuleTape(id); // 곡을 직접 넣고 뺄 수 있는 테이프인가 (조건 테이프는 조건이 채운다)
     const tapeHref = (pl) => (pl.id === "liked" ? "#/liked" : "#/playlist/" + encodeURIComponent(pl.id));
 
-    return { RULE_SORTS, ruleMatch, ruleHasCond, mixExclude, setMixExclude, ruleItems, ruleSummary, isRuleTape, isYearTape, yearRecap, setSysOrder, reshuffleTape, isTempTape, isSystemBox, canBox, canBoxInto, canEditTape, tapeHref, likedPl, SYS_BOX, SYS_TAPES, SYS_IDS, isHistTape, isSysTape, boxHidden, setBoxHidden, sysHidden, histHidden, thisMonth, histTape, histBox, systemTape, sysBox, allBoxes, tapeById, boxOf, boxTapes, pinSystemBoxes };
+    return { RULE_SORTS, ruleMatch, ruleList, ruleHasCond, mixExclude, setMixExclude, ruleItems, ruleSummary, isRuleTape, isYearTape, yearRecap, setSysOrder, reshuffleTape, isTempTape, isSystemBox, canBox, canBoxInto, canEditTape, tapeHref, likedPl, SYS_BOX, SYS_TAPES, SYS_IDS, isHistTape, isSysTape, boxHidden, setBoxHidden, sysHidden, histHidden, thisMonth, histTape, histBox, systemTape, sysBox, allBoxes, tapeById, boxOf, boxTapes, pinSystemBoxes };
   };
 })();
