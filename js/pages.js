@@ -1295,24 +1295,31 @@ pages.radio = () => {
   const S = C.slice().sort((a, b) => off(a) - off(b) || a.no - b.no);
   return `<div class="page"><div class="section-head radio-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2><span class="radio-count">채널 ${C.length}개</span></div>
     <div class="radio-list">${S.map((c) => `<button class="radio-ch${P.radio === c.id ? " on" : ""}${off(c) ? " off" : ""}" data-act="radio-play" data-ch="${esc(c.id)}" data-no="${c.no}">
-      ${Radio.plate(c)}
-      <span class="radio-txt"><b>${esc(c.name)}</b><span class="radio-meta">${esc(Radio.genreText(c))}</span></span>
-      <span class="radio-side"><span class="radio-hours">${Radio.hoursText(c.hours)}</span><span class="radio-live" data-ch-live="${esc(c.id)}">${P.radio === c.id ? "듣는 중" : "ON AIR"}</span></span></button>`).join("")}</div></div>`;
+      ${radioCardInner(c)}</button>`).join("")}</div></div>`;
 };
+// 채널 한 줄의 속: 번호판 · 이름 · 장르 · 방송 시간 · 방송 상태. 라디오 탭과 재생 화면 채널 목록이 같이 쓴다
+const radioCardInner = (c) => `${Radio.plate(c)}
+      <span class="radio-txt"><b>${esc(c.name)}</b><span class="radio-meta">${esc(Radio.genreText(c))}</span></span>
+      <span class="radio-side"><span class="radio-hours">${Radio.hoursText(c.hours)}</span><span class="radio-live" data-ch-live="${esc(c.id)}">${P.radio === c.id ? "듣는 중" : "ON AIR"}</span></span>`;
+// 방송 상태 채우기: 편성을 읽어 방송 중이 아니면 「18시 시작」(방송 시간이 아님)·「곡 없음」(F-23.11). 다 읽으면 done
+function radioLiveFill(done) {
+  const each = (id, f) => document.querySelectorAll(`[data-ch-live="${CSS.escape(id)}"]`).forEach(f);
+  Radio.channels().forEach((c) => {
+    Radio.onAir(c.id).then((id) => {
+      if (id && L.byId.has(id)) return each(c.id, (n) => { n.closest("[data-ch]").classList.remove("off"); n.textContent = P.radio === c.id ? "듣는 중" : "ON AIR"; n.title = ""; });
+      const next = Radio.onAirFrom(c.hours)(Radio.now()), wait = next > Radio.now();
+      each(c.id, (n) => {
+        n.closest("[data-ch]").classList.add("off");
+        n.textContent = P.radio === c.id ? "듣는 중" : wait ? `${new Date(next).getHours()}시 시작` : "곡 없음"; // 조용한 채널도 들을 수 있다 (F-23.19)
+        n.title = wait ? "방송 시간이 아니에요" : "편성할 곡이 없어요";
+      });
+    }).catch(() => each(c.id, (n) => (n.title = "편성을 불러오지 못했어요"))).finally(() => done && done());
+  });
+}
 // 지금 방송 중인지는 편성을 읽어(비었으면 이어 짜서) 본다. 방송 시간이 지나가니 탭을 보는 동안 가끔 다시.
 // 방송 중이 아니면 오른쪽 표시가 「18시 시작」(방송 시간이 아님) 또는 「곡 없음」(편성할 곡이 없음, F-23.11)
 pages.radio.after = () => {
-  const fill = () => Radio.channels().forEach((c) => {
-    Radio.onAir(c.id).then((id) => {
-      const n = $(`[data-ch-live="${CSS.escape(c.id)}"]`); if (!n) return;
-      const card = n.closest(".radio-ch");
-      if (id && L.byId.has(id)) { card.classList.remove("off"); n.textContent = P.radio === c.id ? "듣는 중" : "ON AIR"; n.title = ""; return; }
-      const next = Radio.onAirFrom(c.hours)(Radio.now()), wait = next > Radio.now();
-      card.classList.add("off");
-      n.textContent = P.radio === c.id ? "듣는 중" : wait ? `${new Date(next).getHours()}시 시작` : "곡 없음"; // 조용한 채널도 들을 수 있다 (F-23.19)
-      n.title = wait ? "방송 시간이 아니에요" : "편성할 곡이 없어요";
-    }).catch(() => { const n = $(`[data-ch-live="${CSS.escape(c.id)}"]`); if (n) n.title = "편성을 불러오지 못했어요"; }).finally(reorder);
-  });
+  const fill = () => radioLiveFill(reorder);
   // 읽어 보니 방송 중이 아닌 채널(곡 없음 등)이 생겼으면 아래로: 방송 중 → 아님, 각각 번호 순
   const reorder = () => {
     const box = $(".radio-list"); if (!box) return;

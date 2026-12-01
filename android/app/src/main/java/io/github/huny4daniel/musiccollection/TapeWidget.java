@@ -96,6 +96,13 @@ public class TapeWidget extends AppWidgetProvider {
         refresh(c, false);
     }
 
+    /** 라디오를 켜고 끄고 채널을 넘길 때 재생 서비스가 알려 준다. name이 비면 라디오가 아님 (F-18.2) */
+    static void setRadio(Context ctx, String name, String no) {
+        Context c = ctx.getApplicationContext();
+        prefs(c).edit().putString("radio", name == null ? "" : name).putString("radioNo", no == null ? "" : no).apply();
+        refresh(c, false);
+    }
+
     static void refresh(Context c, boolean force) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] ids = m.getAppWidgetIds(new ComponentName(c, TapeWidget.class));
@@ -105,7 +112,7 @@ public class TapeWidget extends AppWidgetProvider {
                 SharedPreferences s = prefs(c);
                 String sig = s.getString("id", "") + "|" + s.getString("tape", "") + "|" + Math.round(s.getFloat("p", 0f) * 24)
                         + "|" + s.getInt("no", 0) + "|" + s.getBoolean("playing", false)
-                        + "|" + s.getInt("repeat", 0) + "|" + Shuffle.on(c);
+                        + "|" + s.getInt("repeat", 0) + "|" + Shuffle.on(c) + "|" + s.getString("radio", "") + "|" + s.getString("radioNo", "");
                 if (!force && sig.equals(lastSent)) return;
                 lastSent = sig;
                 RemoteViews v = build(c);
@@ -146,13 +153,14 @@ public class TapeWidget extends AppWidgetProvider {
     }
 
     private static void command(Context ctx, MediaController c, String a) {
+        if ((ACT_SHUFFLE.equals(a) || ACT_REPEAT.equals(a)) && radio(ctx)) return; // 라디오엔 셔플·반복이 없다
         if (ACT_SHUFFLE.equals(a)) toggleShuffle(ctx, c);
         else if (ACT_REPEAT.equals(a)) { // 끔 → 전체 반복 → 한 곡 반복
             int m = c.getRepeatMode();
             c.setRepeatMode(m == Player.REPEAT_MODE_OFF ? Player.REPEAT_MODE_ALL : m == Player.REPEAT_MODE_ALL ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
         }
         else if (ACT_PREV.equals(a)) c.seekToPrevious();
-        else if (ACT_NEXT.equals(a)) { if (c.hasNextMediaItem()) c.seekToNextMediaItem(); }
+        else if (ACT_NEXT.equals(a)) { if (radio(ctx) || c.hasNextMediaItem()) c.seekToNextMediaItem(); } // 라디오는 다음 채널 (재생 서비스가 바꿔 줌)
         else if (c.isPlaying()) c.pause();
         else {
             if (c.getPlaybackState() == Player.STATE_ENDED) c.seekTo(0, 0); // 끝까지 들은 테이프는 첫 곡부터
@@ -199,11 +207,20 @@ public class TapeWidget extends AppWidgetProvider {
         return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    private static boolean radio(Context c) { return !prefs(c).getString("radio", "").isEmpty(); }
+
     private static RemoteViews build(Context c) {
         SharedPreferences s = prefs(c);
-        boolean playing = s.getBoolean("playing", false);
-        RemoteViews v = new RemoteViews(c.getPackageName(), playing ? R.layout.widget_tape_play : R.layout.widget_tape_pause);
-        v.setImageViewBitmap(R.id.w_tape, tapeBitmap(c, s));
+        boolean playing = s.getBoolean("playing", false), radio = radio(c);
+        // 라디오는 릴이 없으니 멈춘 모양(릴 그림 없는) 틀에 라디오 그림만
+        RemoteViews v = new RemoteViews(c.getPackageName(), playing && !radio ? R.layout.widget_tape_play : R.layout.widget_tape_pause);
+        v.setImageViewBitmap(R.id.w_tape, radio ? radioBitmap(c, s) : tapeBitmap(c, s));
+        // 라디오엔 셔플·반복이 없고, 이전·다음은 채널 넘기기 (F-23.15)
+        int extra = radio ? android.view.View.INVISIBLE : android.view.View.VISIBLE;
+        v.setViewVisibility(R.id.w_shuffle, extra); v.setViewVisibility(R.id.w_repeat, extra);
+        v.setContentDescription(R.id.w_prev, radio ? "이전 채널" : "이전 곡");
+        v.setContentDescription(R.id.w_next, radio ? "다음 채널" : "다음 곡");
+        v.setContentDescription(R.id.w_tape, radio ? "지금 듣는 라디오" : "지금 재생 중인 카세트");
         v.setImageViewResource(R.id.w_toggle, playing ? R.drawable.wm_ic_pause : R.drawable.wm_ic_play);
         v.setOnClickPendingIntent(R.id.w_prev, key(c, ACT_PREV, 1));
         v.setOnClickPendingIntent(R.id.w_toggle, key(c, ACT_TOGGLE, 2));
@@ -352,6 +369,57 @@ public class TapeWidget extends AppWidgetProvider {
         cacheKey = k;
         cacheBmp = bmp;
         return bmp;
+    }
+
+    // ───────── 라디오 그림 (시스템 재생 패널과 같은 radio_art 위에 채널·곡, F-18.2) ─────────
+
+    private static Bitmap radioArt;
+    // radio_art.png(640×640) 안의 자리: 라디오 몸체를 잘라 위젯 비율에 맞추고, 글자 칸 셋을 덮어 쓴다
+    private static final RectF R_CROP = new RectF(40, 112, 600, 522);
+    private static final RectF R_NO = new RectF(332, 314, 408, 352), R_NAME = new RectF(414, 314, 544, 352), R_SONG = new RectF(332, 360, 544, 392);
+
+    private static Bitmap radioBitmap(Context c, SharedPreferences s) {
+        String name = s.getString("radio", ""), no = s.getString("radioNo", "");
+        String title = s.getString("title", ""), artist = s.getString("artist", "");
+        boolean on = s.getBoolean("playing", false);
+        String k = "radio|" + name + "|" + no + "|" + on + "|" + (on ? s.getString("id", "") : "");
+        if (k.equals(cacheKey) && cacheBmp != null) return cacheBmp;
+        if (radioArt == null) radioArt = BitmapFactory.decodeResource(c.getResources(), R.drawable.radio_art);
+
+        Bitmap bmp = Bitmap.createBitmap(Math.round(W * SCALE), Math.round(H * SCALE), Bitmap.Config.RGB_565);
+        Canvas cv = new Canvas(bmp);
+        cv.drawColor(radioArt.getPixel(Math.round(R_CROP.left) + 4, Math.round(R_CROP.centerY()))); // 그림 바탕색 그대로 이어서
+        float sc = bmp.getHeight() / R_CROP.height();
+        cv.translate((bmp.getWidth() - R_CROP.width() * sc) / 2, 0);
+        cv.scale(sc, sc);
+        cv.translate(-R_CROP.left, -R_CROP.top);
+        Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        cv.drawBitmap(radioArt, 0, 0, pt);
+
+        // 꺼지면 채널 이름을 감추고 「라디오 꺼짐」만 (F-23.16과 같음)
+        String song = !on ? "라디오 꺼짐" : title.isEmpty() ? "" : artist.isEmpty() ? title : title + " · " + artist;
+        if (on && !no.isEmpty()) plateText(cv, pt, R_NO, no, Typeface.create(Typeface.SERIF, Typeface.BOLD), 30f);
+        if (on) plateText(cv, pt, R_NAME, name, Typeface.DEFAULT_BOLD, 17f);
+        if (!song.isEmpty()) plateText(cv, pt, R_SONG, song, Typeface.create(Typeface.SERIF, Typeface.BOLD), 16f);
+
+        cacheKey = k;
+        cacheBmp = bmp;
+        return bmp;
+    }
+
+    /** 그림의 글자 칸을 그 칸의 색으로 덮고 가운데에 글자 (넘치면 줄여서, 그래도 넘치면 말줄임) */
+    private static void plateText(Canvas cv, Paint pt, RectF r, String text, Typeface tf, float size) {
+        int bg = radioArt.getPixel(Math.round(r.left) + 6, Math.round(r.centerY()));
+        RectF in = new RectF(r.left + 4, r.top + 4, r.right - 4, r.bottom - 4);
+        pt.setColor(bg); cv.drawRect(in, pt);
+        TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        tp.setTypeface(tf); tp.setTextSize(size);
+        tp.setColor(Color.luminance(bg) > .4f ? 0xFF2A1A0E : 0xFFF0E2C4); // 밝은 칸엔 진한 글자, 어두운 칸엔 밝은 글자
+        float room = in.width() - 8;
+        if (tp.measureText(text) > room) tp.setTextSize(Math.max(size * .75f, size * room / tp.measureText(text)));
+        String t = TextUtils.ellipsize(text, tp, room, TextUtils.TruncateAt.END).toString();
+        Paint.FontMetrics fm = tp.getFontMetrics();
+        cv.drawText(t, in.centerX() - tp.measureText(t) / 2, in.centerY() - (fm.ascent + fm.descent) / 2, tp);
     }
 
     private static RectF grow(RectF r, float d) { return new RectF(r.left - d, r.top - d, r.right + d, r.bottom + d); }

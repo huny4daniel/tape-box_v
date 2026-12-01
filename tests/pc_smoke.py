@@ -26,7 +26,7 @@ class FakeWindow:
     def __init__(self, *a, **k):
         self.x, self.y = 100, 80
         self.visible = not k.get("hidden", False)
-        self.events = types.SimpleNamespace(minimized=FakeEvent(), restored=FakeEvent(), closed=FakeEvent())
+        self.events = types.SimpleNamespace(minimized=FakeEvent(), restored=FakeEvent(), maximized=FakeEvent(), closed=FakeEvent())
         self.has_track = True
         self.dpr = None  # 화면 배율 (devicePixelRatio). None이면 모르는 것으로
         self.need = None  # 미니 내용 높이 (Mini.need, CSS px)
@@ -121,6 +121,11 @@ def check_mini(tp):
     main.visible = True
     main.events.restored.fire()  # 작업 표시줄에서 본 창을 열어도 미니는 숨김 (둘이 함께 보이지 않게)
     assert not view.visible and not m.shown
+    main.events.maximized += m.on_restored
+    main.events.minimized.fire()
+    main.visible = True
+    main.events.maximized.fire()  # F-20.10 최대화했던 본 창을 작업 표시줄에서 열 때도 미니는 숨김
+    assert not view.visible and not m.shown
     main.events.minimized.fire()
     m.cmd({"act": "link", "href": "#/artist/A"})  # F-20.5 본 창으로 돌아가 그 화면
     assert main.visible and not view.visible and main.js[-1] == 'Mini.cmd({"act": "link", "href": "#/artist/A"})'
@@ -163,14 +168,17 @@ def check_mini(tp):
     main.visible = True
     main.events.restored.fire()  # 본 창을 다시 열면 손잡이도 숨김
     assert not handle.visible and not view.visible and not m.shown and not m.tucked
-    # F-20.9 X: 본 창을 닫아 프로그램을 끝낸다 (본 창이 닫히면 미니·손잡이도 닫힌다)
+    # F-20.9 X: 미니 재생바만 닫는다 (본 창은 내려간 채, 프로그램은 그대로)
     main.events.closed += m.close
+    main.visible = False
     main.events.minimized.fire()
-    m.cmd({"act": "quit"})
-    assert "destroy" in main.js
-    main.events.closed.fire()
+    m.cmd({"act": "close"})
+    assert not view.visible and not m.shown and "destroy" not in main.js and not main.visible and "Mini.host(false)" in main.js
+    main.events.minimized.fire(); m.cmd({"act": "tuck"}); m.cmd({"act": "close"})
+    assert not handle.visible and not view.visible and not m.shown and not m.tucked  # 접힌 손잡이도 같이
+    main.events.closed.fire()  # 본 창을 닫으면 미니·손잡이도 닫힌다
     assert "destroy" in view.js and "destroy" in handle.js
-    print("  ok  F-20.6~F-20.9 달라붙기·접기·펴기·끄기")
+    print("  ok  F-20.6~F-20.10 달라붙기·접기·펴기·미니 닫기")
 
     # F-20.1 화면 배율이 150%인 노트북: 미니 창을 화면이 그려지는 배율만큼 키워 위아래가 잘리지 않게
     main, view, handle = FakeWindow(), FakeWindow(hidden=True), FakeWindow(hidden=True)

@@ -809,9 +809,16 @@ class Mini:
             self.view.show()
             self._js(self.main, "Mini.host(true)")  # 접힌 동안 못 받은 모습·상태를 다시 받는다
 
-    def quit(self):
-        """X: 프로그램을 끝낸다 (F-20.9). 본 창이 닫히면 미니·손잡이도 닫힌다 (close)"""
-        self.main.destroy()
+    def hide(self):
+        """X: 미니 재생바만 닫는다 (F-20.9). 본 창은 내려간 채로 두고 소리도 그대로, 작업 표시줄에서 다시 연다"""
+        with self._lock:
+            if not self.shown:
+                return
+            self.shown = self.tucked = False
+            self._js(self.main, "Mini.host(false)")
+            self.view.hide()
+            if self._h:
+                self._h.hide()
 
     def push(self, payload):
         """본 창의 바뀐 모습·상태 (JSON 글자) → 미니"""
@@ -825,8 +832,8 @@ class Mini:
             return self.exit()
         if act == "tuck":
             return self.tuck()
-        if act == "quit":
-            return self.quit()
+        if act in ("close", "quit"):  # quit: 예전 화면이 보내는 이름
+            return self.hide()
         if act == "link":  # 가수 이름 등: 본 창으로 돌아가 그 화면 (F-20.5)
             self.exit()
         self._js(self.main, f"Mini.cmd({json.dumps(c, ensure_ascii=False)})")
@@ -1054,6 +1061,7 @@ def main():
         mini = Mini(window, view, handle)
     window.events.minimized += mini.on_minimized
     window.events.restored += mini.on_restored
+    window.events.maximized += mini.on_restored  # 최대화한 채 내렸던 창을 작업 표시줄에서 열면 restored가 아니라 maximized만 온다
     window.events.closed += mini.close  # 숨긴 미니 창이 남아 프로그램이 끝나지 않는 일이 없게
     api._mini = mini
     relay = phonelink.Relay(RELAY_PORT)

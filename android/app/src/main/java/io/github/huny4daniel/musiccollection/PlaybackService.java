@@ -210,11 +210,13 @@ public class PlaybackService extends MediaSessionService {
     private void readRadioTitle() {
         String cur = prefs.getString(K_RADIO, "");
         radioTitle = ""; radioGenre = "";
-        if (cur.isEmpty()) return;
+        if (cur.isEmpty()) { TapeWidget.setRadio(this, "", ""); return; }
         JSONObject all = App.get().db.prefs().optJSONObject("radioCh");
-        for (String[] c : radioOrder(all)) if (c[0].equals(cur)) radioTitle = c[1];
+        String no = "";
+        for (String[] c : radioOrder(all)) if (c[0].equals(cur)) { radioTitle = c[1]; no = c[2]; }
         JSONObject ch = all == null ? null : all.optJSONObject(cur);
         radioGenre = genreText(ch == null ? null : ch.optJSONObject("rule"));
+        TapeWidget.setRadio(this, radioTitle.isEmpty() ? "라디오" : radioTitle, no); // 위젯도 카세트 대신 라디오 (F-18.2)
     }
 
     /** 채널의 대표 장르: 장르 조건 「록/메탈 · 재즈」, 없으면 OST만이면 「OST」, 그 밖엔 「모든 장르」 (js/radio.js genreText와 같은 규칙) */

@@ -372,7 +372,8 @@ def main():
               // 재생목록 단추는 채널 목록을 연다 (편성표 대신)
               fp.querySelector('.np-q-btn').click(); await wait(300);
               const chs = [...fp.querySelectorAll(".np-side-body .np-ch")];
-              r.chList = chs.length === Radio.channels().length && !fp.querySelector(".np-side-body .q-row") && chs.some((e) => e.classList.contains("on") && e.dataset.ch === P.radio);
+              r.chList = chs.length === Radio.channels().length && !fp.querySelector(".np-side-body .q-row") && chs.some((e) => e.classList.contains("on") && e.dataset.ch === P.radio)
+                && chs.every((e) => { const c = Radio.channel(e.dataset.ch); return e.querySelector(".radio-meta").textContent === Radio.genreText(c) && e.querySelector(".radio-hours").textContent === Radio.hoursText(c.hours) && !!e.querySelector(".radio-live"); }); // 라디오 탭과 같은 줄 (F-23.16)
               fp.classList.remove("q-open");
               fp.querySelector('.rs-knob[data-act="next"]').click(); await wait(500); r.knob = P.radio === c1.id;
               closeFull();
@@ -433,7 +434,7 @@ def main():
             check("F-23.15·F-23.19 채널 넘기기: 방송 시간이 아닌 채널도 들어가 조용히, 끝에서 처음으로", rn["quiet"] and rn["skip"] and rn["wrap"] and rn["back"] and rn["knob"], str(rn))
             check("F-23.16 라디오 재생 화면: 카세트 대신 라디오, 지금 채널 번호", rn["set"]["radio"] and not rn["set"]["tape"] and rn["set"]["no"] == "6" and rn["set"]["cur"] == "6" and rn["set"]["prev"] == "5" and rn["set"]["next"] == "1", str(rn["set"]))
             check("F-23.3 재생 단추는 가운데 (멈춰도)", rn["center"] < 2 and rn["centerPaused"] < 2, str(rn))
-            check("F-23.16 곡 정보·단추는 테이프와 같은 자리, 채널 이름은 제목 위, 안테나", rn["layRadio"] == rn["layTape"] == rn["layPaused"] and rn["boxRadio"] == rn["boxTape"] and rn["song"] and rn["marquee"] and rn["noTime"] and rn["fixedBg"] and rn["tagAbove"] and rn["chList"] and rn["antenna"] and rn["prop"], str(rn))
+            check("F-23.16 곡 정보·단추는 테이프와 같은 자리, 채널 이름은 제목 위, 안테나", rn["layRadio"] == rn["layTape"] == rn["layPaused"] and rn["boxRadio"].split(",")[1:] == rn["boxTape"].split(",")[1:] and 0 <= int(rn["boxTape"].split(",")[0]) - int(rn["boxRadio"].split(",")[0]) <= 24 and rn["song"] and rn["marquee"] and rn["noTime"] and rn["fixedBg"] and rn["tagAbove"] and rn["chList"] and rn["antenna"] and rn["prop"], str(rn))
             check("F-23.16 채널 이름 옆 ON AIR, 조용한 채널은 OFF AIR, 꺼지면 「라디오 꺼짐」만", rn["onAir"] and rn["offAir"] == "OFF AIR" and rn["airPaused"], str([rn.get("onAir"), rn.get("offAir"), rn.get("airPaused")]))
             check("대기열 곡 오른쪽 클릭 메뉴·대기열에서 빼기", rn["qMenu"], str(rn.get("qMenu")))
             check("F-23.17 홈 맨 위는 지금 듣는 라디오", rn["home"]["kicker"] == "지금 듣고 있는 라디오" and rn["home"]["genre"] and rn["home"]["radio"] and not rn["home"]["tape"] and rn["home"]["name"] == "하나" and rn["home"]["mid"], str(rn["home"]))
@@ -600,18 +601,44 @@ def main():
               closeModal(); return out;
             }""", arts)
             check("F-05.5 아티스트 여러 개 칩·F-05.6 지금 조건의 장르만", len(arts) == 2 and tg["open"] and tg["artists"] == arts and tg["keywords"] is None and tg["chips"] == 2 and tg["count"] and tg["genresFit"] and tg["fewer"], f"{arts} {tg}")
+            # F-05.5 아티스트 칸을 누르면 아래에 체크 목록: 글자로 좁히고, 누르면 칩을 넣고 다시 누르면 뺌, 다른 곳을 누르면 닫힘
+            pg.evaluate("() => ruleModal(null, {})"); pg.wait_for_timeout(150)
+            pg.click(box); pg.wait_for_timeout(150)
+            pk = {"open": pg.evaluate("() => { const p = document.querySelector('#rule-form .rf-tags[data-many=\"artists\"] .rf-pick'); return !!p && !p.hidden && p.querySelectorAll('.rf-pick-it').length > 0; }"),
+                  "kwNone": pg.evaluate("() => !document.querySelector('#rule-form .rf-tags[data-many=\"keywords\"] .rf-pick')")}
+            pg.fill(box, arts[0]); pg.wait_for_timeout(120)
+            pk["narrow"] = pg.evaluate("(a) => [...document.querySelectorAll('#rule-form .rf-pick-it')].every((b) => U.norm(b.dataset.a).includes(U.norm(a)))", arts[0])
+            pg.click(f'#rule-form .rf-pick-it[data-a="{arts[0]}"]'); pg.wait_for_timeout(150)
+            pk["added"] = pg.evaluate("(a) => readRuleForm(document.querySelector('#rule-form')).artists", arts[0])
+            pk["checked"] = pg.evaluate("(a) => document.querySelector(`#rule-form .rf-pick-it[data-a=\"${a}\"]`).classList.contains('on')", arts[0])
+            pk["focus"] = pg.evaluate("() => document.activeElement && document.activeElement.classList.contains('rf-tagin')")
+            pg.click(f'#rule-form .rf-pick-it[data-a="{arts[0]}"]'); pg.wait_for_timeout(150)
+            pk["removed"] = pg.evaluate("() => document.querySelectorAll('#rule-form .rf-tags[data-many=\"artists\"] .rf-tag').length === 0")
+            pg.click('#rule-form .rf-tags[data-many="keywords"] .rf-tagin'); pg.wait_for_timeout(150)
+            pk["closed"] = pg.evaluate("() => document.querySelector('#rule-form .rf-pick').hidden")
+            pg.evaluate("() => closeModal()")
+            check("F-05.5 아티스트 고르기 목록", pk["open"] and pk["kwNone"] and pk["narrow"] and pk["added"] == [arts[0]] and pk["checked"] and pk["focus"] and pk["removed"] and pk["closed"], str(pk))
             # F-23.5 라디오 테이프 조건, F-05.6 골라도 그대로인 칩 감추기 (고른 뒤·제외 칩)
             tc = pg.evaluate("""async () => {
               const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
               const tick = async (f, name, v) => { const x = f.querySelector(`input[name="${name}"][value="${CSS.escape(v)}"]`); x.checked = !x.checked; x.dispatchEvent(new Event("change", { bubbles: true })); await wait(60); };
               const shown = (f, name) => [...f.querySelectorAll(`input[name="${name}"]`)].filter((i) => !i.closest(".rf-chip").hidden).map((i) => i.value);
+              // 테이프는 아티스트처럼 눌러서 찾는 목록 (F-23.5): 칸을 누르면 목록, 목록에 보이는 테이프
+              const tin = () => f.querySelector('.rf-tags[data-many="tapes"] .rf-tagin');
+              const tapeList = () => [...f.querySelectorAll('.rf-tags[data-many="tapes"] .rf-pick-it')].map((b) => b.dataset.a);
               location.hash = "#/settings"; await wait(250);
               document.querySelector('[data-act="radio-new"]').click(); await wait(80);
               const f = document.querySelector("#rule-form"); f.name.value = "테이프";
               const T = L.playlists.filter((p) => !p.rule && (p.items || []).length && p.items.length < L.tracks.length);
-              r.hasTapeChips = T.length > 0 && T.every((p) => !!f.querySelector(`input[name="tapes"][value="${CSS.escape(p.id)}"]`));
-              r.noSys = !f.querySelector('input[name="tapes"][value="liked"]') && ![...f.querySelectorAll('input[name="tapes"]')].some((i) => isSysTape(i.value) || isHistTape(i.value));
-              const p = T[0]; await tick(f, "tapes", p.id);
+              tin().focus(); await wait(80);
+              r.hasTapeChips = T.length > 0 && T.every((p) => tapeList().includes(p.id)) && !f.querySelector('.rf-tags[data-many="tapes"] .rf-pick').hidden;
+              r.noSys = !tapeList().includes("liked") && !tapeList().some((id) => isSysTape(id) || isHistTape(id));
+              const p = T[0];
+              tin().value = p.name; tin().dispatchEvent(new Event("input", { bubbles: true })); await wait(60);
+              r.narrow = tapeList().length >= 1 && tapeList().every((id) => U.norm(L.playlists.find((x) => x.id === id).name).includes(U.norm(p.name)));
+              f.querySelector(`.rf-pick-it[data-a="${CSS.escape(p.id)}"]`).click(); await wait(80);
+              r.chip = [...f.querySelectorAll('.rf-tags[data-many="tapes"] .rf-tag')].map((x) => x.textContent.replace("×", "")).join() === p.name;
+              tin().value = ""; tin().dispatchEvent(new Event("input", { bubbles: true })); await wait(60);
               const ids = new Set(p.items), inP = L.tracks.filter((t) => ids.has(t.id));
               r.count = document.querySelector("#rule-count").textContent.includes(inP.length + "곡");
               // 고른 뒤 넣는 장르 칩: 그 테이프 곡 일부만 드는 장르만, 제외 칩: 그 테이프 곡에 있는 장르만
@@ -620,9 +647,9 @@ def main():
               r.genres = shown(f, "genres").sort().join() === want;
               r.ex = shown(f, "exGenres").sort().join() === G.filter(([, n]) => n > 0).map(([g]) => g).sort().join();
               // 다른 테이프를 더 고를 때: 아직 안 걸린 곡을 더하는 테이프만 보임
-              const left = shown(f, "tapes").filter((id) => id !== p.id);
+              const left = tapeList().filter((id) => id !== p.id);
               r.tapesAdd = left.every((id) => (L.playlists.find((x) => x.id === id).items || []).some((t) => !ids.has(t)));
-              r.picked = shown(f, "tapes").includes(p.id);
+              r.picked = tapeList().includes(p.id);
               f.requestSubmit(); await wait(200);
               const c = Radio.channels().find((x) => x.name === "테이프");
               r.saved = !!c && JSON.stringify(c.rule.tapes) === JSON.stringify([p.id]) && L.tracks.filter(Radio.matcher(c.rule)).length === inP.length;
@@ -935,6 +962,16 @@ def main():
                     hiddenApp: !vis('#view'), fits: document.querySelector('#fullplayer .np-deck').scrollHeight <= innerHeight + 1 };
                 }""")
                 check("F-20.1 미니 창: 재생기 없이 왼쪽 영역만 보임", view["mini"] and view["noPlayer"] and not view["shown"] and view["hiddenApp"] and view["fits"], str(view))
+                # F-23.16 라디오를 들으면 미니에도 카세트 대신 라디오 (그림이 보이고 제목 위 채널 이름이 창 안)
+                rsnap = pg.evaluate("""async () => { const id = Radio.create("미니 시험 채널", {}, null); await P.playRadio(id); await new Promise((r) => setTimeout(r, 600));
+                  const s = Mini.snapshot(); P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); await new Promise((r) => setTimeout(r, 400));
+                  Prefs.set({ radioCh: null }); closeFull(); location.hash = '#/'; return s; }""")
+                mv.evaluate("s => Mini.apply(JSON.parse(s))", rsnap); mv.wait_for_timeout(400)
+                mr = mv.evaluate("""() => { const w = document.querySelector('#fullplayer .np-radio-wrap'), t = document.querySelector('#fullplayer .radio-tag');
+                  const r = w && w.getBoundingClientRect(), tr = t && t.getBoundingClientRect();
+                  return { radio: !!r && r.width > 100 && r.height > 50 && r.bottom <= innerHeight, tag: !!tr && tr.top >= 0 && tr.height > 0, tape: !document.querySelector('#fullplayer .np-tape-wrap') }; }""")
+                check("F-23.16 미니 창: 라디오 그림", all(mr.values()), str(mr))
+                mv.evaluate("s => Mini.apply(JSON.parse(s))", snap); mv.wait_for_timeout(300)
                 # F-20.1 글꼴·배율 때문에 내용이 창보다 커져도 (노트북에서 위아래가 잘림): 창을 키우고 내용을 줄여 다 보이게
                 n0 = mv.evaluate("Mini.need()")
                 mv.evaluate("""() => { const s = document.createElement('style'); s.id = 'big';
@@ -967,7 +1004,7 @@ def main():
                 cmds = mv.evaluate("window.__cmd")
                 arrows = mv.evaluate("() => { const d = () => document.querySelector('.mini-tuck path').getAttribute('d'); const r = d(); Mini.setSide('left'); const l = d(); Mini.setSide('right'); return [r, l, d()]; }")
                 check("F-20.7 미니 창: 접기 화살표는 숨을 쪽 (오른쪽 >, 왼쪽 <)", arrows == ["M9 5l7 7-7 7", "M15 5l-7 7 7 7", "M9 5l7 7-7 7"], str(arrows))
-                check("F-20.7·F-20.9 미니 창: 왼쪽 위 접기·오른쪽 위 끄기", all(btn) and [c.get("act") for c in cmds[:2]] == ["tuck", "quit"], f"보임={btn} {cmds[:2]}")
+                check("F-20.7·F-20.9 미니 창: 왼쪽 위 접기·오른쪽 위 닫기", all(btn) and [c.get("act") for c in cmds[:2]] == ["tuck", "close"], f"보임={btn} {cmds[:2]}")
                 check("F-11.4 미니 창: 음량 막대 위 휠을 본 창으로", len(cmds) == 3 and cmds[2].get("act") == "vol" and cmds[2].get("f", 0) > 0, str(cmds[2:]))
                 mv.evaluate("s => Mini.apply(JSON.parse(s))", long); mv.wait_for_timeout(500)
                 mq = mv.evaluate("(() => { const b = document.querySelector('#fullplayer .np-meta b'); return b.classList.contains('mq-run') && getComputedStyle(b.firstElementChild).animationName === 'pb-mq'; })()")

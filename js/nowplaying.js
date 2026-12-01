@@ -272,8 +272,9 @@ function dialMarks(cur) {
 }
 let npNeedle = null; // 마지막으로 그린 바늘 자리 (채널을 넘기면 거기서 새 자리로 움직인다)
 function channelListHtml() {
+  // 한 줄의 속은 라디오 탭 채널 목록과 같다 (고른 채널 표시만 대기열처럼 밝은 상자)
   return `<div class="np-chs"><div class="np-chs-head">채널</div>${Radio.channels().map((c) => `<button class="np-ch${c.id === P.radio ? " on" : ""}" data-act="radio-play" data-ch="${esc(c.id)}">
-      ${Radio.plate(c)}<span class="np-ch-txt"><b>${esc(c.name)}</b><small>${esc(Radio.genreText(c))} · ${Radio.hoursText(c.hours)}</small></span>${c.id === P.radio ? `<em>듣는 중</em>` : ""}</button>`).join("")}</div>`;
+      ${radioCardInner(c)}</button>`).join("")}</div>`;
 }
 // mini: 홈 맨 위 그림 (손잡이는 단추가 아니라 그림만, F-23.17)
 function radioSetHtml(mini) {
@@ -568,7 +569,7 @@ function renderNpSide(keepTop) {
   const qt = $('.np-tabs [data-v="queue"]', fp); if (qt) qt.textContent = P.radio ? "채널" : "대기열";
   body.classList.toggle("lyr", npSide === "lyrics");
   // 라디오: 재생목록 자리에 채널 목록 (편성표는 보여 주지 않는다, F-23.4·F-23.16). 누르면 그 채널로
-  if (P.radio && npSide !== "lyrics") { body.innerHTML = channelListHtml(); npQueueCtx = null; return; }
+  if (P.radio && npSide !== "lyrics") { body.innerHTML = channelListHtml(); radioLiveFill(); npQueueCtx = null; return; }
   if (npSide === "lyrics") { body.innerHTML = `<div class="np-memo paper panel-memo"><div class="np-memo-page"><div data-lyr></div></div></div>`; mountLyrics($("[data-lyr]", body)); }
   else {
     body.innerHTML = queueHtml();

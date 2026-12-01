@@ -451,14 +451,55 @@ function ruleFields(r, withSort, radio) {
 }
 // 여러 개 적는 칸 (아티스트·키워드, F-05.5): 적고 Enter(또는 쉼표)를 누르면 칩이 되고 ×로 뺀다.
 // 칩은 숨은 입력(name=many)에 담기고, 적는 칸(name=one)에 남은 글자도 읽을 때 함께 넣는다 (Enter 없이 저장해도)
-const TAG_ONE = { keywords: "keyword", artists: "artist" };
-const tagChip = (many, x) => `<span class="rf-tag"><input type="hidden" name="${many}" value="${esc(x)}">${esc(x)}<button type="button" class="rf-tag-x" aria-label="「${esc(x)}」 빼기">×</button></span>`;
-function tagField(many, label, list, ph, artists) {
-  const dl = artists ? `rf-dl-${many}` : "";
-  return `<div class="rf-wide rf-tags" data-many="${many}"><span>${label} <small>여러 개면 그중 하나라도 맞는 곡 · 적고 Enter</small></span>
-    <div class="rf-tagbox">${list.map((x) => tagChip(many, x)).join("")}<input class="rf-tagin" name="${TAG_ONE[many]}" placeholder="${ph}" autocomplete="off" enterkeyhint="done"${dl ? ` list="${dl}"` : ""}></div>
-    ${dl ? `<datalist id="${dl}">${listedArtists().map((a) => `<option value="${esc(a.name)}">`).join("")}</datalist>` : ""}</div>`;
+const TAG_ONE = { keywords: "keyword", artists: "artist", tapes: "tapeQ" }; // tapeQ: 테이프 찾는 글자 (읽지 않음)
+// 칩: 값(숨은 입력)과 보이는 이름. 테이프는 값이 id, 이름이 테이프 이름
+const tagChip = (many, x, label) => `<span class="rf-tag"><input type="hidden" name="${many}" value="${esc(x)}">${esc(label == null ? x : label)}<button type="button" class="rf-tag-x" aria-label="「${esc(label == null ? x : label)}」 빼기">×</button></span>`;
+function tagField(many, label, list, ph, pick, hint) {
+  return `<div class="rf-wide rf-tags" data-many="${many}"><span>${label} <small>${hint || "여러 개면 그중 하나라도 맞는 곡 · 적고 Enter"}</small></span>
+    <div class="rf-tagbox">${list.map((x) => (Array.isArray(x) ? tagChip(many, x[0], x[1]) : tagChip(many, x))).join("")}<input class="rf-tagin" name="${TAG_ONE[many]}" placeholder="${ph}" autocomplete="off" enterkeyhint="done"></div>
+    ${pick ? `<div class="rf-pick" hidden></div>` : ""}</div>`;
 }
+// 아티스트 고르기 목록 (F-05.5): 칸을 누르면 칸이 창 위로 올라가고 그 아래에 소장 아티스트가 체크 목록으로 뜬다.
+// 적은 글자(초성도)로 좁히고, 누르면 칩을 넣거나 뺀다. 브라우저 추천 목록(datalist)은 키보드에 가려 쓰지 않음
+const PICK_MAX = 60;
+function pickRender(box) {
+  const pick = box.querySelector(".rf-pick"), inp = box.querySelector(".rf-tagin"), many = box.dataset.many;
+  if (!pick || pick.hidden) return;
+  const tapes = many === "tapes";
+  const have = new Set([...box.querySelectorAll(`input[name="${many}"]`)].map((i) => (tapes ? i.value : U.norm(i.value))));
+  const raw = inp.value.trim(), q = U.norm(raw), cho = q && U.isChoQuery(raw);
+  const hit = (a) => !q || (cho ? U.chosung(U.norm(a.name)) : U.norm(a.name)).includes(q);
+  // 테이프: 내 테이프 중 골라도 곡이 그대로인 것은 빼고(F-05.6, 고른 것은 남김), 이름 순 / 아티스트: 곡 많은 순
+  const src = tapes ? myTapes().map((p) => ({ v: p.id, name: p.name, n: (p.items || []).length })).filter((x) => have.has(x.v) || !box._allow || box._allow.has(x.v))
+    : listedArtists().map((a) => ({ v: a.name, name: a.name, n: a.tracks.length })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "ko"));
+  const all = src.filter(hit), list = all.slice(0, PICK_MAX);
+  pick.innerHTML = list.length ? list.map((a) => { const on = have.has(tapes ? a.v : U.norm(a.v));
+    return `<button type="button" class="rf-pick-it${on ? " on" : ""}" data-a="${esc(a.v)}" data-label="${esc(a.name)}" aria-pressed="${on}"><i>${on ? "✓" : ""}</i><span>${esc(a.name)}</span><small>${U.num(a.n)}곡</small></button>`; }).join("")
+      + (all.length > list.length ? `<p class="rf-pick-more">${U.num(all.length - list.length)}개 더 있음 · 글자를 더 적어 좁히기</p>` : "")
+    : `<p class="rf-pick-more">${tapes ? "맞는 테이프가 없음" : "맞는 아티스트가 없음 · Enter로 적은 글자를 그대로 넣기"}</p>`;
+
+}
+function pickOpen(inp) {
+  const box = inp.closest(".rf-tags"), pick = box && box.querySelector(".rf-pick"); if (!pick) return;
+  if (pick.hidden) { pick.hidden = false; pickRender(box); }
+  const up = () => box.scrollIntoView({ block: "start", behavior: "smooth" }); // 칸을 창 위로 (아래 목록이 보이게)
+  requestAnimationFrame(up); setTimeout(up, 350); // 폰은 키보드가 올라와 창 높이가 바뀐 뒤에 한 번 더
+}
+document.addEventListener("focusin", (e) => { const inp = e.target.closest && e.target.closest(".rf-tagin"); if (inp) pickOpen(inp); });
+document.addEventListener("focusout", (e) => {
+  const box = e.target.closest && e.target.closest(".rf-tags"); if (!box) return;
+  setTimeout(() => { const pick = box.querySelector(".rf-pick"); if (pick && !box.contains(document.activeElement)) pick.hidden = true; }, 0);
+});
+document.addEventListener("input", (e) => { const inp = e.target.closest && e.target.closest(".rf-tagin"); if (inp) pickRender(inp.closest(".rf-tags")); });
+document.addEventListener("mousedown", (e) => { if (e.target.closest && e.target.closest(".rf-pick")) e.preventDefault(); }); // 눌러도 적는 칸 포커스 유지
+document.addEventListener("click", (e) => {
+  const it = e.target.closest && e.target.closest(".rf-pick-it"); if (!it) return;
+  const box = it.closest(".rf-tags"), many = box.dataset.many, inp = box.querySelector(".rf-tagin"), name = it.dataset.a;
+  const chip = [...box.querySelectorAll(`input[name="${many}"]`)].find((i) => (many === "tapes" ? i.value === name : U.norm(i.value) === U.norm(name)));
+  if (chip) chip.closest(".rf-tag").remove(); else inp.insertAdjacentHTML("beforebegin", tagChip(many, name, it.dataset.label));
+  pickRender(box);
+  inp.form && inp.form.dispatchEvent(new Event("change", { bubbles: true })); // 맞는 곡 수 다시 세기
+});
 // 적는 칸의 글자를 칩으로 (쉼표로 여러 개를 한 번에 적어도). 같은 것은 한 번만
 function tagCommit(inp) {
   const box = inp.closest(".rf-tags"), many = box.dataset.many;
@@ -468,20 +509,20 @@ function tagCommit(inp) {
     inp.insertAdjacentHTML("beforebegin", tagChip(many, x));
   });
   inp.value = "";
+  pickRender(box);
   inp.form && inp.form.dispatchEvent(new Event("change", { bubbles: true })); // 맞는 곡 수 다시 세기
 }
 document.addEventListener("keydown", (e) => {
   const inp = e.target.closest && e.target.closest(".rf-tagin"); if (!inp || e.isComposing) return;
+  if ((e.key === "Enter" || e.key === ",") && inp.closest('.rf-tags[data-many="tapes"]')) { // 테이프는 적은 글자가 아니라 목록의 첫 테이프를 넣는다
+    e.preventDefault(); const it = inp.closest(".rf-tags").querySelector(".rf-pick-it:not(.on)"); if (it && inp.value.trim()) { it.click(); inp.value = ""; pickRender(inp.closest(".rf-tags")); } return;
+  }
   if (e.key === "Enter" || e.key === ",") { e.preventDefault(); if (inp.value.trim()) tagCommit(inp); } // Enter로 창이 저장되지 않게
-  else if (e.key === "Backspace" && !inp.value) { const last = inp.previousElementSibling; if (last && last.classList.contains("rf-tag")) { last.remove(); inp.form && inp.form.dispatchEvent(new Event("change", { bubbles: true })); } }
-});
-document.addEventListener("input", (e) => { // 추천 목록에서 고르면 바로 칩으로
-  const inp = e.target.closest && e.target.closest(".rf-tagin"); if (!inp || !inp.list || (e.inputType && e.inputType !== "insertReplacementText")) return;
-  if ([...inp.list.options].some((o) => o.value === inp.value)) tagCommit(inp);
+  else if (e.key === "Backspace" && !inp.value) { const last = inp.previousElementSibling; if (last && last.classList.contains("rf-tag")) { last.remove(); pickRender(inp.closest(".rf-tags")); inp.form && inp.form.dispatchEvent(new Event("change", { bubbles: true })); } }
 });
 document.addEventListener("click", (e) => {
   const x = e.target.closest && e.target.closest(".rf-tag-x"); if (!x) return;
-  const form = x.closest("form"); x.closest(".rf-tag").remove();
+  const form = x.closest("form"), box = x.closest(".rf-tags"); x.closest(".rf-tag").remove(); pickRender(box);
   form && form.dispatchEvent(new Event("change", { bubbles: true }));
 });
 // 골라도 맞는 곡이 하나도 늘거나 줄지 않는 칩은 감춘다 (F-05.6). 이미 고른 칩은 그대로 둔다
@@ -510,10 +551,21 @@ function tapeGroups() { const m = new Map(L.playlists.map((p) => [p.id, new Set(
 const myTapes = () => L.playlists.filter((p) => p && p.id && !isSysTape(p.id) && !isHistTape(p.id) && !isTempTape(p.id) && p.id !== "liked")
   .slice().sort((a, b) => String(a.name).localeCompare(String(b.name), "ko", { numeric: true }));
 // 테이프 칩 (라디오 편성 조건, F-23.5): 내 테이프 중 고른 것 하나에라도 든 곡. 지워진 테이프는 보이지 않고 저장할 때 빠진다
+// 아티스트 칸처럼 눌러서 찾아 고른다 (칩으로 보임)
 function tapeChips(r) {
   const T = myTapes(), pick = Array.isArray(r.tapes) ? r.tapes : [];
   if (!T.length) return "";
-  return `<div class="rf-wide rf-genres"><span>테이프 <small>여러 개 고르면 그중 하나에라도 든 곡</small></span><div class="rf-chips">${T.map((p) => `<label class="rf-chip"><input type="checkbox" name="tapes" value="${esc(p.id)}"${pick.includes(p.id) ? " checked" : ""}><span>${esc(p.name)}</span></label>`).join("")}</div></div>`;
+  const have = pick.map((id) => T.find((p) => p.id === id)).filter(Boolean).map((p) => [p.id, p.name]);
+  return tagField("tapes", "테이프", have, "테이프 이름으로 찾기", true, "여러 개 고르면 그중 하나에라도 든 곡 · 눌러서 고르기");
+}
+// 골라도 곡이 그대로가 아닌 후보만 (F-05.6): fitChips와 같은 규칙을 칩 대신 값 목록에
+function fitAllow(form, name, values, fit, groupOf) {
+  const B = L.tracks.filter(fit).map((t) => t.id);
+  const picks = [...form.querySelectorAll(`input[name="${name}"]`)].map((i) => groupOf(i.value));
+  const covered = picks.length ? new Set(B.filter((id) => picks.some((G) => G.has(id)))) : null;
+  return new Set(values.filter((v) => { const G = groupOf(v);
+    if (covered) return B.some((id) => G.has(id) && !covered.has(id));
+    const n = B.filter((id) => G.has(id)).length; return n > 0 && n < B.length; }));
 }
 // 조건 칸에서 고른 값 (비워 둔 칸은 넣지 않는다)
 function readRuleForm(form) {
@@ -521,7 +573,7 @@ function readRuleForm(form) {
   const gs = fd.getAll("genres").map(String).filter(Boolean); if (gs.length) out.genres = gs;
   const ds = fd.getAll("decades").map(Number).filter((x) => x > 0); if (ds.length) out.decades = ds;
   const tp = fd.getAll("tapes").map(String).filter(Boolean); if (tp.length) out.tapes = tp; // 라디오만 (F-23.5)
-  for (const [many, one] of Object.entries(TAG_ONE)) {
+  for (const [many, one] of Object.entries(TAG_ONE)) { if (many === "tapes") continue; // 테이프는 위에서 (찾는 글자는 읽지 않음)
     const xs = fd.getAll(many).map(String).concat(String(fd.get(one) || "").split(/[,，]/)).map((x) => x.trim()).filter(Boolean);
     const seen = new Set(), uniq = xs.filter((x) => !seen.has(U.norm(x)) && seen.add(U.norm(x)));
     if (uniq.length) out[many] = uniq;
@@ -651,7 +703,8 @@ function radioModal(id) {
     // 골라도 곡이 하나도 늘거나 줄지 않는 장르·테이프 칩은 감춘다 (F-05.6)
     const gg = genreGroups();
     fitChips(form, "genres", Radio.matcher(Object.assign({}, rr, { genres: null }), part), gg);
-    fitChips(form, "tapes", Radio.matcher(Object.assign({}, rr, { tapes: null }), part), tapeGroups());
+    const tb = $('.rf-tags[data-many="tapes"]', form);
+    if (tb) { tb._allow = fitAllow(form, "tapes", myTapes().map((p) => p.id), Radio.matcher(Object.assign({}, rr, { tapes: null }), part), tapeGroups()); pickRender(tb); }
     fitChips(form, "exGenres", Radio.matcher(rr, part), gg, true);
     const T = L.tracks.filter(Radio.matcher(rr, part)), hr = T.reduce((n, t) => n + (t.duration || 0), 0) / 3600e3;
     $("#rule-count").innerHTML = T.length

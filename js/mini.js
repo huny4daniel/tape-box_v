@@ -138,7 +138,7 @@
     // 왼쪽 위 접기(>), 오른쪽 위 끄기(X). 재생 화면(fp)은 곡이 바뀔 때마다 새로 그려지므로 그 밖에 둔다
     document.body.insertAdjacentHTML("beforeend",
       `<button class="mini-btn mini-tuck" data-mini="tuck" title="접어 두기"><svg viewBox="0 0 24 24"><path d="${TUCK.right}"/></svg></button>` +
-      `<button class="mini-btn mini-quit" data-mini="quit" title="프로그램 끄기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
+      `<button class="mini-btn mini-quit" data-mini="close" title="미니 재생바 닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
       `<div class="mini-off" role="alert"><span class="lc-spin"></span><span><b>폰과 연결이 끊겼어요</b><small>다시 찾는 중이에요</small></span></div>`);
     // 누른 것은 모두 여기서 받아 본 창으로 보낸다 (이 창에는 재생기가 없어 원래의 클릭 처리를 거치면 안 된다)
     document.addEventListener("click", (e) => {
@@ -146,8 +146,8 @@
       if (!t.closest) return;
       e.preventDefault(); e.stopPropagation();
       const mb = t.closest(".mini-btn");
-      if (mb) return send("mini_cmd", JSON.stringify({ act: mb.dataset.mini })); // 접기 (F-20.7), 끄기 (F-20.9)
-      if (t.closest(".np-tape-wrap")) return send("mini_cmd", JSON.stringify({ act: "exit" })); // 카세트 → 본 창 (F-20.3)
+      if (mb) return send("mini_cmd", JSON.stringify({ act: mb.dataset.mini })); // 접기 (F-20.7), 닫기 (F-20.9)
+      if (t.closest(".np-tape-wrap, .np-radio-wrap")) return send("mini_cmd", JSON.stringify({ act: "exit" })); // 카세트·라디오 → 본 창 (F-20.3)
       if (root.classList.contains("link-off")) return; // 끊긴 동안 (F-14.4). 접기·끄기·본 창 열기·끌어 옮기기만 된다
       const link = t.closest('a[href^="#"]');
       if (link) return send("mini_cmd", JSON.stringify({ act: "link", href: link.getAttribute("href") })); // F-20.5
@@ -159,7 +159,7 @@
     // 끌어서 옮기기 (F-20.2): 단추·막대가 아닌 곳. 창이 포인터 밑에서 함께 움직이므로 화면 좌표(screenX)의 차이로 센다
     let drag = null;
     document.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || !e.target.closest || e.target.closest("button, a, .range, .np-tape-wrap")) return;
+      if (e.button !== 0 || !e.target.closest || e.target.closest("button, a, .range, .np-tape-wrap, .np-radio-wrap")) return;
       drag = { x: e.screenX, y: e.screenY, dx: 0, dy: 0, raf: 0, first: true };
       e.preventDefault();
     }, true);
