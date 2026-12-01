@@ -649,43 +649,57 @@ test("F-23 쉼: 곡 뒤 3초 쉬는 동안도 그 곡 자리, 방송 시간이 �
   assert.equal(R.gapAfter([[0, "a", 1000], [1000, "b", 1000]], 0), 0, "쉼 없이 짠 예전 편성");
 });
 
-test("F-23.13 정시 알림: 2시 59분에 시작해 3시 3분에 끝난 곡 뒤에 알림 자리를 두고 시각을 알린다, 정각이 없으면 쉼만", () => {
+test("F-23.13 정시 알림: 정각을 넘긴 첫 곡 뒤 2초에 그때 시각(분까지)을 알리고 2초 뒤 곡, 59분이면 다음 차례에", () => {
   const R = radioOf(), s = +new Date(2026, 11, 1, 14, 59, 0), d = 240000;
   const C = [{ id: "a", d, a: ["A", "A"] }, { id: "b", d: 180000, a: ["B", "B"] }];
   const items = JSON.parse(JSON.stringify(R.plan((t) => C, [], s, s + 9 * 60000, () => 0, () => [], null, { chime: true })));
-  assert.equal(items[1][0] - (items[0][0] + items[0][2]), R.GAP + R.CHIME); // 정각이 든 곡 뒤: 쉼 + 알림 자리
-  assert.equal(items[2][0] - (items[1][0] + items[1][2]), R.GAP); // 3시 7분~10분 곡: 정각이 없다
-  assert.deepEqual([...R.cues(items, 0, () => null).now], ["오후 3시입니다"]);
+  const gap = (I, k) => I[k + 1][0] - (I[k][0] + I[k][2]);
+  assert.equal(gap(items, 0), R.PAD + R.CHIME + R.PAD); // 2시 59분~3시 3분 곡 뒤: 곡 -2초- 시각 -2초- 곡
+  assert.equal(gap(items, 1), R.GAP); // 이미 알렸다
+  const q = R.cues(items, 0, () => null);
+  assert.deepEqual([...q.now], ["오후 3시 3분입니다"]); // 알리는 때가 3시 3분
+  assert.equal(q.nowAt, items[0][0] + d + R.PAD);
   assert.equal(R.cues(items, 1, () => null).now.length, 0);
   // 끈 채널은 쉼만, 읽을 것 없음
   const off = JSON.parse(JSON.stringify(R.plan((t) => C, [], s, s + 9 * 60000, () => 0, () => [], null, {})));
-  assert.equal(off[1][0] - (off[0][0] + off[0][2]), R.GAP);
+  assert.equal(gap(off, 0), R.GAP);
   assert.equal(R.cues(off, 0, () => null).now.length, 0);
-  // 23시 57분~자정 곡 → 「자정입니다」
-  const e = +new Date(2026, 11, 1, 23, 57, 0), g = [[e, "a", 180000], [e + 180000 + R.GAP + R.CHIME, "b", 180000]];
-  assert.deepEqual([...R.cues(g, 0, () => null).now], ["자정입니다"]);
+  // 2시 59분 50초에 끝난 곡: 알림 자리가 59분 → 이번엔 없고, 다음 곡 뒤(3시 2분 55초)에 「3시 2분」
+  const e = +new Date(2026, 11, 1, 14, 56, 50), C2 = [{ id: "a", d: 180000, a: ["A", "A"] }, { id: "b", d: 180000, a: ["B", "B"] }];
+  const late = JSON.parse(JSON.stringify(R.plan((t) => C2, [], e, e + 7 * 60000, () => 0, () => [], null, { chime: true })));
+  assert.equal(gap(late, 0), R.GAP);
+  assert.equal(R.cues(late, 0, () => null).now.length, 0);
+  assert.equal(gap(late, 1), R.PAD + R.CHIME + R.PAD);
+  assert.deepEqual([...R.cues(late, 1, () => null).now], ["오후 3시 2분입니다"]);
+  // 알리는 때가 00분이면 분 없이, 자정·정오
+  const z = +new Date(2026, 11, 1, 23, 56, 58), g = [[z, "a", 180000], [z + 180000 + R.PAD + R.CHIME + R.PAD, "b", 180000]];
+  assert.deepEqual([...R.cues(g, 0, () => null).now], ["자정입니다"]); // 23시 59분 58초 끝 → 0시 0분 0초에 알림
+  assert.equal(R.hourText(15, 1), "오후 3시 1분입니다");
+  assert.equal(R.hourText(0, 4), "오전 12시 4분입니다");
+  assert.equal(R.hourText(12, 0), "정오입니다");
 });
 
-test("F-23.14 곡 소개: 소개 자리를 두고 다음 곡 시작 6초 전에 아티스트·제목으로 소개, 같은 시각이면 같은 문장", () => {
+test("F-23.14 곡 소개: 곡 -2초- 소개 -2초- 곡, 둘 다 켜면 곡 -2초- 시각 -1초- 소개 -2초- 곡, 같은 시각이면 같은 문장", () => {
   const R = radioOf(), s = +new Date(2026, 11, 1, 14, 0, 0);
   const C = [{ id: "a", d: 180000, a: ["A", "A"] }, { id: "b", d: 200000, a: ["B", "B"] }];
   const items = JSON.parse(JSON.stringify(R.plan((t) => C, [], s, s + 5 * 60000, () => 0, () => [], null, { intro: true })));
   const info = (id) => (id === "b" ? { title: "스물셋", artist: "아이유" } : { title: "곡", artist: "" });
-  assert.equal(items[1][0] - (items[0][0] + items[0][2]), R.GAP + R.INTRO);
+  const end = items[0][0] + items[0][2];
+  assert.equal(items[1][0] - end, R.PAD + R.INTRO + R.PAD);
   const q = R.cues(items, 0, info);
   assert.equal(q.intro.length, 1); assert.match(q.intro[0], /아이유/); assert.match(q.intro[0], /스물셋/);
-  assert.equal(q.introAt, items[1][0] - R.INTRO); // 쉼 3초가 지난 뒤
-  assert.ok(q.introAt >= items[0][0] + items[0][2] + R.GAP);
+  assert.equal(q.introAt, end + R.PAD);
   assert.deepEqual([...R.cues(items, 0, info).intro], [...q.intro]);
   assert.equal(q.now.length, 0); // 정각이 없다
   assert.equal(R.introText(0, { title: "곡", artist: "" }), "다음 곡은 곡"); // 아티스트를 모르면 제목만
-  // 둘 다 켬 + 정각: 쉼 + 알림 + 소개
+  // 둘 다 켬 + 정각: 곡 -2초- 시각 -1초- 소개 -2초- 곡
   const s2 = +new Date(2026, 11, 1, 14, 58, 0);
   const both = JSON.parse(JSON.stringify(R.plan((t) => C, [], s2, s2 + 5 * 60000, () => 0, () => [], null, { chime: true, intro: true })));
-  const qb = R.cues(both, 0, info);
-  assert.equal(both[1][0] - (both[0][0] + both[0][2]), R.GAP + R.CHIME + R.INTRO);
+  const e2 = both[0][0] + both[0][2], qb = R.cues(both, 0, info);
+  assert.equal(both[1][0] - e2, R.PAD + R.CHIME + R.MID + R.INTRO + R.PAD);
+  assert.equal(qb.nowAt, e2 + R.PAD); assert.equal(qb.introAt, e2 + R.PAD + R.CHIME + R.MID);
   assert.equal(qb.now.length, 1); assert.equal(qb.intro.length, 1);
-  assert.equal(R.at(both, both[0][0] + both[0][2] + 8000), 0); // 늘어난 쉼 동안도 앞 곡 자리
+  assert.equal(R.at(both, e2 + 13000), 0); // 늘어난 쉼 동안도 앞 곡 자리
 });
 
 test("F-23.6 시간대 탭은 방송 시간에 걸치는 시간대만 (18시~2시면 저녁·밤·새벽, 24시간이면 모두)", () => {

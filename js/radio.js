@@ -6,10 +6,11 @@
 const Radio = (() => {
   const HOUR = 3600e3, DAY = 24 * HOUR;
   const REPEAT = HOUR; // 같은 곡은 이만큼 안에 다시 넣지 않는다 (F-23)
-  const GAP = 3000; // 곡과 곡 사이 쉼 (안내를 켜든 끄든 늘, F-23). 편성에 시각으로 들어가 폰·PC가 같은 때 쉰다
-  // 안내 자리 (F-23.13·14): 안내를 켠 채널은 곡 뒤 쉼을 이만큼 늘려 둔다. 쉼 길이(GAP 위에 붙은 만큼)가 곧 「무엇을 읽을지」다
-  //  0: 없음 / CHIME: 정시 알림 / INTRO: 곡 소개 / CHIME+INTRO: 둘 다 — 폰 재생 서비스(PlaybackService)도 같은 값
-  const CHIME = 3000, INTRO = 6000, SLACK = 500;
+  const GAP = 3000; // 안내 없이 곡과 곡 사이 쉼 (F-23). 편성에 시각으로 들어가 폰·PC가 같은 때 쉰다
+  // 안내 자리 (F-23.13·14): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개(INTRO) -PAD- 곡. 안내를 켠 채널은 곡 뒤 쉼이 그만큼 길다 (restParts).
+  // 조합마다 쉼 길이가 달라(3·7·10·14초) 쉼 길이가 곧 「무엇을 읽을지」다 — 폰 재생 서비스(PlaybackService)도 같은 규칙
+  const CHIME = 3000, INTRO = 6000, PAD = 2000, MID = 1000, SLACK = 500;
+  const REST_MAX = PAD + CHIME + MID + INTRO + PAD; // 가장 긴 쉼: 알림 + 소개
   const NAME_MAX = 10; // 채널 이름 글자 수 (라디오 그림 안 이름 상자·목록에서 잘리지 않게, F-23.5)
   const AHEAD = 48 * HOUR; // 지금부터 이만큼은 늘 짜여 있게 한다
 
@@ -23,8 +24,8 @@ const Radio = (() => {
   function plan(candsAt, past, from, until, rnd, artistsOf, nextOn, voice) {
     if (until <= from) return [];
     const last = new Map();
-    let prev = [];
-    for (const [s, id] of past || []) { last.set(id, s); prev = artistsOf(id) || []; }
+    let prev = [], prevEnd = null;
+    for (const [s, id, d] of past || []) { last.set(id, s); prev = artistsOf(id) || []; prevEnd = s + d; }
     const seen = (c) => (last.has(c.id) ? last.get(c.id) : -Infinity);
     const out = [];
     for (let t = from; ;) {
@@ -44,16 +45,28 @@ const Radio = (() => {
       }
       out.push([t, pick.id, pick.d]);
       last.set(pick.id, t); prev = pick.a;
-      t += pick.d + restOf(t, pick.d, voice);
+      const rest = restOf(t, pick.d, voice, sinceAfter(prevEnd, t));
+      prevEnd = t + pick.d;
+      t += pick.d + rest;
     }
     return out;
   }
-  // t에 시작해 d 동안 도는 곡 뒤의 쉼: 늘 GAP, 정시 알림을 켰고 곡이 도는 동안(또는 그 뒤 GAP 안에) 정각이 지나면 + CHIME, 곡 소개를 켰으면 + INTRO
-  const hourAfter = (t) => { const h = new Date(t); h.setMinutes(60, 0, 0); return +h; }; // t 뒤 첫 정각
-  function restOf(t, d, voice) {
-    const v = voice || {};
-    return GAP + (v.chime && hourAfter(t) <= t + d + GAP ? CHIME : 0) + (v.intro ? INTRO : 0);
+  // t에 시작해 d 동안 도는 곡 뒤의 쉼과 안내 때 → { rest, chimeAt, introAt (곡 끝에서 몇 ms 뒤, 없으면 0) }
+  //  안내 없음: 곡 -3초- 곡 / 소개: 곡 -2초- 소개 -2초- 곡 / 알림: 곡 -2초- 시각 -2초- 곡 / 둘 다: 곡 -2초- 시각 -1초- 소개 -2초- 곡
+  //  정시 알림은 알림 자리(곡 끝 + PAD)가 since 뒤에 새 시간(00분)에 들어섰을 때만 넣는다 (F-23.13).
+  //  59분이면 이번엔 없고 정각을 넘긴 다음 차례에, 그때가 1분이면 「3시 1분」이라고 읽는다 (hourText)
+  //  since: 앞 곡 뒤 알림 자리 (그 앞은 앞 차례가 맡는다, sinceAfter). 없으면 이 곡 시작
+  const hourOf = (t) => { const h = new Date(t); h.setMinutes(0, 0, 0); return +h; }; // t가 든 시간의 00분
+  const sinceAfter = (prevEnd, t) => (prevEnd != null && t >= prevEnd && t - prevEnd <= REST_MAX + SLACK ? prevEnd + PAD : t);
+  const sinceOf = (items, k) => { const p = items[k - 1]; return sinceAfter(p ? p[0] + p[2] : null, items[k][0]); };
+  function restParts(t, d, voice, since) {
+    const v = voice || {}, end = t + d;
+    const plain = v.intro ? PAD + INTRO + PAD : GAP;
+    const chime = !!v.chime && hourOf(end + PAD) > (since == null ? t : since);
+    if (!chime) return { rest: plain, chimeAt: 0, introAt: v.intro ? PAD : 0 };
+    return v.intro ? { rest: REST_MAX, chimeAt: PAD, introAt: PAD + CHIME + MID } : { rest: PAD + CHIME + PAD, chimeAt: PAD, introAt: 0 };
   }
+  const restOf = (t, d, voice, since) => restParts(t, d, voice, since).rest;
 
   // 방송 시간 { from: 시, to: 시 } (이 기기 시각 기준, to가 from보다 작으면 자정을 넘김, 같거나 없으면 24시간)
   // → t가 방송 시간이면 t, 아니면 다음 방송 시작 시각
@@ -118,7 +131,7 @@ const Radio = (() => {
   function gapAfter(items, k) {
     const a = items[k], n = items[k + 1]; if (!a || !n) return 0;
     const g = n[0] - (a[0] + a[2]);
-    return g > 0 && g <= GAP + CHIME + INTRO + SLACK ? g : 0;
+    return g > 0 && g <= REST_MAX + SLACK ? g : 0;
   }
   // t에 방송 중인 편성의 자리 (없으면 -1). 곡 뒤 쉬는 동안도 그 곡 자리다. items는 시작 순
   function at(items, t) {
@@ -131,22 +144,30 @@ const Radio = (() => {
   }
 
   // 정시 알림·곡 소개 (F-23.13·14): k번째 곡 뒤 쉼에서 읽을 말과 때. 편성의 쉼 길이에서 읽어 내므로(설정이 아니라) 폰·PC가 늘 같다
-  //  now: 곡이 끝나자마자 읽는 시각 알림 / intro: 다음 곡 시작 INTRO 전에 읽는 곡 소개 (introAt: 그 시각)
+  //  now: 시각 알림 (nowAt: 그 시각) / intro: 곡 소개 (introAt: 그 시각)
   //  info(id): { title, artist } (모르면 null). 문장은 다음 곡 시작 시각으로 고른다
-  const hourText = (h) => (h === 0 ? "자정입니다" : h === 12 ? "정오입니다" : `${h < 12 ? "오전" : "오후"} ${h % 12}시입니다`);
+  // m: 알리는 때의 분 (0이면 「3시입니다」, 아니면 「3시 1분입니다」)
+  function hourText(h, m) {
+    if (!m) return h === 0 ? "자정입니다" : h === 12 ? "정오입니다" : `${h < 12 ? "오전" : "오후"} ${h % 12}시입니다`;
+    return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시 ${m}분입니다`;
+  }
   const INTROS = ["다음 곡은 {a}의 {t}", "이어서 {a}의 {t} 듣겠습니다", "{a}, {t}", "이번에 들으실 곡은 {a}의 {t}입니다"];
   function introText(start, x) {
     if (!x || !x.title) return "";
     const s = x.artist ? INTROS[Math.floor(start / 1000) % INTROS.length] : "다음 곡은 {t}";
     return s.replace("{a}", x.artist || "").replace("{t}", x.title);
   }
+  // 쉼 길이가 안내 조합(알림·소개)마다 다르므로 k번째 곡 뒤 쉼 g와 같은 길이가 나오는 조합을 찾는다 (없으면 예전 규칙으로 짠 쉼)
+  const VOICES = [{}, { chime: true, intro: true }, { chime: true }, { intro: true }];
+  const restMatch = (items, k, g) => { const a = items[k], since = sinceOf(items, k); return VOICES.map((v) => restParts(a[0], a[2], v, since)).find((p) => Math.abs(p.rest - g) <= SLACK); };
   function cues(items, k, info) {
-    const a = items[k], n = items[k + 1], out = { now: [], intro: [], introAt: 0 };
-    const extra = gapAfter(items, k) - GAP; if (!a || extra < CHIME - SLACK) return out;
-    const hasIntro = extra >= INTRO - SLACK, hasChime = hasIntro ? extra >= INTRO + CHIME - SLACK : true;
-    if (hasChime) out.now.push(hourText(new Date(hourAfter(a[0])).getHours()));
-    const s = hasIntro ? introText(n[0], info(n[1])) : "";
-    if (s) { out.intro.push(s); out.introAt = n[0] - INTRO; }
+    const a = items[k], n = items[k + 1], out = { now: [], nowAt: 0, intro: [], introAt: 0 };
+    const g = gapAfter(items, k); if (!a || !g) return out;
+    const p = restMatch(items, k, g); if (!p) return out;
+    const end = a[0] + a[2];
+    if (p.chimeAt) { const c = new Date(end + p.chimeAt); out.now.push(hourText(c.getHours(), c.getMinutes())); out.nowAt = end + p.chimeAt; }
+    const s = p.introAt ? introText(n[0], info(n[1])) : "";
+    if (s) { out.intro.push(s); out.introAt = end + p.introAt; }
     return out;
   }
 
@@ -219,14 +240,15 @@ const Radio = (() => {
   }
 
   // 지금부터 AHEAD만큼 짜여 있게 한다. 하루 전부터의 편성을 돌려준다 (같은 곡 간격·지금 곡 찾기에 쓴다)
-  const gapFixed = new Set(); // 쉼 없이 짠 예전 편성을 한 번 다시 짠 채널
+  const gapFixed = new Set(); // 예전 쉼 규칙으로 짠 편성을 한 번 다시 짠 채널
   async function ensure(ch) {
     let t = now(), r = await fetchAir(ch, t - DAY, t + AHEAD);
-    if (!gapFixed.has(ch)) { // 쉼(GAP)을 넣기 전에 짠 편성: 지금 곡 다음부터 지우고 쉼을 넣어 다시 짠다
+    if (!gapFixed.has(ch)) { // 쉼이 없거나 예전 쉼 길이로 짠 편성: 그 자리부터 지우고 지금 규칙으로 다시 짠다 (방송 시간이 끝나 길게 빈 것은 그대로)
       gapFixed.add(ch);
       const I = r.items, i = Math.max(0, at(I, t));
       for (let k = i; k + 1 < I.length; k++) {
-        if (I[k + 1][0] === I[k][0] + I[k][2]) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); break; }
+        const g = I[k + 1][0] - (I[k][0] + I[k][2]);
+        if (g >= 0 && g <= REST_MAX + SLACK && !restMatch(I, k, g)) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); break; }
       }
     }
     const p = await prune(ch, r, t); if (p) r = p;
@@ -235,7 +257,7 @@ const Radio = (() => {
       const c = channel(ch), voice = c && { chime: !!c.chime, intro: !!c.intro };
       // 이어 붙일 첫 곡도 앞 곡 뒤 쉼(안내 자리)을 두고 시작한다 (r.end는 앞 곡이 끝나는 시각)
       const last = r.items[r.items.length - 1], tail = last && last[0] + last[2] === r.end;
-      const start = Math.max(tail ? r.end + restOf(last[0], last[2], voice) : r.end, t);
+      const start = Math.max(tail ? r.end + restOf(last[0], last[2], voice, sinceOf(r.items, r.items.length - 1)) : r.end, t);
       const items = plan(candsAt(ch), r.items, start, t + AHEAD, Math.random, artistsOf, onAirFrom(c && c.hours), voice);
       if (!items.length) break; // 조건에 맞는 곡이 없다 (F-23.11)
       await API.radioExtend(ch, r.end, items); // 다른 화면이 먼저 붙였으면 붙지 않는다 → 다시 읽어 그것을 쓴다
@@ -323,5 +345,5 @@ const Radio = (() => {
     return c ? c.id : null;
   }
 
-  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, INTRO, restOf, cues, introText, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
+  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, INTRO, PAD, MID, REST_MAX, restOf, restParts, cues, introText, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
 })();

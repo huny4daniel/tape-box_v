@@ -617,7 +617,7 @@ function radioModal(id) {
   form.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-say]"); if (!b) return;
     const t = L.tracks[Math.floor(Math.random() * L.tracks.length)];
-    const text = b.dataset.say === "chime" ? Radio.hourText(new Date().getHours()) : t ? Radio.introText(Date.now(), Radio.info(t.id)) : "";
+    const text = b.dataset.say === "chime" ? (() => { const d = new Date(); return Radio.hourText(d.getHours(), d.getMinutes()); })() : t ? Radio.introText(Date.now(), Radio.info(t.id)) : "";
     if (!text) return;
     if (P.native) { // 폰 화면(WebView)은 읽기 기능이 없다 → 라디오 안내처럼 재생 서비스가 읽는다
       let ok = false; try { ok = window.NativeBridge.radioSay(text); } catch (err) {}
