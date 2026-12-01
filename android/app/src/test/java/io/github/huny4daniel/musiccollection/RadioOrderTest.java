@@ -38,7 +38,7 @@ public class RadioOrderTest {
         // 2시 59분~3시 3분 곡: 곡 -2초- 「오후 3시 3분입니다」 -2초- 곡
         long s = at(14, 59), d = 240_000, end = s + d;
         long[] p = PlaybackService.restParts(s, d, true, false, s);
-        assertEquals(7000, p[0]); assertEquals(2000, p[1]);
+        assertEquals(7500, p[0]); assertEquals(2000, p[1]);
         PlaybackService.Cue c = PlaybackService.cue(s, d, p[0], s, end + p[0], "곡", "가수");
         assertEquals("오후 3시 3분입니다", c.chime); assertEquals(end + 2000, c.chimeAt); assertNull(c.intro);
         // 2시 59분 50초에 끝남: 알림 자리가 59분 → 이번엔 없음 (곡 -3초- 곡)
@@ -47,31 +47,43 @@ public class RadioOrderTest {
         // 다음 곡(2시 59분 53초~3시 2분 53초) 뒤에는 알림: 앞 곡 알림 자리 뒤에 3시가 지났다
         long e2 = s2 + 180_000, s3 = e2 + 3000, since = PlaybackService.sinceAfter(e2, s3);
         long[] p3 = PlaybackService.restParts(s3, 180_000, true, false, since);
-        assertEquals(7000, p3[0]);
-        assertEquals("오후 3시 2분입니다", PlaybackService.cue(s3, 180_000, 7000, since, 0, "곡", "가수").chime);
+        assertEquals(7500, p3[0]);
+        assertEquals("오후 3시 2분입니다", PlaybackService.cue(s3, 180_000, 7500, since, 0, "곡", "가수").chime);
         // 정각이 없으면 쉼만
         assertEquals(3000, PlaybackService.restParts(at(14, 10), 180_000, true, false, at(14, 10))[0]);
         assertNull(PlaybackService.cue(at(14, 10), 180_000, 3000, at(14, 10), 0, "곡", "가수").chime);
         // 알리는 때가 00분이면 분 없이
         long z = at(23, 57) - 2000;
-        assertEquals("자정입니다", PlaybackService.cue(z, 180_000, 7000, z, 0, "곡", "").chime);
+        assertEquals("자정입니다", PlaybackService.cue(z, 180_000, 7500, z, 0, "곡", "").chime);
         assertEquals("오후 3시 1분입니다", PlaybackService.hourText(15, 1));
         assertEquals("오전 12시 4분입니다", PlaybackService.hourText(0, 4));
     }
 
     @Test public void f23_14_introSameAsScreen() {
-        long s = at(14, 0), d = 180_000, end = s + d, ns = end + 10_000; // 곡 -2초- 소개 6초 -2초- 곡
-        PlaybackService.Cue c = PlaybackService.cue(s, d, 10_000, s, ns, "스물셋", "아이유, 다른 가수");
+        long s = at(14, 0), d = 180_000, end = s + d, ns = end + 12_000; // 곡 -2초- 소개 8초 -2초- 곡
+        PlaybackService.Cue c = PlaybackService.cue(s, d, 12_000, s, ns, "스물셋", "아이유, 다른 가수");
         assertNull(c.chime);
-        String[] intros = {"다음 곡은 아이유의 스물셋", "이어서 아이유의 스물셋 듣겠습니다", "아이유, 스물셋", "이번에 들으실 곡은 아이유의 스물셋입니다"};
+        String[] intros = {"다음 곡은|아이유의|스물셋", "이어서|아이유의|스물셋 듣겠습니다", "아이유,|스물셋", "이번에 들으실 곡은|아이유의|스물셋입니다"};
         assertEquals(intros[(int) ((ns / 1000) % 4)], c.intro); assertEquals(end + 2000, c.introAt);
-        assertEquals("다음 곡은 스물셋", PlaybackService.introText(ns, "스물셋", ""));
+        assertEquals("다음 곡은|스물셋", PlaybackService.introText(ns, "스물셋", ""));
+        assertEquals("봄날", PlaybackService.speakTitle("봄날 (Spring Day) [Live]"));
+        assertEquals("사랑 다시", PlaybackService.speakTitle("사랑（Remix）다시"));
+        assertEquals("(Intro)", PlaybackService.speakTitle("(Intro)"));
         // 둘 다: 곡 -2초- 시각 -1초- 소개 -2초- 곡
         long s2 = at(14, 58);
         long[] both = PlaybackService.restParts(s2, d, true, true, s2);
-        assertEquals(14_000, both[0]); assertEquals(2000, both[1]); assertEquals(6000, both[2]);
+        assertEquals(16_500, both[0]); assertEquals(2000, both[1]); assertEquals(6500, both[2]);
         PlaybackService.Cue cb = PlaybackService.cue(s2, d, both[0], s2, s2 + d + both[0], "스물셋", "아이유");
-        assertEquals("오후 3시 1분입니다", cb.chime); assertEquals(s2 + d + 6000, cb.introAt);
+        assertEquals("오후 3시 1분입니다", cb.chime); assertEquals(s2 + d + 6500, cb.introAt);
+    }
+
+    @Test public void f23_20_fadeSameAsScreen() {
+        long d = 200_000;
+        assertEquals(0f, PlaybackService.fadeGain(0, d), 1e-6);
+        assertEquals(0.5f, PlaybackService.fadeGain(2500, d), 1e-6);
+        assertEquals(1f, PlaybackService.fadeGain(100_000, d), 1e-6);
+        assertEquals(0.5f, PlaybackService.fadeGain(d - 2500, d), 1e-6);
+        assertEquals(0f, PlaybackService.fadeGain(d + 1000, d), 1e-6);
     }
 
     @Test public void f23_15_noChannels() {

@@ -691,7 +691,12 @@ test("F-23.14 곡 소개: 곡 -2초- 소개 -2초- 곡, 둘 다 켜면 곡 -2초
   assert.equal(q.introAt, end + R.PAD);
   assert.deepEqual([...R.cues(items, 0, info).intro], [...q.intro]);
   assert.equal(q.now.length, 0); // 정각이 없다
-  assert.equal(R.introText(0, { title: "곡", artist: "" }), "다음 곡은 곡"); // 아티스트를 모르면 제목만
+  assert.equal(R.introText(0, { title: "곡", artist: "" }), "다음 곡은|곡"); // 아티스트를 모르면 제목만
+  assert.equal(R.introText(0, { title: "널", artist: "이소라" }), "다음 곡은|이소라의|널"); // 「|」 자리에서 0.5초 쉼
+  // 제목의 괄호 안은 읽지 않는다
+  assert.equal(R.speakTitle("봄날 (Spring Day) [Live]"), "봄날");
+  assert.equal(R.speakTitle("사랑（Remix）다시"), "사랑 다시");
+  assert.equal(R.speakTitle("(Intro)"), "(Intro)"); // 다 빼면 비는 제목은 그대로
   // 둘 다 켬 + 정각: 곡 -2초- 시각 -1초- 소개 -2초- 곡
   const s2 = +new Date(2026, 11, 1, 14, 58, 0);
   const both = JSON.parse(JSON.stringify(R.plan((t) => C, [], s2, s2 + 5 * 60000, () => 0, () => [], null, { chime: true, intro: true })));
@@ -699,7 +704,19 @@ test("F-23.14 곡 소개: 곡 -2초- 소개 -2초- 곡, 둘 다 켜면 곡 -2초
   assert.equal(both[1][0] - e2, R.PAD + R.CHIME + R.MID + R.INTRO + R.PAD);
   assert.equal(qb.nowAt, e2 + R.PAD); assert.equal(qb.introAt, e2 + R.PAD + R.CHIME + R.MID);
   assert.equal(qb.now.length, 1); assert.equal(qb.intro.length, 1);
-  assert.equal(R.at(both, e2 + 13000), 0); // 늘어난 쉼 동안도 앞 곡 자리
+  assert.equal(R.at(both, e2 + 15000), 0); // 늘어난 쉼 동안도 앞 곡 자리
+});
+
+test("F-23.20 라디오 곡 앞뒤 5초 페이드: 처음엔 0에서 커지고 끝 5초는 작아진다", () => {
+  const R = radioOf(), d = 200000;
+  assert.equal(R.fadeGain(0, d), 0);
+  assert.equal(R.fadeGain(2500, d), 0.5);
+  assert.equal(R.fadeGain(5000, d), 1);
+  assert.equal(R.fadeGain(100000, d), 1);
+  assert.equal(R.fadeGain(d - 2500, d), 0.5);
+  assert.equal(R.fadeGain(d, d), 0);
+  assert.equal(R.fadeGain(d + 1000, d), 0); // 곡 뒤 쉼
+  assert.equal(R.fadeGain(1000, 0), 1); // 길이를 모르면 그대로
 });
 
 test("F-23.6 시간대 탭은 방송 시간에 걸치는 시간대만 (18시~2시면 저녁·밤·새벽, 24시간이면 모두)", () => {

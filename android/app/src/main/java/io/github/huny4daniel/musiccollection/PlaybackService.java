@@ -62,12 +62,13 @@ public class PlaybackService extends MediaSessionService {
     // 라디오 (F-23, ADR-0009): 채널을 듣는 동안 대기열은 편성표의 지금부터 몇 시간치이고, 곡마다 편성 시작 시각을 같이 든다.
     // 재생·곡 바뀜·5초마다 편성과 비교해 어긋나면 지금 방송 중인 지점으로 다시 맞춘다 (멈췄다 다시 틀면 그동안 흐른 만큼 건너뛴다)
     static final String K_RADIO = "radio"; // 듣는 채널 id (""면 라디오가 아님)
-    private final List<long[]> air = new ArrayList<>(); // 대기열 곡마다 [편성 시작, 길이]
+    private final List<long[]> air = new ArrayList<>(); // 대기열 곡마다 [편성 시작, 길이(쉼 포함), 곡 길이] (조용한 항목은 앞의 둘만)
+    private static final long RADIO_FADE = 5000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (js/radio.js FADE와 같음, F-23.20)
     private static final long RADIO_SLACK = 1500, RADIO_LOAD = 6 * 3600_000L;
     private static final long RADIO_GAP = 3000; // 안내 없이 곡과 곡 사이 쉼 (js/radio.js GAP과 같음, F-23)
     // 안내 자리 (F-23.13·14, js/radio.js CHIME·INTRO와 같음): 곡 뒤 쉼이 GAP보다 이만큼 길면 그 안내를 읽는다
     // 곡 -PAD- 시각 알림 -MID- 곡 소개 -PAD- 곡 (js/radio.js PAD·MID·REST_MAX와 같음)
-    private static final long RADIO_CHIME = 3000, RADIO_INTRO = 6000, RADIO_PAD = 2000, RADIO_MID = 1000, RADIO_SLACK_GAP = 500;
+    private static final long RADIO_CHIME = 3500, RADIO_INTRO = 8000, RADIO_PAD = 2000, RADIO_MID = 1000, RADIO_SLACK_GAP = 500;
     private static final long RADIO_REST_MAX = RADIO_PAD + RADIO_CHIME + RADIO_MID + RADIO_INTRO + RADIO_PAD, RADIO_MAX_GAP = RADIO_REST_MAX + RADIO_SLACK_GAP;
     private static final long RADIO_QUIET = 60_000; // 조용한 채널: 이만큼마다 편성을 다시 본다 (F-23.19)
     static final String RADIO_QUIET_ID = "radio:quiet"; // 조용한 채널의 소리 없는 항목 (화면은 곡이 없는 것으로 본다)
@@ -82,7 +83,7 @@ public class PlaybackService extends MediaSessionService {
             if (st != TextToSpeech.SUCCESS || tts == null) return;
             int r = tts.setLanguage(Locale.KOREAN);
             ttsOk = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
-            tts.setSpeechRate(0.9f); // 조금 느긋하게 (js/radio.js RATE와 같음)
+            tts.setSpeechRate(0.8f); // 느긋하게 (js/radio.js RATE와 같음)
             tts.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
         });
@@ -318,7 +319,7 @@ public class PlaybackService extends MediaSessionService {
             // 곡 끝에 소리 없는 쉼을 붙여 한 곡으로: 쉬는 동안도 재생 중이라 화면·알림이 멈춤으로 바뀌지 않는다
             list.add(gap == 0 ? song : new ConcatenatingMediaSource2.Builder().setMediaItem(m)
                     .add(song, du[k]).add(new SilenceMediaSource(gap * 1000), gap).build());
-            air.add(new long[]{st[k], du[k] + gap});
+            air.add(new long[]{st[k], du[k] + gap, du[k]});
         }
         if (list.isEmpty() || air.get(0)[0] > now) { // 방송 시간이 아니다 (또는 편성이 없다)
             // 막지 않고 켜 둔 채 조용히: 첫 곡 시작까지(길어도 1분씩) 소리 없는 항목을 튼다. 끝나면 다시 편성을 보고,
@@ -335,7 +336,9 @@ public class PlaybackService extends MediaSessionService {
             return;
         }
         player.setRepeatMode(Player.REPEAT_MODE_OFF);
-        player.setMediaSources(list, 0, Math.max(0, now - air.get(0)[0]));
+        long from = Math.max(0, now - air.get(0)[0]);
+        player.setVolume(fadeGain(from, air.get(0)[2])); // 곡 처음부터면 소리 0부터 (틀자마자 크게 나지 않게)
+        player.setMediaSources(list, 0, from);
         player.prepare();
         scheduleCues(r, now);
     }
@@ -350,13 +353,20 @@ public class PlaybackService extends MediaSessionService {
         if (m == 0) return h == 0 ? "자정입니다" : h == 12 ? "정오입니다" : (h < 12 ? "오전 " : "오후 ") + (h % 12) + "시입니다";
         return (h < 12 ? "오전 " : "오후 ") + (h % 12 == 0 ? 12 : h % 12) + "시 " + m + "분입니다";
     }
-    private static final String[] INTROS = {"다음 곡은 {a}의 {t}", "이어서 {a}의 {t} 듣겠습니다", "{a}, {t}", "이번에 들으실 곡은 {a}의 {t}입니다"};
+    // 「|」 자리에서 RADIO_PAUSE만큼 쉬고 읽는다 (js/radio.js INTROS와 같음)
+    private static final String[] INTROS = {"다음 곡은|{a}의|{t}", "이어서|{a}의|{t} 듣겠습니다", "{a},|{t}", "이번에 들으실 곡은|{a}의|{t}입니다"};
+    private static final long RADIO_PAUSE = 500;
     /** 곡 소개 문장 (js/radio.js introText와 같음). 문장은 곡 시작 시각으로 골라 PC와 같은 말을 한다 */
     static String introText(long start, String title, String artist) {
         if (title == null || title.isEmpty()) title = "제목 없음";
         String a = artist == null ? "" : artist.split(",")[0].trim();
-        String s = a.isEmpty() ? "다음 곡은 {t}" : INTROS[(int) ((start / 1000) % INTROS.length)];
-        return s.replace("{a}", a).replace("{t}", title);
+        String s = a.isEmpty() ? "다음 곡은|{t}" : INTROS[(int) ((start / 1000) % INTROS.length)];
+        return s.replace("{a}", a).replace("{t}", speakTitle(title));
+    }
+    /** 제목의 괄호와 그 안은 읽지 않는다. 다 빼면 비는 제목은 그대로 (js/radio.js speakTitle과 같음, F-23.14) */
+    static String speakTitle(String t) {
+        String s = t.replaceAll("\\([^)]*\\)|\\[[^\\]]*\\]|（[^）]*）|【[^】]*】", " ").replaceAll("\\s+", " ").trim();
+        return s.isEmpty() ? t.trim() : s;
     }
     /** t가 든 시간의 00분 (이 기기 시각) */
     static long hourOf(long t) {
@@ -428,7 +438,14 @@ public class PlaybackService extends MediaSessionService {
     }
     private boolean say(String text) {
         if (tts == null || !ttsOk || text == null || text.isEmpty()) return false;
-        tts.speak(text, TextToSpeech.QUEUE_ADD, null, "radio-" + SystemClock.elapsedRealtime());
+        String[] parts = text.split("\\|");
+        for (int i = 0; i < parts.length; i++) {
+            String p = parts[i].trim();
+            if (p.isEmpty()) continue;
+            String id = "radio-" + SystemClock.elapsedRealtime() + "-" + i;
+            if (i > 0) tts.playSilentUtterance(RADIO_PAUSE, TextToSpeech.QUEUE_ADD, id + "-p");
+            tts.speak(p, TextToSpeech.QUEUE_ADD, null, id);
+        }
         return true;
     }
     /** 채널 창의 안내 미리 듣기 (폰 화면은 읽기 기능이 없어 재생 서비스가 읽는다). 읽을 수 없으면 false */
@@ -544,6 +561,7 @@ public class PlaybackService extends MediaSessionService {
         @Override public void run() {
             if (player == null) return;
             stepFade();
+            radioFade();
             try { maybeCrossfade(); } catch (Exception e) { dropTail(); }
             if (player.isPlaying() || fadeStart >= 0) h.postDelayed(this, 100);
         }
@@ -592,6 +610,22 @@ public class PlaybackService extends MediaSessionService {
         player.seekToNextMediaItem();
         fadeMs = (int) Math.max(300, left);
         fadeStart = SystemClock.elapsedRealtime();
+    }
+
+    /** 곡의 pos 지점에서 낼 음량 비율 (js/radio.js fadeGain과 같음): 처음 RADIO_FADE 동안 커지고 마지막 RADIO_FADE 동안 작아진다 */
+    static float fadeGain(long pos, long dur) {
+        if (dur <= 0) return 1f;
+        float g = Math.min(1f, Math.min(pos / (float) RADIO_FADE, (dur - pos) / (float) RADIO_FADE));
+        return Math.max(0f, g);
+    }
+
+    /** 라디오 곡 앞뒤 페이드 (F-23.20). 곡 뒤 쉼(붙여 둔 무음)은 곡 길이를 넘으니 0. 라디오가 아니면 원래 음량으로 */
+    private void radioFade() {
+        if (fadeStart >= 0) return; // 크로스페이드 중 (라디오에선 하지 않는다)
+        int i = player.getCurrentMediaItemIndex();
+        float g = 1f;
+        if (radio() && i >= 0 && i < air.size() && air.get(i).length > 2) g = fadeGain(player.getCurrentPosition(), air.get(i)[2]);
+        if (Math.abs(player.getVolume() - g) > 0.001f) player.setVolume(g);
     }
 
     private void stepFade() {

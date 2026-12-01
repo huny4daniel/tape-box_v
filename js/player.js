@@ -104,6 +104,8 @@
       if (!(this._vol >= 0 && this._vol <= 1)) this._vol = 1;
       this.audio = this._make();
       this.audio.volume = this._vol;
+      // 라디오 곡은 앞뒤 FADE 동안 소리를 서서히 키우고 줄인다 (F-23.20). 겹치기(크로스페이드) 중엔 그쪽이 음량을 맡는다
+      setInterval(() => { if (!this._tail) { const v = this._vol * this._gain(); if (Math.abs(this.audio.volume - v) > 0.001) this.audio.volume = v; } }, 100);
       // 폰 화면이 꺼져 와이파이가 잠들면 오류 없이 멈춰 버릴 때가 있다. 재생 중인데 시간이 안 흐르면 다시 잇는다
       this._want = false; this._fails = 0; this._lastT = -1; this._still = 0;
       setInterval(() => {
@@ -113,6 +115,12 @@
         if (++this._still >= 8) { this._still = 0; this._recover(); }
       }, 1000);
       this._mediaSession();
+    }
+    // 지금 곡 pos 지점(없으면 지금 위치)의 라디오 음량 비율. 라디오가 아니면 1
+    _gain(pos) {
+      if (!this.radio || typeof Radio === "undefined") return 1;
+      const a = this.audio, d = isFinite(a.duration) && a.duration > 0 ? a.duration * 1000 : this.dur;
+      return Radio.fadeGain(pos != null ? pos : a.currentTime * 1000, d);
     }
     // <audio> 하나. 크로스페이드 동안에는 둘이 함께 소리를 내므로, 이벤트는 지금 곡(this.audio)의 것만 받는다
     _make() {
@@ -168,7 +176,7 @@
       this._tail = null;
       if (t.timer) clearInterval(t.timer);
       try { t.a.pause(); t.a.removeAttribute("src"); t.a.load(); } catch (e) {}
-      this.audio.volume = this._vol;
+      this.audio.volume = this._vol * this._gain();
     }
     // 끊긴 곡은 건너뛰지 않고 폰이 다시 응답할 때까지 기다렸다가 끊긴 자리부터 잇는다.
     // 폰은 응답하는데 이 곡만 계속 실패하면 그때 다음 곡으로 넘어간다
@@ -212,6 +220,7 @@
       if (this.blocked) autoplay = false; // 폰과 끊긴 동안은 틀지 않는다 (F-14.4)
       this.dur = t.duration || 0; this.pos = pos; this._want = !!autoplay; this._fails = 0;
       this.audio.src = API.streamUrl(id);
+      this.audio.volume = this._vol * this._gain(pos || 0); // 라디오 곡 처음은 소리 0부터 (틀자마자 크게 나지 않게)
       if (pos) this.audio.addEventListener("loadedmetadata", () => { this.audio.currentTime = pos / 1000; }, { once: true });
       if (autoplay) this.audio.play().catch(() => { this.playing = false; this._state(); });
       this._meta(t);
@@ -267,7 +276,7 @@
     toggle() { this.audio.paused && !this._gapT && !this._silent ? this.play() : this.pause(); }
     seek(ms) { this.pos = ms; if (this.audio.src) this.audio.currentTime = ms / 1000; this.emit("time", { pos: ms, dur: this.dur }); }
     get volume() { return this._vol; }
-    set volume(v) { this._vol = v; if (!this._tail) this.audio.volume = v; try { localStorage.setItem("mc.vol", String(v)); } catch (e) {} }
+    set volume(v) { this._vol = v; if (!this._tail) this.audio.volume = v * this._gain(); try { localStorage.setItem("mc.vol", String(v)); } catch (e) {} }
     _meta(t) {
       if (!("mediaSession" in navigator)) return;
       const art = API.artUrl(t.albumKey, 512);

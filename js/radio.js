@@ -8,11 +8,19 @@ const Radio = (() => {
   const REPEAT = HOUR; // 같은 곡은 이만큼 안에 다시 넣지 않는다 (F-23)
   const GAP = 3000; // 안내 없이 곡과 곡 사이 쉼 (F-23). 편성에 시각으로 들어가 폰·PC가 같은 때 쉰다
   // 안내 자리 (F-23.13·14): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개(INTRO) -PAD- 곡. 안내를 켠 채널은 곡 뒤 쉼이 그만큼 길다 (restParts).
-  // 조합마다 쉼 길이가 달라(3·7·10·14초) 쉼 길이가 곧 「무엇을 읽을지」다 — 폰 재생 서비스(PlaybackService)도 같은 규칙
-  const CHIME = 3000, INTRO = 6000, PAD = 2000, MID = 1000, SLACK = 500;
+  // 조합마다 쉼 길이가 달라(3·7.5·12·16.5초) 쉼 길이가 곧 「무엇을 읽을지」다 — 폰 재생 서비스(PlaybackService)도 같은 규칙
+  const CHIME = 3500, INTRO = 8000, PAD = 2000, MID = 1000, SLACK = 500;
   const REST_MAX = PAD + CHIME + MID + INTRO + PAD; // 가장 긴 쉼: 알림 + 소개
   const NAME_MAX = 10; // 채널 이름 글자 수 (라디오 그림 안 이름 상자·목록에서 잘리지 않게, F-23.5)
   const AHEAD = 48 * HOUR; // 지금부터 이만큼은 늘 짜여 있게 한다
+  const FADE = 5000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (F-23.20)
+
+  // 곡의 pos 지점에서 낼 음량 비율 0~1 (길이 dur): 처음 FADE 동안 커지고 마지막 FADE 동안 작아진다. 폰(PlaybackService.fadeGain)도 같은 규칙
+  function fadeGain(pos, dur) {
+    if (!(dur > 0)) return 1;
+    const g = Math.min(pos / FADE, (dur - pos) / FADE, 1);
+    return g > 0 ? g : 0;
+  }
 
   // 편성 짜기: from부터 until을 넘을 때까지 곡을 잇는다. 순서는 규칙 없이 랜덤 (아래 두 규칙을 지키는 곡 중 아무거나)
   //  candsAt(t): t에 편성할 수 있는 곡 [{ id, d(길이 ms), a: [대표 아티스트, 앨범 아티스트] }] (시간대마다 조건이 다를 수 있다)
@@ -151,11 +159,17 @@ const Radio = (() => {
     if (!m) return h === 0 ? "자정입니다" : h === 12 ? "정오입니다" : `${h < 12 ? "오전" : "오후"} ${h % 12}시입니다`;
     return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시 ${m}분입니다`;
   }
-  const INTROS = ["다음 곡은 {a}의 {t}", "이어서 {a}의 {t} 듣겠습니다", "{a}, {t}", "이번에 들으실 곡은 {a}의 {t}입니다"];
+  // 「|」 자리에서 잠깐(PAUSE) 쉬고 읽는다: 「다음 곡은 ‧ 이소라의 ‧ 널」 (F-23.14)
+  const INTROS = ["다음 곡은|{a}의|{t}", "이어서|{a}의|{t} 듣겠습니다", "{a},|{t}", "이번에 들으실 곡은|{a}의|{t}입니다"];
+  // 제목의 괄호와 그 안(「(Feat. …)」「[Live]」 등)은 읽지 않는다. 다 빼면 비는 제목은 그대로 (F-23.14) — 폰(PlaybackService.speakTitle)도 같은 규칙
+  function speakTitle(t) {
+    const s = String(t).replace(/\([^)]*\)|\[[^\]]*\]|（[^）]*）|【[^】]*】/g, " ").replace(/\s+/g, " ").trim();
+    return s || String(t).trim();
+  }
   function introText(start, x) {
     if (!x || !x.title) return "";
-    const s = x.artist ? INTROS[Math.floor(start / 1000) % INTROS.length] : "다음 곡은 {t}";
-    return s.replace("{a}", x.artist || "").replace("{t}", x.title);
+    const s = x.artist ? INTROS[Math.floor(start / 1000) % INTROS.length] : "다음 곡은|{t}";
+    return s.replace("{a}", x.artist || "").replace("{t}", speakTitle(x.title));
   }
   // 쉼 길이가 안내 조합(알림·소개)마다 다르므로 k번째 곡 뒤 쉼 g와 같은 길이가 나오는 조합을 찾는다 (없으면 예전 규칙으로 짠 쉼)
   const VOICES = [{}, { chime: true, intro: true }, { chime: true }, { intro: true }];
@@ -181,22 +195,36 @@ const Radio = (() => {
     if (!synth || voice()) return res(voice());
     const t0 = Date.now(), poll = setInterval(() => { if (voice() || Date.now() - t0 > 1500) { clearInterval(poll); res(voice()); } }, 100);
   });
-  const RATE = 0.9; // 읽는 빠르기 (1이 보통). 라디오 안내는 조금 느긋하게 — 폰(PlaybackService)도 같은 값
-  let hushAt = 0, speaking = []; // 읽는 중인 문장: 붙잡아 두지 않으면 브라우저가 치워 끝 신호가 안 오기도 한다
+  const RATE = 0.8; // 읽는 빠르기 (1이 보통). 라디오 안내는 느긋하게 — 폰(PlaybackService)도 같은 값
+  const PAUSE = 500; // 문장 안 「|」 자리에서 쉬는 길이 — 폰도 같은 값
+  let hushAt = 0, speaking = [], sayGen = 0; // 읽는 중인 문장: 붙잡아 두지 않으면 브라우저가 치워 끝 신호가 안 오기도 한다
   async function say(texts) {
     const v = await voiceReady();
     if (!v || !texts || !texts.length) return false;
     const w = 120 - (Date.now() - hushAt); // 멈춘(cancel) 바로 뒤에 읽으면 그 문장을 버리는 브라우저가 있다 → 조금 띄운다
     if (w > 0) await new Promise((r) => setTimeout(r, w));
     if (synth.paused) synth.resume(); // 멈춤 상태에 걸려 있으면 아무것도 읽지 않는다
+    // 조각을 차례로 읽고, 「|」로 나뉜 조각 사이는 PAUSE만큼 쉰다 (브라우저는 쉼을 넣는 방법이 없어 직접 띄운다)
+    const parts = [];
+    texts.forEach((x) => String(x).split("|").forEach((p, i) => { p = p.trim(); if (p) parts.push([i ? PAUSE : 0, p]); }));
+    const my = sayGen;
     return new Promise((res) => {
-      let left = texts.length;
-      const t = setTimeout(() => res(true), 15000); // 끝 신호가 안 오는 엔진도 있다 → 라디오가 멈춰 서지 않게
-      const done = (u) => () => { speaking = speaking.filter((x) => x !== u); if (--left <= 0) { clearTimeout(t); res(true); } };
-      texts.forEach((x) => { const u = new SpeechSynthesisUtterance(x); u.voice = v; u.lang = v.lang; u.rate = RATE; u.onend = u.onerror = done(u); speaking.push(u); synth.speak(u); });
+      const t = setTimeout(() => res(true), 20000); // 끝 신호가 안 오는 엔진도 있다 → 라디오가 멈춰 서지 않게
+      const fin = () => { clearTimeout(t); res(true); };
+      const next = (k) => {
+        if (my !== sayGen || k >= parts.length) return fin(); // 멈췄거나(hush) 다 읽었다
+        const go = () => {
+          if (my !== sayGen) return fin();
+          const u = new SpeechSynthesisUtterance(parts[k][1]); u.voice = v; u.lang = v.lang; u.rate = RATE;
+          u.onend = u.onerror = () => { speaking = speaking.filter((x) => x !== u); next(k + 1); };
+          speaking.push(u); synth.speak(u);
+        };
+        if (parts[k][0]) setTimeout(go, parts[k][0]); else go();
+      };
+      next(0);
     });
   }
-  const hush = () => { if (synth) { synth.cancel(); hushAt = Date.now(); speaking = []; } };
+  const hush = () => { if (synth) { sayGen++; synth.cancel(); hushAt = Date.now(); speaking = []; } };
   // 곡 소개에 쓸 제목·대표 아티스트. 태그가 비어 화면이 채운 「알 수 없는 아티스트」는 읽지 않는다 (제목만 소개)
   const info = (id) => {
     const t = L.byId.get(id); if (!t) return null;
@@ -345,5 +373,5 @@ const Radio = (() => {
     return c ? c.id : null;
   }
 
-  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, INTRO, PAD, MID, REST_MAX, restOf, restParts, cues, introText, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
+  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, INTRO, PAD, MID, REST_MAX, FADE, fadeGain, restOf, restParts, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
 })();
