@@ -7,12 +7,15 @@ const Radio = (() => {
   const HOUR = 3600e3, DAY = 24 * HOUR;
   const REPEAT = HOUR; // 같은 곡은 이만큼 안에 다시 넣지 않는다 (F-23)
   const GAP = 3000; // 안내 없이 곡과 곡 사이 쉼 (F-23). 편성에 시각으로 들어가 폰·PC가 같은 때 쉰다
-  // 안내 자리 (F-23.13·14): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개(INTRO) -PAD- 곡. 안내를 켠 채널은 곡 뒤 쉼이 그만큼 길다 (restParts).
-  // 조합마다 쉼 길이가 달라(3·7.5·12·16.5초) 쉼 길이가 곧 「무엇을 읽을지」다 — 폰 재생 서비스(PlaybackService)도 같은 규칙
-  const CHIME = 3500, INTRO = 8000, PAD = 2000, MID = 1000, SLACK = 500;
-  const REST_MAX = PAD + CHIME + MID + INTRO + PAD; // 가장 긴 쉼: 알림 + 소개
+  // 안내 자리 (F-23.13·14): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개 -PAD- 곡. 안내를 켠 채널은 곡 뒤 쉼이 그만큼 길다 (restParts).
+  // 소개 자리는 소개 문장을 읽는 데 걸릴 시간(speakMs, INTRO_MIN~INTRO_MAX)만큼이라 곡마다 다르다.
+  // 무엇을 읽을지는 쉼 길이(ms)의 끝자리에 적어 둔다: 0 없음(3초) / 1 소개 / 2 시각(7.502초) / 3 둘 다 (partsOf) — 폰 재생 서비스(PlaybackService)도 같은 규칙
+  const CHIME = 3500, PAD = 2000, MID = 1000, SLACK = 500, INTRO_MIN = 1500, INTRO_MAX = 12000;
+  const CHIME_REST = PAD + CHIME + PAD + 2; // 시각 알림만 있는 쉼
+  const REST_MAX = PAD + CHIME + MID + INTRO_MAX + PAD + 10; // 가장 긴 쉼: 알림 + 가장 긴 소개
   const NAME_MAX = 10; // 채널 이름 글자 수 (라디오 그림 안 이름 상자·목록에서 잘리지 않게, F-23.5)
   const AHEAD = 48 * HOUR; // 지금부터 이만큼은 늘 짜여 있게 한다
+  const PAUSE = 200; // 소개 문장 안 「|」 자리에서 쉬는 길이 — 폰도 같은 값
   const FADE = 5000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (F-23.20)
 
   // 곡의 pos 지점에서 낼 음량 비율 0~1 (길이 dur): 처음 FADE 동안 커지고 마지막 FADE 동안 작아진다. 폰(PlaybackService.fadeGain)도 같은 규칙
@@ -28,16 +31,24 @@ const Radio = (() => {
   // 1) 같은 곡은 1시간(REPEAT) 안에 다시 넣지 않는다. 맞는 곡이 모두 1시간 안에 나왔을 때만 가장 오래전에 나온 곡부터 (F-23)
   // 2) 바로 앞 곡과 대표·앨범 아티스트 중 하나라도 같으면 바로 잇지 않는다. 1)을 지킬 곡이 이것뿐이면 1)이 먼저
   //  nextOn(t): 방송 시간이면 t, 아니면 다음 방송 시작 시각 (없으면 24시간). 끝 시각 전에 시작한 곡은 끝까지 둔다 (F-23.12)
-  //  voice: 채널의 안내 { chime, intro } — 곡 뒤 쉼에 안내 자리를 더한다 (restOf)
-  function plan(candsAt, past, from, until, rnd, artistsOf, nextOn, voice) {
+  //  voice: 채널의 안내 { chime, intro } — 곡 뒤 쉼에 안내 자리를 더한다 (restParts)
+  //  sayOf(id, at): 앞 곡이 at에 끝나고 곡 id를 소개할 때 읽을 문장 (소개 자리 길이를 정한다. 없으면 가장 짧게)
+  // 곡 사이 쉼은 다음 곡의 소개 길이에 따라 다르므로, 다음 곡을 고른 뒤 그 시작 시각을 정한다 (고를 때의 시각은 가장 짧은 쉼으로 어림)
+  function plan(candsAt, past, from, until, rnd, artistsOf, nextOn, voice, sayOf) {
     if (until <= from) return [];
-    const last = new Map();
-    let prev = [], prevEnd = null;
-    for (const [s, id, d] of past || []) { last.set(id, s); prev = artistsOf(id) || []; prevEnd = s + d; }
+    const last = new Map(), P = past || [];
+    let prev = [], pItem = null, pSince = null;
+    for (const [s, id] of P) { last.set(id, s); prev = artistsOf(id) || []; }
+    if (P.length) { pItem = P[P.length - 1]; pSince = sinceOf(P, P.length - 1); }
     const seen = (c) => (last.has(c.id) ? last.get(c.id) : -Infinity);
+    const LINK = REST_MAX + SLACK; // 앞 곡 끝에서 이보다 멀면 쉼이 아니다 (gapAfter)
     const out = [];
-    for (let t = from; ;) {
-      if (nextOn) t = nextOn(t);
+    for (;;) {
+      const pe = pItem ? pItem[0] + pItem[2] : null;
+      let t = from, linked = false;
+      if (pItem) { const t0 = pe + restParts(pItem[0], pItem[2], voice, pSince, null).rest; if (t0 >= from) { t = t0; linked = true; } }
+      if (nextOn) { const t2 = nextOn(t); if (t2 !== t) { t = t2; linked = false; } }
+      if (pItem && !linked && t - pe <= LINK) t = pe + LINK + 1; // 쉼으로 잘못 읽히지 않게 (안내 표시가 없는 틈)
       if (t >= until) break;
       const C = candsAt(t).filter((c) => c.d > 0);
       if (!C.length) break; // 이 시각에 맞는 곡이 없다 (F-23.11)
@@ -48,33 +59,54 @@ const Radio = (() => {
       let pick;
       if (pool.length) pick = pool[Math.floor(rnd() * pool.length) % pool.length];
       else { // 맞는 곡이 모두 1시간 안에 나왔다: 가장 오래전에 나온 곡 (가능하면 앞 곡과 다른 아티스트)
-        const ok = C.filter((c) => !clash(c)), P = ok.length ? ok : C;
-        pick = P.reduce((b, c) => (seen(c) < seen(b) ? c : b));
+        const ok = C.filter((c) => !clash(c)), Q = ok.length ? ok : C;
+        pick = Q.reduce((b, c) => (seen(c) < seen(b) ? c : b));
       }
-      out.push([t, pick.id, pick.d]);
-      last.set(pick.id, t); prev = pick.a;
-      const rest = restOf(t, pick.d, voice, sinceAfter(prevEnd, t));
-      prevEnd = t + pick.d;
-      t += pick.d + rest;
+      if (linked) t = pe + restParts(pItem[0], pItem[2], voice, pSince, sayOf ? sayOf(pick.id, pe) : null).rest;
+      const item = [Math.round(t), pick.id, Math.round(pick.d)]; // 정수 ms: 쉼 길이 끝자리에 안내 표시를 적으므로
+      out.push(item);
+      last.set(pick.id, item[0]); prev = pick.a;
+      pSince = pItem ? sinceAfter(pe, item[0]) : item[0]; pItem = item;
     }
     return out;
   }
   // t에 시작해 d 동안 도는 곡 뒤의 쉼과 안내 때 → { rest, chimeAt, introAt (곡 끝에서 몇 ms 뒤, 없으면 0) }
   //  안내 없음: 곡 -3초- 곡 / 소개: 곡 -2초- 소개 -2초- 곡 / 알림: 곡 -2초- 시각 -2초- 곡 / 둘 다: 곡 -2초- 시각 -1초- 소개 -2초- 곡
+  //  소개 자리는 say(읽을 문장)를 읽는 데 걸릴 시간 (speakMs). 쉼 길이 끝자리에 안내 표시(partsOf)
   //  정시 알림은 알림 자리(곡 끝 + PAD)가 since 뒤에 새 시간(00분)에 들어섰을 때만 넣는다 (F-23.13).
   //  59분이면 이번엔 없고 정각을 넘긴 다음 차례에, 그때가 1분이면 「3시 1분」이라고 읽는다 (hourText)
   //  since: 앞 곡 뒤 알림 자리 (그 앞은 앞 차례가 맡는다, sinceAfter). 없으면 이 곡 시작
   const hourOf = (t) => { const h = new Date(t); h.setMinutes(0, 0, 0); return +h; }; // t가 든 시간의 00분
   const sinceAfter = (prevEnd, t) => (prevEnd != null && t >= prevEnd && t - prevEnd <= REST_MAX + SLACK ? prevEnd + PAD : t);
   const sinceOf = (items, k) => { const p = items[k - 1]; return sinceAfter(p ? p[0] + p[2] : null, items[k][0]); };
-  function restParts(t, d, voice, since) {
+  function restParts(t, d, voice, since, say) {
     const v = voice || {}, end = t + d;
-    const plain = v.intro ? PAD + INTRO + PAD : GAP;
-    const chime = !!v.chime && hourOf(end + PAD) > (since == null ? t : since);
-    if (!chime) return { rest: plain, chimeAt: 0, introAt: v.intro ? PAD : 0 };
-    return v.intro ? { rest: REST_MAX, chimeAt: PAD, introAt: PAD + CHIME + MID } : { rest: PAD + CHIME + PAD, chimeAt: PAD, introAt: 0 };
+    const chime = !!v.chime && hourOf(end + PAD) > (since == null ? t : since), intro = !!v.intro;
+    if (!intro) return chime ? { rest: CHIME_REST, chimeAt: PAD, introAt: 0 } : { rest: GAP, chimeAt: 0, introAt: 0 };
+    const pre = PAD + (chime ? CHIME + MID : 0);
+    return { rest: Math.ceil((pre + speakMs(say || "") + PAD) / 10) * 10 + (chime ? 3 : 1), chimeAt: chime ? PAD : 0, introAt: pre };
   }
-  const restOf = (t, d, voice, since) => restParts(t, d, voice, since).rest;
+  // 쉼 길이 g(ms)에서 안내 때를 읽는다 (끝자리 표시). 지금 규칙의 쉼이 아니면(예전 편성) null
+  function partsOf(g) {
+    g = Math.round(g);
+    const f = g % 10;
+    if (f === 0) return g === GAP ? { chimeAt: 0, introAt: 0 } : null;
+    if (f === 2) return g === CHIME_REST ? { chimeAt: PAD, introAt: 0 } : null;
+    if (f !== 1 && f !== 3) return null;
+    const pre = PAD + (f === 3 ? CHIME + MID : 0), ms = g - f - pre - PAD;
+    return ms >= INTRO_MIN && ms <= INTRO_MAX + 10 ? { chimeAt: f === 3 ? PAD : 0, introAt: pre } : null;
+  }
+  // 소개 문장을 읽는 데 걸릴 시간 어림 (읽는 빠르기 RATE 기준): 한글 한 글자 SYL, 숫자 한 자 NUM, 영문 한 자 LAT, 「|」 쉼 PAUSE, 처음 LEAD
+  //  목소리마다 조금 다르다. 어림보다 늦게 끝나면 다음 곡 첫머리(서서히 커지는 동안)에 조금 겹친다
+  const SPEAK = { SYL: 250, NUM: 300, LAT: 90, SP: 60, PUNCT: 150, LEAD: 300 };
+  function speakMs(text) {
+    const s = String(text || "");
+    let ms = SPEAK.LEAD + (s.split("|").length - 1) * PAUSE;
+    for (const ch of s.replace(/\|/g, "")) {
+      ms += /[가-힣]/.test(ch) ? SPEAK.SYL : /[0-9]/.test(ch) ? SPEAK.NUM : /[A-Za-z]/.test(ch) ? SPEAK.LAT : /\s/.test(ch) ? SPEAK.SP : /[,.!?~·\-'"]/.test(ch) ? SPEAK.PUNCT : SPEAK.SYL;
+    }
+    return Math.min(INTRO_MAX, Math.max(INTRO_MIN, Math.ceil(ms / 10) * 10));
+  }
 
   // 방송 시간 { from: 시, to: 시 } (이 기기 시각 기준, to가 from보다 작으면 자정을 넘김, 같거나 없으면 24시간)
   // → t가 방송 시간이면 t, 아니면 다음 방송 시작 시각
@@ -153,7 +185,7 @@ const Radio = (() => {
 
   // 정시 알림·곡 소개 (F-23.13·14): k번째 곡 뒤 쉼에서 읽을 말과 때. 편성의 쉼 길이에서 읽어 내므로(설정이 아니라) 폰·PC가 늘 같다
   //  now: 시각 알림 (nowAt: 그 시각) / intro: 곡 소개 (introAt: 그 시각)
-  //  info(id): { title, artist } (모르면 null). 문장은 다음 곡 시작 시각으로 고른다
+  //  info(id): { title, artist } (모르면 null). 문장은 앞 곡이 끝난 시각으로 고른다 (편성을 짤 때 소개 길이를 미리 알도록)
   // m: 알리는 때의 분 (0이면 「3시입니다」, 아니면 「3시 1분입니다」)
   function hourText(h, m) {
     if (!m) return h === 0 ? "자정입니다" : h === 12 ? "정오입니다" : `${h < 12 ? "오전" : "오후"} ${h % 12}시입니다`;
@@ -171,16 +203,13 @@ const Radio = (() => {
     const s = x.artist ? INTROS[Math.floor(start / 1000) % INTROS.length] : "다음 곡은|{t}";
     return s.replace("{a}", x.artist || "").replace("{t}", speakTitle(x.title));
   }
-  // 쉼 길이가 안내 조합(알림·소개)마다 다르므로 k번째 곡 뒤 쉼 g와 같은 길이가 나오는 조합을 찾는다 (없으면 예전 규칙으로 짠 쉼)
-  const VOICES = [{}, { chime: true, intro: true }, { chime: true }, { intro: true }];
-  const restMatch = (items, k, g) => { const a = items[k], since = sinceOf(items, k); return VOICES.map((v) => restParts(a[0], a[2], v, since)).find((p) => Math.abs(p.rest - g) <= SLACK); };
   function cues(items, k, info) {
     const a = items[k], n = items[k + 1], out = { now: [], nowAt: 0, intro: [], introAt: 0 };
     const g = gapAfter(items, k); if (!a || !g) return out;
-    const p = restMatch(items, k, g); if (!p) return out;
+    const p = partsOf(g); if (!p) return out;
     const end = a[0] + a[2];
     if (p.chimeAt) { const c = new Date(end + p.chimeAt); out.now.push(hourText(c.getHours(), c.getMinutes())); out.nowAt = end + p.chimeAt; }
-    const s = p.introAt ? introText(n[0], info(n[1])) : "";
+    const s = p.introAt ? introText(end, info(n[1])) : "";
     if (s) { out.intro.push(s); out.introAt = end + p.introAt; }
     return out;
   }
@@ -196,7 +225,6 @@ const Radio = (() => {
     const t0 = Date.now(), poll = setInterval(() => { if (voice() || Date.now() - t0 > 1500) { clearInterval(poll); res(voice()); } }, 100);
   });
   const RATE = 0.8; // 읽는 빠르기 (1이 보통). 라디오 안내는 느긋하게 — 폰(PlaybackService)도 같은 값
-  const PAUSE = 200; // 문장 안 「|」 자리에서 쉬는 길이 — 폰도 같은 값
   let hushAt = 0, speaking = [], sayGen = 0; // 읽는 중인 문장: 붙잡아 두지 않으면 브라우저가 치워 끝 신호가 안 오기도 한다
   async function say(texts) {
     const v = await voiceReady();
@@ -276,17 +304,15 @@ const Radio = (() => {
       const I = r.items, i = Math.max(0, at(I, t));
       for (let k = i; k + 1 < I.length; k++) {
         const g = I[k + 1][0] - (I[k][0] + I[k][2]);
-        if (g >= 0 && g <= REST_MAX + SLACK && !restMatch(I, k, g)) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); break; }
+        if (g >= 0 && g <= REST_MAX + SLACK && !partsOf(g)) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); break; }
       }
     }
     const p = await prune(ch, r, t); if (p) r = p;
     for (let tries = 0; r.end < now() + AHEAD && tries < 3; tries++) {
       t = now();
       const c = channel(ch), voice = c && { chime: !!c.chime, intro: !!c.intro };
-      // 이어 붙일 첫 곡도 앞 곡 뒤 쉼(안내 자리)을 두고 시작한다 (r.end는 앞 곡이 끝나는 시각)
-      const last = r.items[r.items.length - 1], tail = last && last[0] + last[2] === r.end;
-      const start = Math.max(tail ? r.end + restOf(last[0], last[2], voice, sinceOf(r.items, r.items.length - 1)) : r.end, t);
-      const items = plan(candsAt(ch), r.items, start, t + AHEAD, Math.random, artistsOf, onAirFrom(c && c.hours), voice);
+      // 이어 붙일 첫 곡도 앞 곡 뒤 쉼(안내 자리)을 두고 시작한다 — plan이 마지막 곡(r.items) 뒤에 쉼을 둔다 (r.end는 앞 곡이 끝나는 시각)
+      const items = plan(candsAt(ch), r.items, Math.max(r.end, t), t + AHEAD, Math.random, artistsOf, onAirFrom(c && c.hours), voice, (id, at) => introText(at, info(id)));
       if (!items.length) break; // 조건에 맞는 곡이 없다 (F-23.11)
       await API.radioExtend(ch, r.end, items); // 다른 화면이 먼저 붙였으면 붙지 않는다 → 다시 읽어 그것을 쓴다
       r = await fetchAir(ch, t - DAY, t + AHEAD);
@@ -373,5 +399,5 @@ const Radio = (() => {
     return c ? c.id : null;
   }
 
-  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, INTRO, PAD, MID, REST_MAX, FADE, fadeGain, restOf, restParts, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
+  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
 })();

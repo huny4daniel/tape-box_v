@@ -214,7 +214,7 @@
       const id = this.currentId; const t = id && this.getTrack(id);
       if (!t) return;
       if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; Radio.hush(); } // 다른 곡을 열면 쉼(과 안내)은 끝
-      this._clearSays();
+      this._clearSays(); this._hushOver();
       this._silent = false;
       if (this._tail && this._tail.timer) this._endFade(); // 겹치는 중에 다른 곡으로 넘기면 앞 곡은 바로 멈춘다
       if (this.blocked) autoplay = false; // 폰과 끊긴 동안은 틀지 않는다 (F-14.4)
@@ -244,25 +244,28 @@
     pause() {
       if (this._silent) { this._silent = false; this.playing = false; this._state(); } // 조용한 채널을 끔
       if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; Radio.hush(); this.playing = false; this._state(); } // 쉬는 중에 멈춤
-      this._clearSays();
+      this._clearSays(); this._hushOver();
       const wasPaused = this.audio.paused;
       this._want = false; this._endFade(); this.audio.pause();
       // 곡을 받는 중(아직 소리 전)에 멈추면 브라우저가 pause 신호를 보내지 않는다 → 직접 멈춤으로 (듣는 중으로 남지 않게)
       if (wasPaused && this.playing) { this.playing = false; this._state(); }
     }
     // 라디오 쉼 (F-23): ms 뒤에 다음 곡(next) 또는 지금 곡(load해 둔 첫 곡)을 튼다. 그동안 소리는 없지만 듣는 중이다
-    // says: [[몇 ms 뒤, 읽을 말]] (정시 알림·곡 소개, 편성의 안내 자리). 곡은 ms 뒤 편성 시각 그대로 틀고, 그때 덜 읽었으면 끊는다
+    // says: [[몇 ms 뒤, 읽을 말]] (정시 알림·곡 소개, 편성의 안내 자리). 곡은 ms 뒤 편성 시각 그대로 틀고,
+    // 소개 자리는 읽는 시간을 어림한 것이라 조금 넘칠 수 있다 → 읽던 말은 곡 첫머리(서서히 커지는 동안)까지 이어 읽는다 (폰 RADIO_SAY_OVER)
     radioWait(ms, next, says) {
       clearTimeout(this._gapT); this._clearSays();
       this.playing = true; this._want = true; this._state();
       ms = Math.max(0, Math.min(Radio.REST_MAX + 1000, ms));
       this._sayTs = (says || []).filter(([at]) => at < ms).map(([at, texts]) => setTimeout(() => Radio.say(texts), Math.max(0, at)));
       this._gapT = setTimeout(() => {
-        this._gapT = 0; this._clearSays(); Radio.hush();
+        this._gapT = 0; this._clearSays();
         if (next) this.next(true); else this.play();
+        this._overT = setTimeout(() => { this._overT = 0; Radio.hush(); }, 3000); // 그사이 다른 곡을 틀거나 멈추면 바로 끊는다 (_hushOver)
       }, ms);
     }
     _clearSays() { (this._sayTs || []).forEach(clearTimeout); this._sayTs = []; }
+    _hushOver() { if (this._overT) { clearTimeout(this._overT); this._overT = 0; Radio.hush(); } } // 곡 첫머리까지 이어 읽던 안내
     // 폰과 끊겼다 (F-14.4): 받아 둔 데이터가 남아 있어도 멈추고, 곡을 받던 연결도 놓는다.
     // 브라우저는 한 곳에 동시에 여는 연결 수가 정해져 있어, 끊긴 연결을 붙잡고 있으면 다시 닿아도 요청이 밀린다.
     // 위치는 그대로 두므로 다시 틀면(play → _open) 끊긴 자리부터 받는다. 재생할 생각이었는지 돌려준다

@@ -66,10 +66,12 @@ public class PlaybackService extends MediaSessionService {
     private static final long RADIO_FADE = 5000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (js/radio.js FADE와 같음, F-23.20)
     private static final long RADIO_SLACK = 1500, RADIO_LOAD = 6 * 3600_000L;
     private static final long RADIO_GAP = 3000; // 안내 없이 곡과 곡 사이 쉼 (js/radio.js GAP과 같음, F-23)
-    // 안내 자리 (F-23.13·14, js/radio.js CHIME·INTRO와 같음): 곡 뒤 쉼이 GAP보다 이만큼 길면 그 안내를 읽는다
-    // 곡 -PAD- 시각 알림 -MID- 곡 소개 -PAD- 곡 (js/radio.js PAD·MID·REST_MAX와 같음)
-    private static final long RADIO_CHIME = 3500, RADIO_INTRO = 8000, RADIO_PAD = 2000, RADIO_MID = 1000, RADIO_SLACK_GAP = 500;
-    private static final long RADIO_REST_MAX = RADIO_PAD + RADIO_CHIME + RADIO_MID + RADIO_INTRO + RADIO_PAD, RADIO_MAX_GAP = RADIO_REST_MAX + RADIO_SLACK_GAP;
+    // 안내 자리 (F-23.13·14, js/radio.js와 같음): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개(문장 길이만큼) -PAD- 곡.
+    // 무엇을 읽을지는 쉼 길이(ms) 끝자리: 0 없음 / 1 소개 / 2 시각 / 3 둘 다 (js/radio.js partsOf)
+    private static final long RADIO_CHIME = 3500, RADIO_PAD = 2000, RADIO_MID = 1000, RADIO_SLACK_GAP = 500, RADIO_INTRO_MIN = 1500, RADIO_INTRO_MAX = 12000;
+    private static final long RADIO_CHIME_REST = RADIO_PAD + RADIO_CHIME + RADIO_PAD + 2;
+    private static final long RADIO_REST_MAX = RADIO_PAD + RADIO_CHIME + RADIO_MID + RADIO_INTRO_MAX + RADIO_PAD + 10, RADIO_MAX_GAP = RADIO_REST_MAX + RADIO_SLACK_GAP;
+    private static final long RADIO_SAY_OVER = 3000; // 소개가 어림보다 길면 다음 곡이 시작한 뒤에도 이만큼까지는 끝까지 읽는다 (곡은 서서히 커지는 중)
     private static final long RADIO_QUIET = 60_000; // 조용한 채널: 이만큼마다 편성을 다시 본다 (F-23.19)
     static final String RADIO_QUIET_ID = "radio:quiet"; // 조용한 채널의 소리 없는 항목 (화면은 곡이 없는 것으로 본다)
     private DefaultMediaSourceFactory radioSources;
@@ -356,7 +358,7 @@ public class PlaybackService extends MediaSessionService {
     // 「|」 자리에서 RADIO_PAUSE만큼 쉬고 읽는다 (js/radio.js INTROS와 같음)
     private static final String[] INTROS = {"다음 곡은|{a}의|{t}", "이어서|{a}의|{t} 듣겠습니다", "{a},|{t}", "이번에 들으실 곡은|{a}의|{t}입니다"};
     private static final long RADIO_PAUSE = 200;
-    /** 곡 소개 문장 (js/radio.js introText와 같음). 문장은 곡 시작 시각으로 골라 PC와 같은 말을 한다 */
+    /** 곡 소개 문장 (js/radio.js introText와 같음). 문장은 앞 곡이 끝난 시각(start)으로 골라 PC와 같은 말을 한다 */
     static String introText(long start, String title, String artist) {
         if (title == null || title.isEmpty()) title = "제목 없음";
         String a = artist == null ? "" : artist.split(",")[0].trim();
@@ -368,67 +370,45 @@ public class PlaybackService extends MediaSessionService {
         String s = t.replaceAll("\\([^)]*\\)|\\[[^\\]]*\\]|（[^）]*）|【[^】]*】", " ").replaceAll("\\s+", " ").trim();
         return s.isEmpty() ? t.trim() : s;
     }
-    /** t가 든 시간의 00분 (이 기기 시각) */
-    static long hourOf(long t) {
-        Calendar c = Calendar.getInstance(); c.setTimeInMillis(t);
-        c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
-        return c.getTimeInMillis();
-    }
-    /** 정시 알림을 따지는 시작점: 앞 곡 뒤 알림 자리 (앞 곡이 바로 앞에 없으면 이 곡 시작, js/radio.js sinceAfter와 같음). prevEnd < 0이면 앞 곡 없음 */
-    static long sinceAfter(long prevEnd, long start) {
-        return prevEnd >= 0 && start >= prevEnd && start - prevEnd <= RADIO_MAX_GAP ? prevEnd + RADIO_PAD : start;
-    }
-    /**
-     * start에 시작해 dur 동안 도는 곡 뒤의 {쉼, 알림 때, 소개 때} (때는 곡 끝에서 몇 ms 뒤, 없으면 0. js/radio.js restParts와 같은 규칙, F-23.13·14).
-     * 정시 알림은 알림 자리(곡 끝 + PAD)가 since 뒤에 새 시간(00분)에 들어섰을 때만 — 59분이면 다음 차례에
-     */
-    static long[] restParts(long start, long dur, boolean chime, boolean intro, long since) {
-        long end = start + dur, plain = intro ? RADIO_PAD + RADIO_INTRO + RADIO_PAD : RADIO_GAP;
-        boolean c = chime && hourOf(end + RADIO_PAD) > since;
-        if (!c) return new long[]{plain, 0, intro ? RADIO_PAD : 0};
-        return intro ? new long[]{RADIO_REST_MAX, RADIO_PAD, RADIO_PAD + RADIO_CHIME + RADIO_MID} : new long[]{RADIO_PAD + RADIO_CHIME + RADIO_PAD, RADIO_PAD, 0};
-    }
-
     /** 곡 뒤 쉼에서 읽을 것과 때 */
     static final class Cue { String chime, intro; long chimeAt, introAt; }
 
-    /** 쉼 길이가 안내 조합마다 다르므로 같은 길이가 나오는 조합을 찾는다 (js/radio.js cues와 같음). since: sinceAfter */
-    static Cue cue(long start, long dur, long gap, long since, long nextStart, String nextTitle, String nextArtist) {
+    /** 쉼 길이 gap(ms)의 끝자리로 읽을 안내와 때를 정한다 (js/radio.js partsOf·cues와 같음). 지금 규칙의 쉼이 아니면 빈 것. end: 앞 곡이 끝나는 시각 */
+    static Cue cue(long end, long gap, String nextTitle, String nextArtist) {
         Cue out = new Cue();
         if (gap <= 0 || gap > RADIO_MAX_GAP) return out;
-        boolean[][] voices = {{false, false}, {true, true}, {true, false}, {false, true}};
-        long end = start + dur;
-        for (boolean[] v : voices) {
-            long[] p = restParts(start, dur, v[0], v[1], since);
-            if (Math.abs(p[0] - gap) > RADIO_SLACK_GAP) continue;
-            if (p[1] > 0) {
-                Calendar c = Calendar.getInstance(); c.setTimeInMillis(end + p[1]);
-                out.chime = hourText(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)); out.chimeAt = end + p[1];
-            }
-            if (p[2] > 0) { out.intro = introText(nextStart, nextTitle, nextArtist); out.introAt = end + p[2]; }
-            break;
+        int f = (int) (gap % 10);
+        boolean chime, intro;
+        if (f == 2) { if (gap != RADIO_CHIME_REST) return out; chime = true; intro = false; }
+        else if (f == 1 || f == 3) {
+            chime = f == 3; intro = true;
+            long ms = gap - f - 2 * RADIO_PAD - (chime ? RADIO_CHIME + RADIO_MID : 0);
+            if (ms < RADIO_INTRO_MIN || ms > RADIO_INTRO_MAX + 10) return out;
+        } else return out;
+        if (chime) {
+            Calendar c = Calendar.getInstance(); c.setTimeInMillis(end + RADIO_PAD);
+            out.chime = hourText(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)); out.chimeAt = end + RADIO_PAD;
         }
+        if (intro) { out.intro = introText(end, nextTitle, nextArtist); out.introAt = end + RADIO_PAD + (chime ? RADIO_CHIME + RADIO_MID : 0); }
         return out;
     }
 
     private void scheduleCues(JSONArray r, long now) {
         final int gen = ++cueGen;
         final String ch = prefs.getString(K_RADIO, "");
-        long prevEnd = -1;
         for (int k = 0; k + 1 < r.length(); k++) {
             JSONArray a = r.optJSONArray(k), n = r.optJSONArray(k + 1);
-            if (a == null || n == null) { prevEnd = -1; continue; }
-            long st = a.optLong(0), du = a.optLong(2), ns = n.optLong(0), end = st + du, since = sinceAfter(prevEnd, st);
-            prevEnd = end;
+            if (a == null || n == null) continue;
+            long st = a.optLong(0), du = a.optLong(2), ns = n.optLong(0), end = st + du;
             if (ns < now) continue; // 이미 지나간 쉼
             if (end > now + RADIO_LOAD) break;
             Track t = App.get().library.get(n.optString(1));
-            Cue c = cue(st, du, ns - end, since, ns, t == null ? null : t.title, t == null ? null : t.artist);
-            if (c.chime != null && c.chimeAt >= now) cueAt(gen, ch, c.chimeAt, c.chime, ns);
-            if (c.intro != null && c.introAt >= now) cueAt(gen, ch, c.introAt, c.intro, ns);
+            Cue c = cue(end, ns - end, t == null ? null : t.title, t == null ? null : t.artist);
+            if (c.chime != null && c.chimeAt >= now) cueAt(gen, ch, c.chimeAt, c.chime, ns + RADIO_SAY_OVER);
+            if (c.intro != null && c.introAt >= now) cueAt(gen, ch, c.introAt, c.intro, ns + RADIO_SAY_OVER);
         }
     }
-    /** at에 text를 읽는다. 그사이 편성을 다시 넣었거나(gen) 채널이 바뀌었거나 멈췄으면 읽지 않는다. cutAt: 이때 다음 곡이 시작하니 덜 읽었으면 끊는다 */
+    /** at에 text를 읽는다. 그사이 편성을 다시 넣었거나(gen) 채널이 바뀌었거나 멈췄으면 읽지 않는다. cutAt: 이때까지 덜 읽었으면 끊는다 (다음 곡 시작 조금 뒤) */
     private void cueAt(int gen, String ch, long at, String text, long cutAt) {
         h.postDelayed(() -> {
             if (gen != cueGen || player == null || !radio() || !player.getPlayWhenReady() || !ch.equals(prefs.getString(K_RADIO, ""))) return;

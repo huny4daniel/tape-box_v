@@ -34,47 +34,36 @@ public class RadioOrderTest {
     // 안내 문장·읽을 것 (F-23.13·14): js/radio.js cues·introText와 같은 규칙 (tests/model_test.js F-23.13·14)
     private static long at(int h, int m) { Calendar c = Calendar.getInstance(); c.set(2026, 11, 1, h, m, 0); c.set(Calendar.MILLISECOND, 0); return c.getTimeInMillis(); }
 
-    @Test public void f23_13_chimeAfterHourWithMinute() {
-        // 2시 59분~3시 3분 곡: 곡 -2초- 「오후 3시 3분입니다」 -2초- 곡
-        long s = at(14, 59), d = 240_000, end = s + d;
-        long[] p = PlaybackService.restParts(s, d, true, false, s);
-        assertEquals(7500, p[0]); assertEquals(2000, p[1]);
-        PlaybackService.Cue c = PlaybackService.cue(s, d, p[0], s, end + p[0], "곡", "가수");
+    @Test public void f23_13_chimeByGapMark() {
+        // 쉼 끝자리 2 = 시각 알림: 곡 -2초- 「오후 3시 3분입니다」 -2초- 곡 (js/radio.js에서 짠 편성)
+        long end = at(15, 3);
+        PlaybackService.Cue c = PlaybackService.cue(end, 7502, "곡", "가수");
         assertEquals("오후 3시 3분입니다", c.chime); assertEquals(end + 2000, c.chimeAt); assertNull(c.intro);
-        // 2시 59분 50초에 끝남: 알림 자리가 59분 → 이번엔 없음 (곡 -3초- 곡)
-        long s2 = at(15, 0) - 10_000 - 180_000;
-        assertEquals(3000, PlaybackService.restParts(s2, 180_000, true, false, s2)[0]);
-        // 다음 곡(2시 59분 53초~3시 2분 53초) 뒤에는 알림: 앞 곡 알림 자리 뒤에 3시가 지났다
-        long e2 = s2 + 180_000, s3 = e2 + 3000, since = PlaybackService.sinceAfter(e2, s3);
-        long[] p3 = PlaybackService.restParts(s3, 180_000, true, false, since);
-        assertEquals(7500, p3[0]);
-        assertEquals("오후 3시 2분입니다", PlaybackService.cue(s3, 180_000, 7500, since, 0, "곡", "가수").chime);
-        // 정각이 없으면 쉼만
-        assertEquals(3000, PlaybackService.restParts(at(14, 10), 180_000, true, false, at(14, 10))[0]);
-        assertNull(PlaybackService.cue(at(14, 10), 180_000, 3000, at(14, 10), 0, "곡", "가수").chime);
+        // 끝자리 0이면 쉼만, 예전 규칙의 쉼(7500)도 읽지 않는다
+        assertNull(PlaybackService.cue(end, 3000, "곡", "가수").chime);
+        assertNull(PlaybackService.cue(end, 7500, "곡", "가수").chime);
         // 알리는 때가 00분이면 분 없이
-        long z = at(23, 57) - 2000;
-        assertEquals("자정입니다", PlaybackService.cue(z, 180_000, 7500, z, 0, "곡", "").chime);
+        assertEquals("자정입니다", PlaybackService.cue(at(23, 59) + 58_000, 7502, "곡", "").chime);
         assertEquals("오후 3시 1분입니다", PlaybackService.hourText(15, 1));
         assertEquals("오전 12시 4분입니다", PlaybackService.hourText(0, 4));
     }
 
     @Test public void f23_14_introSameAsScreen() {
-        long s = at(14, 0), d = 180_000, end = s + d, ns = end + 12_000; // 곡 -2초- 소개 8초 -2초- 곡
-        PlaybackService.Cue c = PlaybackService.cue(s, d, 12_000, s, ns, "스물셋", "아이유, 다른 가수");
+        long end = at(14, 3), gap = 2000 + 4830 + 2000 + 1; // 끝자리 1 = 소개, 소개 자리 4.83초
+        PlaybackService.Cue c = PlaybackService.cue(end, gap, "스물셋", "아이유, 다른 가수");
         assertNull(c.chime);
         String[] intros = {"다음 곡은|아이유의|스물셋", "이어서|아이유의|스물셋 듣겠습니다", "아이유,|스물셋", "이번에 들으실 곡은|아이유의|스물셋입니다"};
-        assertEquals(intros[(int) ((ns / 1000) % 4)], c.intro); assertEquals(end + 2000, c.introAt);
-        assertEquals("다음 곡은|스물셋", PlaybackService.introText(ns, "스물셋", ""));
+        assertEquals(intros[(int) ((end / 1000) % 4)], c.intro); assertEquals(end + 2000, c.introAt); // 문장은 앞 곡 끝 시각으로
+        assertEquals("다음 곡은|스물셋", PlaybackService.introText(end, "스물셋", ""));
         assertEquals("봄날", PlaybackService.speakTitle("봄날 (Spring Day) [Live]"));
         assertEquals("사랑 다시", PlaybackService.speakTitle("사랑（Remix）다시"));
         assertEquals("(Intro)", PlaybackService.speakTitle("(Intro)"));
-        // 둘 다: 곡 -2초- 시각 -1초- 소개 -2초- 곡
-        long s2 = at(14, 58);
-        long[] both = PlaybackService.restParts(s2, d, true, true, s2);
-        assertEquals(16_500, both[0]); assertEquals(2000, both[1]); assertEquals(6500, both[2]);
-        PlaybackService.Cue cb = PlaybackService.cue(s2, d, both[0], s2, s2 + d + both[0], "스물셋", "아이유");
-        assertEquals("오후 3시 1분입니다", cb.chime); assertEquals(s2 + d + 6500, cb.introAt);
+        // 끝자리 3 = 둘 다: 곡 -2초- 시각 -1초- 소개 -2초- 곡
+        long e2 = at(15, 1);
+        PlaybackService.Cue cb = PlaybackService.cue(e2, 2000 + 3500 + 1000 + 5000 + 2000 + 3, "스물셋", "아이유");
+        assertEquals("오후 3시 1분입니다", cb.chime); assertEquals(e2 + 2000, cb.chimeAt); assertEquals(e2 + 6500, cb.introAt);
+        // 소개 자리가 너무 짧거나 긴 쉼은 지금 규칙이 아니다
+        assertNull(PlaybackService.cue(end, 2000 + 500 + 2000 + 1, "곡", "가수").intro);
     }
 
     @Test public void f23_20_fadeSameAsScreen() {
