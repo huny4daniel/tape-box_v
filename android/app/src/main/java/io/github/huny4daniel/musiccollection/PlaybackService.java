@@ -279,6 +279,32 @@ public class PlaybackService extends MediaSessionService {
         }
     }
 
+    private boolean radioSoft; // 채널 설정을 고쳤다: 지금 곡이 끝나 무음(곡 뒤 쉼)에 들어서면 새 편성으로 갈아 넣는다 (F-23.5)
+
+    /**
+     * 화면이 듣는 채널의 설정을 고쳐 지금 곡 뒤 편성을 다시 짰다. 지금 곡은 그대로 두고(다시 넣으면 끊긴다) 예전 안내 예약만 지운 뒤,
+     * 곡이 끝나 무음에 들어서면 그때 새 편성으로 다시 넣는다 (들리는 끊김 없음). 멈춰 있으면 다음에 틀 때 새 편성을 읽는다
+     */
+    static void radioEdited(String ch) {
+        PlaybackService s = self;
+        if (s == null || ch == null) return;
+        s.h.post(() -> {
+            if (s.player == null || !s.radio() || !ch.equals(s.prefs.getString(K_RADIO, ""))) return;
+            s.cueGen++; // 예전 편성으로 걸어 둔 안내는 읽지 않는다
+            if (!s.player.getPlayWhenReady()) return;
+            s.radioSoft = true;
+            s.h.removeCallbacks(s.xfTick); s.h.post(s.xfTick);
+        });
+    }
+    /** radioSoft일 때: 지금 항목이 곡 뒤 무음(또는 조용한 항목)에 들어섰으면 새 편성으로 */
+    private void radioSoftStep() {
+        if (!radioSoft) return;
+        if (!radio()) { radioSoft = false; return; }
+        int i = player.getCurrentMediaItemIndex();
+        boolean quiet = i >= 0 && i < air.size() && air.get(i).length < 3;
+        if (quiet || i < 0 || i >= air.size() || player.getCurrentPosition() >= air.get(i)[2]) { radioSoft = false; radioSync(true); }
+    }
+
     /** 화면에서 채널을 틀었다 (편성은 화면이 미리 짜 둠) → 지금 방송 지점으로 */
     static void radioKick() {
         PlaybackService s = self;
@@ -542,6 +568,7 @@ public class PlaybackService extends MediaSessionService {
             if (player == null) return;
             stepFade();
             radioFade();
+            radioSoftStep();
             try { maybeCrossfade(); } catch (Exception e) { dropTail(); }
             if (player.isPlaying() || fadeStart >= 0) h.postDelayed(this, 100);
         }

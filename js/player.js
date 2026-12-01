@@ -667,7 +667,7 @@
         this.emit("queue"); this.emit("state", {});
         return true;
       }
-      this._radioAir = lv.items;
+      this._radioAir = lv.items; this._radioKey = Radio.planKey(c);
       this.local.radio = true;
       // 곡이 끝나면 다음 곡 편성 시각까지 쉰다 (편성의 쉼 그대로)
       this.local.radioGap = () => { const A = this._radioAir, n = A && A[this.local.index + 1]; return n ? n[0] - Radio.now() : Radio.GAP; };
@@ -685,7 +685,10 @@
     // (곡 길이 정보가 실제와 조금 달라 쌓이는 어긋남, 끊김·느린 받기로 밀린 것). 폰은 재생 서비스가 같은 일을 한다
     _radioCheck() {
       const ch = this.radio, L = this.local, A = this._radioAir;
-      if (!ch || this.native || this.eng !== L || !L.playing || !A || this._radioBusy || this._radioWait || L._gapT) return;
+      if (!ch || this.native || this.eng !== L || !L.playing || !A || this._radioBusy || this._radioWait) return;
+      // 다른 화면(또는 이 화면)에서 채널 설정을 고쳤다: 지금 곡은 그대로, 다음 곡부터 새 편성 (F-23.5)
+      if (this._radioKey != null && Radio.planKey(Radio.channel(ch)) !== this._radioKey) { this.radioSoft(ch); return; }
+      if (L._gapT) return;
       if (L._silent) { // 조용한 채널: 방송이 시작됐거나 맞는 곡이 생겼으면 그때부터 들린다 (F-23.19)
         this._radioBusy = true;
         Radio.live(ch).then((lv) => { if (lv && this.radio === ch && L._silent) return this.playRadio(ch, true); }).catch(() => {}).finally(() => { this._radioBusy = false; });
@@ -695,6 +698,30 @@
       if (a && a[1] === L.currentId && A.length - i > 2 && t - a[0] >= 0 && t - a[0] < a[2] && Math.abs(L.pos - (t - a[0])) <= 1500) return;
       this._radioBusy = true;
       this.playRadio(ch, true).then((ok) => { if (!ok) L.pause(); }).catch(() => {}).finally(() => { this._radioBusy = false; });
+    }
+    // 채널 설정을 고친 뒤 (F-23.5): 듣던 곡은 다시 열지 않고(끊김·페이드 없이) 그 뒤 순서만 새 편성으로 바꾼다.
+    // 곡 뒤 쉬는 중이면 새 편성의 다음 곡 시각으로 다시 기다린다. 지금 곡이 편성에 없으면(지워짐 등) 지금 방송 지점으로 다시 맞춘다
+    async radioSoft(ch) {
+      const L = this.local;
+      if (this.radio !== ch || this.native || this.eng !== L || this._radioBusy) return false;
+      this._radioBusy = true;
+      try {
+        const c = Radio.channel(ch), key = Radio.planKey(c);
+        const items = await Radio.ensure(ch), t = Radio.now(), i = Radio.at(items, t);
+        if (this.radio !== ch || this.eng !== L) return false;
+        this._radioKey = key;
+        if (i < 0 || items[i][1] !== L.currentId) { this._radioBusy = false; return this.playRadio(ch, true); }
+        const A = items.slice(i);
+        this._radioAir = A; L.queue = A.map((x) => x[1]); L.index = 0;
+        if (L._gapT && A[1]) { // 쉬는 중: 새 쉼(안내)과 다음 곡 시각으로
+          const q = Radio.cues(A, 0, Radio.info), says = [];
+          if (q.now.length && q.nowAt >= t) says.push([q.nowAt - t, q.now]);
+          if (q.intro.length && q.introAt >= t) says.push([q.introAt - t, q.intro]);
+          Radio.hush(); L.radioWait(A[1][0] - t, true, says);
+        }
+        this.emit("queue");
+        return true;
+      } finally { this._radioBusy = false; }
     }
     // 번호 순서의 다음(1)·이전(-1) 채널로 (방송 시간이 아닌 채널도 건너뛰지 않는다, F-23.15). 다른 채널이 없으면 false
     async radioStep(dir) {

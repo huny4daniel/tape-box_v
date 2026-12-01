@@ -264,6 +264,7 @@ public class WebServer extends NanoHTTPD {
                     return json(Response.Status.OK, new JSONObject().put("ok", done).put("end", app.db.radioEnd(ch)).toString());
                 }
                 if (arg.equals("cut")) { app.db.radioCut(ch, b.getLong("from")); return ok(); }
+                if (arg.equals("edited")) { PlaybackService.radioEdited(ch); return ok(); } // 채널 설정을 고쳐 다시 짰다 (F-23.5)
                 break;
             }
             case "history": // 히스토리 상자: 달마다 가장 많이 들은 30곡

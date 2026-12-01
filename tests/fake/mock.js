@@ -100,6 +100,7 @@
     radio: (ch, from, to) => { const A = air[ch] || []; return ok({ end: A.length ? A[A.length - 1][0] + A[A.length - 1][2] : 0, items: A.filter(([s, , d]) => s + d > from && s < to), now: Date.now() }); },
     radioExtend: (ch, after, items) => { const A = air[ch] || (air[ch] = []), end = A.length ? A[A.length - 1][0] + A[A.length - 1][2] : 0; if (end !== after) return ok({ ok: false, end }); A.push(...items); return ok({ ok: true }); },
     radioCut: (ch, from) => { air[ch] = (air[ch] || []).filter(([s]) => s < from); return ok({ ok: true }); },
+    radioEdited: (ch) => { (window.__radioEdited = window.__radioEdited || []).push(ch); return ok({ ok: true }); },
     resetRecords: () => ok({ ok: true }),
     syncFiles: () => ok({ changed: false }),
     prefs: () => ok(JSON.parse(JSON.stringify(prefs))),

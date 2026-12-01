@@ -609,7 +609,8 @@ function radioModal(id) {
       return;
     }
     Radio.update(id, Object.assign({ no: no || edit.no, name, rule, hours, slots: sl }, voice)).then((replan) => {
-      if (replan && P.radio === id && P.playing) P.playRadio(id); // 지금 곡은 그대로, 다음 곡부터 새 편성
+      // 이 화면이 소리를 내고 있으면 지금 곡은 그대로, 다음 곡부터 새 편성 (폰 재생 서비스·다른 화면은 알림·설정 비교로 따라온다)
+      if (replan && P.radio === id) P.radioSoft(id);
       rerender(); toast(replan ? "채널을 고쳤어요. 지금 곡 다음부터 새 조건으로 나와요" : "채널을 고쳤어요");
     }).catch((err) => toast("채널을 고치지 못했어요: " + err.message));
   });

@@ -370,18 +370,24 @@ const Radio = (() => {
     return id;
   }
 
-  // 채널 고치기 (F-23.5). 조건·방송 시간이 바뀌면 지금 곡은 끝까지 두고 그다음 편성을 지운다 → 다음에 볼 때 새 조건으로 이어 짠다 (F-23.10)
+  // 편성에 영향을 주는 채널 설정 (조건·방송 시간·시간대별 조건·안내). 안내를 켜고 끄면 쉼 길이가 바뀌므로 함께 본다
+  const planKey = (x) => (x ? JSON.stringify([x.rule, x.hours || null, x.slots || null, !!x.chime, !!x.intro]) : "");
+
+  // 채널 고치기 (F-23.5). 조건·방송 시간·안내가 바뀌면 지금 곡은 끝까지 두고 그다음 편성을 지워 바로 새 설정으로 다시 짠다 (지금 곡 뒤 쉼·안내도 새로).
+  // 듣는 기기는 지금 곡을 그대로 두고 다음 곡부터 새 편성을 쓴다: 폰 재생 서비스는 알림(radioEdited)을 받아 곡이 끝난 무음에서 갈아 넣고,
+  // PC는 설정이 바뀐 것을 보고(Player._radioCheck) 지금 곡 뒤 순서만 바꾼다 (F-23.5)
   async function update(id, patch) {
     const c = channel(id); if (!c) return false;
     const next = Object.assign({}, c, patch); delete next.id;
     if ("hours" in patch && !patch.hours) delete next.hours; // 24시간 방송으로 바꿈
     if ("slots" in patch && !patch.slots) delete next.slots; // 시간대별 조건을 모두 없앰
-    const key = (x) => JSON.stringify([x.rule, x.hours || null, x.slots || null, !!x.chime, !!x.intro]); // 안내를 켜고 끄면 쉼 길이가 바뀌므로 다시 짠다
-    const replan = key(c) !== key(next);
+    const replan = planKey(c) !== planKey(next);
     Prefs.set({ radioCh: { [id]: next } });
     if (replan) {
       const t = now(), r = await fetchAir(id, t - DAY, t + AHEAD), i = at(r.items, t);
       await API.radioCut(id, i < 0 ? t : r.items[i][0] + r.items[i][2]);
+      await ensure(id); // 듣는 기기가 갈아 넣을 때 새 편성이 있게 바로 짠다
+      await API.radioEdited(id).catch(() => {}); // 예전 폰 앱엔 없다 → 그 폰은 대기열이 바닥날 때 새 편성으로
     }
     return replan;
   }
@@ -399,5 +405,5 @@ const Radio = (() => {
     return c ? c.id : null;
   }
 
-  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step };
+  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, create, update, remove, step, planKey };
 })();

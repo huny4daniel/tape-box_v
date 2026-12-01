@@ -435,6 +435,31 @@ def main():
             check("F-23.7 라디오는 최근 들은 테이프에 넣지 않음", rn["noRecent"], str(rn))
             check("F-23.10 조건을 고치면 지금 곡 다음부터 다시 짬, 이름만은 그대로", rn["renameNoCut"] and rn["recut"], str(rn))
             check("F-23.5 고치기: 다른 채널 번호로는 못 바꿈, 듣던 채널 지우면 라디오 끝", rn["editNo"] == "6" and rn["nameMax"] == 10 and rn["noOpts"] and rn["exChip"] and rn["exclude"] and rn["noInst"] and rn["editDupBlocked"] and rn["delArmed"] and rn["deleted"], str(rn))
+            # F-23.5 듣는 중에 채널 설정을 고치면 지금 곡은 다시 열지 않고(끊김 없이) 다음 곡부터 새 편성 — 이 화면에서 고칠 때·다른 화면에서 고칠 때
+            rs = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
+              window.__radioEdited = [];
+              const id = Radio.create("고칠 채널", {}, null);
+              await P.playRadio(id); await wait(600);
+              const L = P.local, cur = L.currentId, src = L.audio.src; let loads = 0;
+              const on = () => loads++; L.audio.addEventListener("loadstart", on);
+              const gap0 = () => { const A = P._radioAir; return A[1][0] - (A[0][0] + A[0][2]); };
+              // 이 화면에서: 곡 소개를 켬 → 지금 곡 뒤 쉼이 소개 자리로, 듣던 곡은 그대로
+              await Radio.update(id, { intro: true }); await P.radioSoft(id); await wait(300);
+              const p1 = Radio.partsOf(gap0());
+              r.keep = L.currentId === cur && L.audio.src === src && loads === 0 && P.playing && P.radio === id;
+              r.next = P._radioAir[0][1] === cur && L.queue[1] === P._radioAir[1][1] && !!p1 && p1.introAt > 0;
+              r.told = window.__radioEdited.includes(id);
+              // 다른 화면에서 고침(설정만 바뀌어 들어옴): 어긋남 맞추기가 알아채고 다음 곡부터
+              await Radio.update(id, { intro: false }); P._radioCheck(); await wait(500);
+              const p2 = Radio.partsOf(gap0());
+              r.other = L.currentId === cur && L.audio.src === src && loads === 0 && P.playing && !!p2 && p2.introAt === 0 && gap0() === Radio.GAP;
+              L.audio.removeEventListener("loadstart", on);
+              P.pause(); await Radio.remove(id); await wait(100);
+              return r;
+            }""")
+            check("F-23.5 듣는 중 채널을 고치면 지금 곡은 그대로(다시 열지 않음), 다음 곡부터 새 편성·안내, 재생 서비스에 알림", rs["keep"] and rs["next"] and rs["told"], str(rs))
+            check("F-23.5 다른 화면에서 고친 것도 듣던 곡은 그대로 두고 다음 곡부터", rs["other"], str(rs))
             # F-23.11 맞는 곡이 없는 채널, F-23.10 지금 곡 파일이 없어지면 바로 다음 곡
             rx = pg.evaluate("""async () => {
               const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};

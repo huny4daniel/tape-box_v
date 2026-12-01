@@ -36,6 +36,7 @@
     radio: (ch, from, to) => req("GET", `/api/radio?ch=${encodeURIComponent(ch)}&from=${from}&to=${to}`),
     radioExtend: (ch, after, items) => req("POST", "/api/radio/extend", { ch, after, items }),
     radioCut: (ch, from) => req("POST", "/api/radio/cut", { ch, from }),
+    radioEdited: (ch) => req("POST", "/api/radio/edited", { ch }), // 채널 설정을 고쳐 지금 곡 뒤 편성을 다시 짰다 (재생 서비스가 다음 곡부터 갈아 넣음)
     hours: () => req("GET", "/api/hours"), // 시간대 컬렉션: { 곡 id: [0시…23시에 들은 횟수] }
     syncFiles: () => req("POST", "/api/sync-files"), // 테이프 저장 폴더에서 밖에서 고친 파일을 반영 → { changed }
     importPlaylist: (name, data) => req("POST", "/api/import-playlist", { name, data }), // PC에서 고른 재생목록 파일(base64) → { ok, id, name, count, saved } | { ok:false, error }
