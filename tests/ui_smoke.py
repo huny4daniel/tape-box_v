@@ -579,7 +579,7 @@ def main():
               Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
               return r;
             }""")
-            check("F-23.21 시간대로 방송 시간·F-23.5 소수 번호", ra["tabs"] == "기본,아침,밤" and ra["text"] == "아침 · 밤" and ra["tab"] == "12.5|아침 · 밤" and ra["plateView"] == "12.5" and all(v for k, v in ra.items() if k not in ("tabs", "text", "tab", "plateView")), str(ra))
+            check("F-23.21 시간대로 방송 시간·F-23.5 소수 번호", ra["tabs"] == "기본,아침,밤" and ra["text"] == "06:00 ~ 09:00 · 21:00 ~ 24:00" and ra["tab"] == "12.5|06:00 ~ 09:00 · 21:00 ~ 24:00" and ra["plateView"] == "12.5" and all(v for k, v in ra.items() if k not in ("tabs", "text", "tab", "plateView")), str(ra))
             # F-05.5 아티스트·키워드 여러 개 (적고 Enter → 칩, Enter로 창이 저장되지 않음), F-05.6 장르 칩은 지금 조건에 있는 장르만
             arts = pg.evaluate("() => { const m = new Map(); L.tracks.forEach((t) => { const a = String(t.artist || '').split(',')[0].trim(); if (a && a !== UNKNOWN_ARTIST) m.set(a, (m.get(a) || 0) + 1); }); return [...m.keys()].slice(0, 2); }")
             pg.evaluate("() => ruleModal(null, {})"); pg.wait_for_timeout(150)

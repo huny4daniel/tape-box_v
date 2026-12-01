@@ -750,8 +750,9 @@ test("F-23.21 시간대로 방송 시간: 고른 시간대(떨어져도)에만 �
   assert.equal(on(at(31, 23, 59)), at(31, 23, 59)); // 밤 끝자락
   assert.equal(on(at(31, 2, 0)), at(31, 6, 0)); // 새벽 → 6시
   assert.deepEqual([...R.partsOnAir(H)], ["morning", "night"]);
-  assert.equal(R.hoursText(H), "아침 · 밤");
-  assert.equal(R.hoursText({ parts: ["night", "dawn"] }), "새벽 · 밤"); // 시간대 순서로
+  assert.equal(R.hoursText(H), "06:00 ~ 09:00 · 21:00 ~ 24:00"); // 시간대로 정해도 시각으로
+  assert.equal(R.hoursText({ parts: ["night", "dawn"] }), "21:00 ~ 06:00"); // 자정을 넘어 붙은 시간대는 한 덩어리
+  assert.equal(R.hoursText({ parts: ["dawn", "forenoon", "day"] }), "00:00 ~ 06:00 · 09:00 ~ 17:00");
   assert.equal(R.hoursText({ parts: ["dawn", "morning", "forenoon", "day", "evening", "night"] }), "00:00 ~ 24:00"); // 모두 고르면 24시간
   assert.equal(R.hoursText({ from: 18, to: 2 }), "18:00 ~ 02:00");
   assert.equal(R.airHours({ parts: [] }), null);

@@ -371,10 +371,19 @@ const Radio = (() => {
 
   // 채널을 한눈에: 방송 시간 「18:00 ~ 02:00」·「00:00 ~ 24:00」(하루 종일), 장르 조건 「록/메탈 · 재즈」 (장르를 걸지 않았으면 「모든 장르」)
   const hh = (n) => String(n).padStart(2, "0") + ":00";
-  // 시간대로 정한 방송 시간은 「아침 · 밤」 (F-23.21)
-  const hoursText = (h) => !airHours(h) ? "00:00 ~ 24:00"
-    : Array.isArray(h.parts) ? Daypart.CODES.filter((k) => h.parts.includes(k)).map((k) => Daypart.INFO[k].label).join(" · ")
-    : `${hh(+h.from)} ~ ${hh(+h.to)}`;
+  // 시간대로 정한 것도 시각으로 (붙은 시간대는 한 덩어리, 밤·새벽처럼 자정을 넘는 것도 이어서): 「06:00 ~ 09:00 · 21:00 ~ 24:00」
+  const hoursText = (h) => {
+    const on = airHours(h);
+    if (!on) return "00:00 ~ 24:00";
+    if (!Array.isArray(h.parts)) return `${hh(+h.from)} ~ ${hh(+h.to)}`;
+    const out = [];
+    for (let s = 0; s < 24; s++) {
+      if (!on[s] || on[(s + 23) % 24]) continue; // 덩어리의 첫 시각만
+      let e = s; while (on[(e + 1) % 24]) e++;
+      out.push(`${hh(s)} ~ ${hh(e + 1 > 24 ? (e + 1) % 24 : e + 1)}`);
+    }
+    return out.join(" · ");
+  };
   const genreText = (c) => { const g = (c.rule && c.rule.genres) || []; return g.length ? g.join(" · ") : c.rule && c.rule.ost ? "OST" : "모든 장르"; };
   // 번호판 색(색상환 각도 0~359): 채널을 만들 때 무작위로 정해 두고, 그 전에 만든 채널은 id로 늘 같은 색
   const hue = (c) => { if (c && c.hue >= 0) return c.hue; let h = 0; for (const ch of String((c && c.id) || "")) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
