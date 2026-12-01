@@ -33,6 +33,10 @@ public class App extends Application {
     @Override public void onCreate() {
         super.onCreate();
         instance = this;
+        // 앱이 새로 켜지면 라디오는 꺼진 채로: 지난번 채널을 골라 두지 않고, 라디오 편성으로 채웠던 대기열도 되살리지 않는다
+        android.content.SharedPreferences pb = getSharedPreferences("playback", MODE_PRIVATE);
+        if (!pb.getString(PlaybackService.K_RADIO, "").isEmpty())
+            pb.edit().putString(PlaybackService.K_RADIO, "").remove("ids").remove("index").remove("pos").commit();
         db = new Db(this);
         library = new Library(this, db);
         art = new ArtCache(this, library);

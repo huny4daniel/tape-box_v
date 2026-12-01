@@ -236,7 +236,10 @@
       if (this._silent) { this._silent = false; this.playing = false; this._state(); } // 조용한 채널을 끔
       if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; Radio.hush(); this.playing = false; this._state(); } // 쉬는 중에 멈춤
       clearTimeout(this._sayT); this._sayT = 0;
+      const wasPaused = this.audio.paused;
       this._want = false; this._endFade(); this.audio.pause();
+      // 곡을 받는 중(아직 소리 전)에 멈추면 브라우저가 pause 신호를 보내지 않는다 → 직접 멈춤으로 (듣는 중으로 남지 않게)
+      if (wasPaused && this.playing) { this.playing = false; this._state(); }
     }
     // 라디오 쉼 (F-23): ms 뒤에 다음 곡(next) 또는 지금 곡(load해 둔 첫 곡)을 튼다. 그동안 소리는 없지만 듣는 중이다
     // say: sayIn ms 뒤에 읽을 말 (곡 소개, 편성의 안내 자리). 곡은 ms 뒤 편성 시각 그대로 틀고, 그때 덜 읽었으면 끊는다
@@ -629,12 +632,14 @@
     // 듣는 채널 id (라디오가 아니면 null). 어디서 재생 중(context)으로 다른 기기에도 알려진다
     get radio() { return this.context && this.context.type === "radio" ? this.context.id : null; }
     // 채널을 튼다: 흐르고 있는 편성의 지금 곡을 그 지점부터. 멈췄다 다시 틀 때도 이것으로 (그동안 흐른 만큼 건너뜀, F-23.2)
-    async playRadio(ch) {
+    // auto: 듣는 중 저절로 다시 맞추는 것(_radioCheck). 편성을 읽는 사이 사람이 멈췄으면 다시 켜지 않는다
+    async playRadio(ch, auto) {
       const c = Radio.channel(ch); if (!c) return false;
       const tok = this._radioTok = (this._radioTok || 0) + 1;
       this._radioWait = tok; // 편성을 기다리는 동안은 어긋남 맞추기(_radioCheck)가 예전 채널을 다시 틀지 않게
       const lv = await Radio.live(ch).finally(() => { if (this._radioWait === tok) this._radioWait = 0; }); // 편성이 비어 있으면 여기서 이어 짠다
       if (tok !== this._radioTok) return false; // 기다리는 사이 다른 곡·테이프·채널을 틀었다 → 늦게 온 편성으로 라디오를 다시 켜지 않는다
+      if (auto && !this.playing) return true; // 맞추려던 사이 멈췄다
       this.context = { type: "radio", id: ch, name: c.name };
       this.shuffle = false; this.original = null; this._tellShuffle();
       if (this.native) { this.local.radioPlay(ch); this.emit("queue"); return true; } // 조용한 채널도 재생 서비스가 소리 없이 켜 둔다
@@ -666,13 +671,13 @@
       if (!ch || this.native || this.eng !== L || !L.playing || !A || this._radioBusy || this._radioWait || L._gapT) return;
       if (L._silent) { // 조용한 채널: 방송이 시작됐거나 맞는 곡이 생겼으면 그때부터 들린다 (F-23.19)
         this._radioBusy = true;
-        Radio.live(ch).then((lv) => { if (lv && this.radio === ch && L._silent) return this.playRadio(ch); }).catch(() => {}).finally(() => { this._radioBusy = false; });
+        Radio.live(ch).then((lv) => { if (lv && this.radio === ch && L._silent) return this.playRadio(ch, true); }).catch(() => {}).finally(() => { this._radioBusy = false; });
         return;
       }
       const i = L.index, a = A[i], t = Radio.now();
       if (a && a[1] === L.currentId && A.length - i > 2 && t - a[0] >= 0 && t - a[0] < a[2] && Math.abs(L.pos - (t - a[0])) <= 1500) return;
       this._radioBusy = true;
-      this.playRadio(ch).then((ok) => { if (!ok) L.pause(); }).catch(() => {}).finally(() => { this._radioBusy = false; });
+      this.playRadio(ch, true).then((ok) => { if (!ok) L.pause(); }).catch(() => {}).finally(() => { this._radioBusy = false; });
     }
     // 번호 순서의 다음(1)·이전(-1) 채널로 (방송 시간이 아닌 채널도 건너뛰지 않는다, F-23.15). 다른 채널이 없으면 false
     async radioStep(dir) {
@@ -797,7 +802,11 @@
     _restore() {
       if (this.native) {
         const s = this.local.restore();
-        try { const extra = JSON.parse(localStorage.getItem("mc.native.ctx") || "null"); if (extra) { this.context = extra.c; this.shuffle = !!extra.s; this.original = extra.o; } } catch (e) {}
+        try {
+          const extra = JSON.parse(localStorage.getItem("mc.native.ctx") || "null");
+          // 재생 서비스가 라디오를 맡고 있지 않으면(앱을 끄고 새로 켬) 지난번 라디오를 골라 두지 않는다
+          if (extra && !(extra.c && extra.c.type === "radio" && !(s && s.radio))) { this.context = extra.c; this.shuffle = !!extra.s; this.original = extra.o; }
+        } catch (e) {}
         this._adoptShuffle(); // 앱이 기억하는 셔플(위젯에서 바꿨을 수도 있음)이 우선
         this.on("queue", () => { try { localStorage.setItem("mc.native.ctx", JSON.stringify({ c: this.context, s: this.shuffle, o: this.original })); } catch (e) {} });
         this.on("state", () => { try { localStorage.setItem("mc.native.ctx", JSON.stringify({ c: this.context, s: this.shuffle, o: this.original })); } catch (e) {} });
@@ -809,6 +818,7 @@
     resume() {
       const s = this._pending; this._pending = null;
       if (!s || !s.q || !s.q.length) return;
+      if (s.c && s.c.type === "radio") return; // 라디오는 되살리지 않는다: 새로 열면 라디오가 골라져 있지 않다 (지금 방송은 틀 때 다시 찾음)
       const q = s.q.filter((id) => this.getTrack(id)); if (!q.length) return;
       const cur = s.q[s.i]; const i = Math.max(0, q.indexOf(cur));
       this.shuffle = !!s.s; this.original = s.o; this.context = s.c;

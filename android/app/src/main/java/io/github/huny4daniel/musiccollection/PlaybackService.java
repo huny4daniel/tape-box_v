@@ -80,6 +80,7 @@ public class PlaybackService extends MediaSessionService {
             if (st != TextToSpeech.SUCCESS || tts == null) return;
             int r = tts.setLanguage(Locale.KOREAN);
             ttsOk = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+            tts.setSpeechRate(0.9f); // 조금 느긋하게 (js/radio.js RATE와 같음)
             tts.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
         });
@@ -659,7 +660,14 @@ public class PlaybackService extends MediaSessionService {
     @Nullable @Override public MediaSession onGetSession(@NonNull MediaSession.ControllerInfo info) { return session; }
 
     @Override public void onTaskRemoved(@Nullable Intent rootIntent) {
-        if (player == null || !player.getPlayWhenReady() || player.getMediaItemCount() == 0) stopSelf();
+        boolean idle = player == null || !player.getPlayWhenReady() || player.getMediaItemCount() == 0;
+        // 앱을 끄면서 라디오가 멈춰 있으면 라디오도 끝: 다음에 열 때 지난번 채널이 골라져 있지 않게 (프로세스가 살아 있어도)
+        if (idle && radio()) {
+            cueGen++;
+            prefs.edit().putString(K_RADIO, "").commit();
+            if (player != null) player.clearMediaItems();
+        }
+        if (idle) stopSelf();
     }
 
     @Override public void onDestroy() {

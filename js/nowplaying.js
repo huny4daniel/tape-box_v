@@ -51,6 +51,10 @@ function radioLook() {
   document.documentElement.classList.toggle("radio-on", !!ch);
   document.documentElement.classList.toggle("radio-paused", !!ch && !P.playing);
   $$(".radio-tag em").forEach((e) => (e.textContent = c ? (P.playing ? c.name : "라디오 꺼짐") : ""));
+  // 재생 화면: 채널 이름 오른쪽에 지금 방송 중인지 (조용한 채널이면 OFF AIR, F-23.19). 꺼진 동안은 「라디오 꺼짐」만
+  const cur = P.current, air = c && P.playing ? (cur && cur.id ? "ON AIR" : "OFF AIR") : ""; // 폰의 조용한 항목(radio:quiet)도 곡이 아니다
+  $$(".radio-tag .radio-air").forEach((e) => { e.textContent = air; e.classList.toggle("off", air === "OFF AIR"); });
+  $$(".radio-tag .radio-hrs").forEach((e) => (e.textContent = air ? Radio.hoursText(c.hours) : "")); // 뱃지 옆에 방송 시간
 }
 // 칸보다 긴 제목은 천천히 흘려 보여 준다 (양 끝에서 잠깐 멈췄다가 되돌아온다)
 function marquee(box) {
@@ -286,7 +290,7 @@ const npDeckHtml = (t) => `
           <div class="np-memo ${memoTheme}" data-act="memo-close">${memoThemeBtn()}<div class="np-memo-page"><div data-lyr></div></div></div></div>`}
         <div class="np-gap"></div>
         <div class="np-meta">
-          <div><span class="radio-tag"><i class="ic ic-radio"></i><em></em></span><b><span>${esc(t.title)}</span></b><span>${artistLinks(t)}</span></div>
+          <div><span class="radio-tag"><i class="ic ic-radio"></i><em></em><small class="radio-air"></small><small class="radio-hrs"></small></span><b><span>${esc(t.title)}</span></b><span>${artistLinks(t)}</span></div>
           ${P.native ? "" : `<div class="np-vol" title="음량"><i class="ic ic-volume dim"></i><div class="range" data-range="vol"><div class="track"><div class="fill"></div></div><div class="knob"></div></div></div>`}
           <button class="icon-btn np-q-btn" data-act="mini-queue" title="${P.radio ? "채널 목록" : "대기열"}"><i class="ic ic-queue"></i></button>
         </div>

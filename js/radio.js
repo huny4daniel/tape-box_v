@@ -160,6 +160,7 @@ const Radio = (() => {
     if (!synth || voice()) return res(voice());
     const t0 = Date.now(), poll = setInterval(() => { if (voice() || Date.now() - t0 > 1500) { clearInterval(poll); res(voice()); } }, 100);
   });
+  const RATE = 0.9; // 읽는 빠르기 (1이 보통). 라디오 안내는 조금 느긋하게 — 폰(PlaybackService)도 같은 값
   let hushAt = 0, speaking = []; // 읽는 중인 문장: 붙잡아 두지 않으면 브라우저가 치워 끝 신호가 안 오기도 한다
   async function say(texts) {
     const v = await voiceReady();
@@ -171,7 +172,7 @@ const Radio = (() => {
       let left = texts.length;
       const t = setTimeout(() => res(true), 15000); // 끝 신호가 안 오는 엔진도 있다 → 라디오가 멈춰 서지 않게
       const done = (u) => () => { speaking = speaking.filter((x) => x !== u); if (--left <= 0) { clearTimeout(t); res(true); } };
-      texts.forEach((x) => { const u = new SpeechSynthesisUtterance(x); u.voice = v; u.lang = v.lang; u.onend = u.onerror = done(u); speaking.push(u); synth.speak(u); });
+      texts.forEach((x) => { const u = new SpeechSynthesisUtterance(x); u.voice = v; u.lang = v.lang; u.rate = RATE; u.onend = u.onerror = done(u); speaking.push(u); synth.speak(u); });
     });
   }
   const hush = () => { if (synth) { synth.cancel(); hushAt = Date.now(); speaking = []; } };
