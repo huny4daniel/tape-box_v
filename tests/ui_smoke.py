@@ -367,6 +367,11 @@ def main():
               song.firstElementChild.textContent = "아주 긴 곡 제목이 표시창을 넘쳐서 흘러가야 하는 곡 이름입니다"; marquee(song); await wait(50);
               r.marquee = !shortRun && song.classList.contains("mq-run") && getComputedStyle(song.firstElementChild).animationName === "pb-mq";
               song.firstElementChild.textContent = P.current.title; marquee(song);
+              // 칸보다 긴 채널 이름도 흐른다, 짧으면 그대로
+              { const nmS = fp.querySelector(".rs-name span"), was = nmS.firstElementChild.textContent, shortNm = nmS.classList.contains("mq-run");
+                nmS.firstElementChild.textContent = "아주아주아주아주긴채널이름입니다"; marquee(nmS); await wait(50);
+                r.nameMarquee = !shortNm && nmS.classList.contains("mq-run") && getComputedStyle(nmS.firstElementChild).animationName === "pb-mq";
+                nmS.firstElementChild.textContent = was; marquee(nmS); }
               r.center = mid(); await wait(300); P.pause(); await wait(300); r.centerPaused = mid(); r.layPaused = lay();
               r.airPaused = fp.querySelector(".np-meta .radio-air").textContent === "" && fp.querySelector(".np-meta .radio-hrs").textContent === "" && fp.querySelector(".np-meta .radio-tag em").textContent === "라디오 꺼짐";
               // 재생목록 단추는 채널 목록을 연다 (편성표 대신)
@@ -434,7 +439,7 @@ def main():
             check("F-23.15·F-23.19 채널 넘기기: 방송 시간이 아닌 채널도 들어가 조용히, 끝에서 처음으로", rn["quiet"] and rn["skip"] and rn["wrap"] and rn["back"] and rn["knob"], str(rn))
             check("F-23.16 라디오 재생 화면: 카세트 대신 라디오, 지금 채널 번호", rn["set"]["radio"] and not rn["set"]["tape"] and rn["set"]["no"] == "6" and rn["set"]["cur"] == "6" and rn["set"]["prev"] == "5" and rn["set"]["next"] == "1", str(rn["set"]))
             check("F-23.3 재생 단추는 가운데 (멈춰도)", rn["center"] < 2 and rn["centerPaused"] < 2, str(rn))
-            check("F-23.16 곡 정보·단추는 테이프와 같은 자리, 채널 이름은 제목 위, 안테나", rn["layRadio"] == rn["layTape"] == rn["layPaused"] and rn["boxRadio"].split(",")[1:] == rn["boxTape"].split(",")[1:] and 0 <= int(rn["boxTape"].split(",")[0]) - int(rn["boxRadio"].split(",")[0]) <= 24 and rn["song"] and rn["marquee"] and rn["noTime"] and rn["fixedBg"] and rn["tagAbove"] and rn["chList"] and rn["antenna"] and rn["prop"], str(rn))
+            check("F-23.16 곡 정보·단추는 테이프와 같은 자리, 채널 이름은 제목 위, 안테나", rn["layRadio"] == rn["layTape"] == rn["layPaused"] and rn["boxRadio"].split(",")[1:] == rn["boxTape"].split(",")[1:] and 0 <= int(rn["boxTape"].split(",")[0]) - int(rn["boxRadio"].split(",")[0]) <= 24 and rn["song"] and rn["marquee"] and rn["nameMarquee"] and rn["noTime"] and rn["fixedBg"] and rn["tagAbove"] and rn["chList"] and rn["antenna"] and rn["prop"], str(rn))
             check("F-23.16 채널 이름 옆 ON AIR, 조용한 채널은 OFF AIR, 꺼지면 「라디오 꺼짐」만", rn["onAir"] and rn["offAir"] == "OFF AIR" and rn["airPaused"], str([rn.get("onAir"), rn.get("offAir"), rn.get("airPaused")]))
             check("대기열 곡 오른쪽 클릭 메뉴·대기열에서 빼기", rn["qMenu"], str(rn.get("qMenu")))
             check("F-23.17 홈 맨 위는 지금 듣는 라디오", rn["home"]["kicker"] == "지금 듣고 있는 라디오" and rn["home"]["genre"] and rn["home"]["radio"] and not rn["home"]["tape"] and rn["home"]["name"] == "하나" and rn["home"]["mid"], str(rn["home"]))
