@@ -692,7 +692,7 @@ test("F-23.14 곡 소개: 곡 -2초- 소개 -2초- 곡, 둘 다 켜면 곡 -2초
   assert.deepEqual([...R.cues(items, 0, info).intro], [...q.intro]);
   assert.equal(q.now.length, 0); // 정각이 없다
   assert.equal(R.introText(0, { title: "곡", artist: "" }), "다음 곡은|곡"); // 아티스트를 모르면 제목만
-  assert.equal(R.introText(0, { title: "널", artist: "이소라" }), "다음 곡은|이소라의|널"); // 「|」 자리에서 0.5초 쉼
+  assert.equal(R.introText(0, { title: "널", artist: "이소라" }), "다음 곡은|이소라의|널"); // 「|」 자리에서 잠깐 쉼
   // 제목의 괄호 안은 읽지 않는다
   assert.equal(R.speakTitle("봄날 (Spring Day) [Live]"), "봄날");
   assert.equal(R.speakTitle("사랑（Remix）다시"), "사랑 다시");

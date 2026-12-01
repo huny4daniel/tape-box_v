@@ -355,7 +355,7 @@ public class PlaybackService extends MediaSessionService {
     }
     // 「|」 자리에서 RADIO_PAUSE만큼 쉬고 읽는다 (js/radio.js INTROS와 같음)
     private static final String[] INTROS = {"다음 곡은|{a}의|{t}", "이어서|{a}의|{t} 듣겠습니다", "{a},|{t}", "이번에 들으실 곡은|{a}의|{t}입니다"};
-    private static final long RADIO_PAUSE = 500;
+    private static final long RADIO_PAUSE = 300;
     /** 곡 소개 문장 (js/radio.js introText와 같음). 문장은 곡 시작 시각으로 골라 PC와 같은 말을 한다 */
     static String introText(long start, String title, String artist) {
         if (title == null || title.isEmpty()) title = "제목 없음";
