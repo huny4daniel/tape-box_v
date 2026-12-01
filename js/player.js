@@ -129,7 +129,9 @@
       const on = (ev, f) => a.addEventListener(ev, (e) => { if (a === this.audio) f(e); });
       on("play", () => { this.playing = true; this._lisReset(); this._state(); });
       on("pause", () => { if (this.radio && a.ended) return; /* 라디오는 곡이 끝나도 쉬는 동안 듣는 중 */ this._tickListen(); this.playing = false; this._state(); });
-      on("timeupdate", () => { if (!a.src) return; /* suspend()로 비울 때 0으로 돌아가는 것은 위치가 아니다 */ this.pos = a.currentTime * 1000; this._tickListen(); this.emit("time", { pos: this.pos, dur: this.dur }); this._maybeXfade(); });
+      // 지점을 정해 여는 중(_seekTo)에 브라우저가 먼저 알리는 0초는 위치가 아니다: 0으로 적으면 라디오 어긋남 맞추기가 다시 열고, 또 0 … 으로 되풀이된다 (F-23.9)
+      on("seeked", () => { this._seekTo = null; });
+      on("timeupdate", () => { if (!a.src || this._seekTo != null) return; /* suspend()로 비울 때 0으로 돌아가는 것은 위치가 아니다 */ this.pos = a.currentTime * 1000; this._tickListen(); this.emit("time", { pos: this.pos, dur: this.dur }); this._maybeXfade(); });
       on("durationchange", () => { if (isFinite(a.duration)) this.dur = a.duration * 1000; this._state(); });
       on("ended", () => {
         this._tickListen();
@@ -206,6 +208,7 @@
       if (this.blocked) return;
       const a = this.audio;
       a.src = API.streamUrl(this.currentId) + "?r=" + Date.now();
+      this._seekTo = pos || null;
       if (pos) a.addEventListener("loadedmetadata", () => { a.currentTime = pos / 1000; }, { once: true });
       if (autoplay) a.play().catch(() => {});
     }
@@ -221,6 +224,7 @@
       this.dur = t.duration || 0; this.pos = pos; this._want = !!autoplay; this._fails = 0;
       this.audio.src = API.streamUrl(id);
       this.audio.volume = this._vol * this._gain(pos || 0); // 라디오 곡 처음은 소리 0부터 (틀자마자 크게 나지 않게)
+      this._seekTo = pos || null;
       if (pos) this.audio.addEventListener("loadedmetadata", () => { this.audio.currentTime = pos / 1000; }, { once: true });
       if (autoplay) this.audio.play().catch(() => { this.playing = false; this._state(); });
       this._meta(t);

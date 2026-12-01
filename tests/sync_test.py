@@ -292,6 +292,10 @@ def main():
         r = a.evaluate("""async (ch) => { const lv = await Radio.live(ch); return { want: P.local._want, radio: P.radio === ch, id: P.local.currentId, pos: P.local.pos, liveId: lv && lv.items[0][1], livePos: lv && lv.pos }; }""", ch[0])
         check("F-23.9 다시 연결되면 지금 방송 지점부터 (끊긴 동안 흐른 만큼 건너뜀)", r["want"] and r["radio"] and r["id"] == r["liveId"] and abs(r["pos"] - r["livePos"]) < 1500 and (r["pos"] > pos_cut + 3000 or r["id"] != id_cut), (pos_cut, r))
 
+        # F-23.9 지점을 정해 곡을 여는 동안 브라우저가 먼저 알리는 「0초」를 위치로 적으면, 어긋남 맞추기가 다시 열고 또 0 … 으로 되풀이된다
+        r2 = a.evaluate("""async (ch) => { await P.playRadio(ch); const L = P.local; const ct = L.audio.currentTime; L.audio.dispatchEvent(new Event("timeupdate")); const pos = L.pos; const lv = await Radio.live(ch); return { ct, pos, livePos: lv && lv.pos }; }""", ch[0])
+        check("F-23.9 지점에서 여는 동안 0초 알림을 위치로 적지 않음 (다시 열기 되풀이 막기)", r2["ct"] == 0 and r2["livePos"] > 1500 and abs(r2["pos"] - r2["livePos"]) < 1500, r2)
+
         check("스크립트 오류 없음", not errors, errors[:3])
         browser.close()
     srv.shutdown()
