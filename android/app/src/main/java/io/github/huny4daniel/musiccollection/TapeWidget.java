@@ -386,7 +386,7 @@ public class TapeWidget extends AppWidgetProvider {
     private static Bitmap radioArt;
     // radio_art.png(640×640) 안의 자리: 나무 몸체만 꼭 맞게 잘라(안테나·바깥 배경 없이) 위젯 칸을 꽉 채우고, 글자 칸 셋을 덮어 쓴다
     private static final RectF R_CROP = new RectF(72, 194, 568, 500);
-    private static final RectF R_NO = new RectF(332, 314, 408, 352), R_NAME = new RectF(414, 314, 544, 352), R_SONG = new RectF(332, 360, 544, 392);
+    private static final RectF R_NO = new RectF(332, 314, 391, 349), R_NAME = new RectF(395, 314, 544, 349), R_SONG = new RectF(332, 356, 544, 388);
 
     private static Bitmap radioBitmap(Context c, SharedPreferences s) {
         String name = s.getString("radio", ""), no = s.getString("radioNo", "");

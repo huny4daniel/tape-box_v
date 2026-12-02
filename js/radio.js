@@ -306,7 +306,7 @@ const Radio = (() => {
   // 채널 조건의 종류 (F-23.5): 종류마다 rule에서 쓰는 칸. 종류끼리도 「그중 하나라도」(조건 테이프는 모두 만족과 다르다)
   const RULE_TYPES = {
     lang: ["lang"], fav: ["fav"], ost: ["ost"], genres: ["genres", "genre"], decades: ["decades"], keywords: ["keywords", "keyword"],
-    artists: ["artists", "artist"], years: ["yearFrom", "yearTo"], added: ["addedDays"], often: ["often"], tapes: ["tapes"],
+    artists: ["artists", "artist"], years: ["yearFrom", "yearTo"], added: ["addedDays"], often: ["often"], tapes: ["tapes"], works: ["works"],
   };
   const filled = (v) => (Array.isArray(v) ? v.length > 0 : v != null && v !== "" && v !== false);
   // 걸어 둔 종류: { 종류: 그 칸만 든 조건 }
@@ -324,6 +324,11 @@ const Radio = (() => {
         const tps = r.tapes.map((id) => L.playlists.find((p) => p.id === id)).filter(Boolean);
         if (!tps.length) return null;
         const s = new Set([].concat(...tps.map((p) => p.items || []))); return (t) => s.has(t.id);
+      }
+      if (k === "works") { // 고른 OST 작품 중 하나에라도 든 곡 (OST 모드에서만, 끄면 걸어 둔 작품은 남겨 두고 따지지 않음). 없어진 작품은 없는 셈
+        const ws = typeof ostWork === "function" && ostMode() ? r.works.map(ostWork).filter(Boolean) : [];
+        if (!ws.length) return null;
+        const s = new Set([].concat(...ws.map((w) => workTracks(w).map((t) => t.id)))); return (t) => s.has(t.id);
       }
       return ruleMatch(T[k], ost);
     }).filter(Boolean);

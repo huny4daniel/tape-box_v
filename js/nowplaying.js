@@ -298,7 +298,8 @@ function radioSetHtml(mini) {
   return `<div class="radio-set${mini ? " mini" : ""}"${mini ? "" : ' data-act="toggle" title="재생/일시정지"'}>
       <i class="rs-antenna"><i></i></i>
       <div class="rs-dial"><div class="rs-glass"><div class="rs-scale"></div>
-        ${dialMarks(P.radio).map(([ch, left, k]) => `<span class="rs-mark ${k}" style="left:${left}%">${ch.no}</span>`).join("")}
+        ${dialMarks(P.radio).map(([ch, left, k]) => (mini || k === "cur" ? `<span class="rs-mark ${k}" style="left:${left}%">${ch.no}</span>` // 눈금의 이전·다음 번호를 누르면 그 채널로 (F-23.16, 재생 화면만)
+          : `<button class="rs-mark ${k}" style="left:${left}%" data-act="radio-play" data-ch="${esc(ch.id)}" title="CH ${esc(String(ch.no))} ${esc(ch.name)}">${ch.no}</button>`)).join("")}
         <i class="rs-needle" style="left:${x}%" data-x="${x}"></i></div></div>
       <div class="rs-body">
         <div class="rs-grille"></div>

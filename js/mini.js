@@ -16,7 +16,7 @@
 
   function state() {
     const rc = P.radio && Radio.channel(P.radio);
-    return { playing: !!P.playing, shuffle: !!P.shuffle, repeat: P.repeat, pos: P.pos || 0, dur: P.dur || 0, vol: P.volume, remote: remoteTag(), link: P.linkOk !== false, radio: rc ? rc.name : "", air: radioAir() };
+    return { playing: !!P.playing, shuffle: !!P.shuffle, repeat: P.repeat, pos: P.pos || 0, dur: P.dur || 0, vol: P.volume, remote: remoteTag(), link: P.linkOk !== false, radio: rc ? rc.name : "", air: radioAir(), ver: typeof phoneVer !== "undefined" ? phoneVer : "" };
   }
   // 곡(또는 테이프)이 바뀌었을 때만 모습(HTML)을 다시 보낸다. 나머지는 상태만
   const keyOf = () => { const t = P.current, c = P.context; return t ? t.id + "|" + (c ? [c.type, c.id || "", c.name || ""].join("/") : "") + "|" + (t.fav ? 1 : 0) : ""; };
@@ -58,6 +58,7 @@
       case "seek": if (P.dur) P.seek(c.f * P.dur); break;
       case "vol": P.volume = c.f; break;
       case "link": closeFull(); location.hash = c.href; break; // 가수 이름 등: 본 창에서 그 화면 (F-20.5)
+      case "resend": sentKey = null; break; // 미니 창이 새로 고쳐져 모습(HTML)부터 다시 받아야 한다
     }
     push();
   }
@@ -67,8 +68,18 @@
   const $f = (s) => fp.querySelector(s);
   // 재생 위치·길이 숫자는 카세트 라벨과 재생 위치 막대 아래 두 곳에 있다 (하나만 고치면 다른 쪽이 멈춰 보인다)
   const setTimes = (k, ms) => fp.querySelectorAll(`[data-time="${k}"]`).forEach((e) => (e.textContent = U.fmtDur(ms)));
+  // 미니 창이 처음 받은 화면 코드의 버전. 폰 앱을 업데이트하면 본 창은 새로 고쳐지지만(boot.js checkPhoneVer) 미니 창은 따로 열린 창이라
+  // 예전 화면 코드로 남아 새 모습(라디오 전원 단추 등)이 빠진다. 본 창이 알려 준 버전과 다르면 한 번 새로 고친다
+  let myVer = "";
   function apply(s) {
     if (!s) return;
+    if (s.ver && myVer && s.ver !== myVer) {
+      let done = ""; try { done = sessionStorage.getItem("mc.miniReload") || ""; } catch (e) {}
+      if (done !== s.ver) { // 본 창이 아직 예전 버전(소리 내는 중이라 새로 고침을 미룸)일 때 끝없이 새로 고치지 않게, 버전마다 한 번만
+        try { sessionStorage.setItem("mc.miniReload", s.ver); } catch (e) {}
+        location.reload(); return;
+      }
+    }
     if (s.html && s.key !== cur.key) {
       fp.innerHTML = s.html;
       cur.key = s.key;
@@ -136,6 +147,10 @@
   function startView() {
     root.classList.add("mini");
     fp.hidden = false; fp.innerHTML = "";
+    if (typeof API !== "undefined" && API.status) API.status().then((st) => { myVer = (st && st.version) || ""; }).catch(() => {});
+    // 새로 고쳐진 미니 창은 본 창이 모습을 다시 보내야 그려진다 (본 창은 곡이 바뀔 때만 모습을 보낸다)
+    const resend = () => send("mini_cmd", JSON.stringify({ act: "resend" }));
+    if (api()) resend(); else window.addEventListener("pywebviewready", resend, { once: true });
     // 왼쪽 위 접기(>), 오른쪽 위 끄기(X). 재생 화면(fp)은 곡이 바뀔 때마다 새로 그려지므로 그 밖에 둔다
     document.body.insertAdjacentHTML("beforeend",
       `<button class="mini-btn mini-tuck" data-mini="tuck" title="접어 두기"><svg viewBox="0 0 24 24"><path d="${TUCK.right}"/></svg></button>` +

@@ -699,6 +699,52 @@ def main():
               return r;
             }""")
             check("F-23.5 라디오 테이프 조건·F-05.6 골라도 그대로인 칩 감추기", all(tc.values()), str(tc))
+            # F-23.5 OST 모드에서만 작품 조건 (테이프처럼 찾아 고름, 다른 종류와 「하나라도」)
+            wc = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {}, was = Prefs.get("ostMode", null);
+              const ids = (rule) => new Set(L.tracks.filter(Radio.matcher(rule)).map((t) => t.id));
+              location.hash = "#/settings"; await wait(250);
+              document.querySelector('[data-act="radio-new"]').click(); await wait(80);
+              r.offHidden = !document.querySelector('#rule-form .rf-tags[data-many="works"]'); closeModal();
+              Prefs.set({ ostMode: true }); await wait(50);
+              const W = ostWorks(); r.hasWorks = W.length > 0; if (!W.length) { Prefs.set({ ostMode: was }); return r; }
+              document.querySelector('[data-act="radio-new"]').click(); await wait(80);
+              const f = document.querySelector("#rule-form"); f.name.value = "작품";
+              const win = f.querySelector('.rf-tags[data-many="works"] .rf-tagin'); win.focus(); await wait(80);
+              const list = () => [...f.querySelectorAll('.rf-tags[data-many="works"] .rf-pick-it')].map((b) => b.dataset.a);
+              r.list = W.every((w) => list().includes(w.key));
+              const w = W[0], inW = new Set(workTracks(w).map((t) => t.id));
+              f.querySelector(`.rf-tags[data-many="works"] .rf-pick-it[data-a="${CSS.escape(w.key)}"]`).click(); await wait(80);
+              r.chip = [...f.querySelectorAll('.rf-tags[data-many="works"] .rf-tag')].map((x) => x.textContent.replace("×", "")).join() === w.name;
+              f.requestSubmit(); await wait(200);
+              const c = Radio.channels().find((x) => x.name === "작품");
+              const got = c && ids(c.rule);
+              r.saved = !!c && JSON.stringify(c.rule.works) === JSON.stringify([w.key]) && got.size === inW.size && [...inW].every((id) => got.has(id));
+              const g = allGenres().find((x) => x.tracks.some((t) => !inW.has(t.id))), inG = new Set(g.tracks.map((t) => t.id));
+              const U2 = ids({ works: [w.key], genres: [g.name] }), want = new Set([...inW, ...inG]);
+              r.orTypes = U2.size === want.size && [...want].every((id) => U2.has(id));
+              await wait(100); const row = document.querySelector(`.rc-row[data-ch="${c.id}"]`);
+              r.summary = !!row && row.textContent.includes(`작품 「${w.name}」`);
+              Prefs.set({ ostMode: null }); await wait(50);
+              r.offIgnored = ids(c.rule).size === L.tracks.length && JSON.stringify(Radio.channel(c.id).rule.works) === JSON.stringify([w.key]);
+              Prefs.set({ ostMode: was, radioCh: null }); location.hash = "#/"; await wait(200);
+              return r;
+            }""")
+            check("F-23.5 라디오 작품 조건 (OST 모드만)", all(wc.values()), str(wc))
+            # F-23.16 눈금판의 이전·다음 번호를 누르면 그 채널로 (재생 화면만, 홈의 작은 라디오는 누를 수 없음)
+            dl = pg.evaluate("""async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
+              const a = Radio.create("눈금 하나", {}, null), b = Radio.create("눈금 둘", {}, null), c = Radio.create("눈금 셋", {}, null);
+              await P.playRadio(b); await wait(600); openFull(); await wait(400);
+              const marks = () => [...document.querySelectorAll("#fullplayer .rs-mark")].map((e) => e.tagName + ":" + e.className.split(" ")[1]);
+              r.buttons = marks().join() === "BUTTON:prev,SPAN:cur,BUTTON:next";
+              document.querySelector("#fullplayer button.rs-mark.next").click(); await wait(900);
+              r.next = P.radio === c && !fp.hidden;
+              document.querySelector("#fullplayer button.rs-mark.prev").click(); await wait(900);
+              r.prev = P.radio === b;
+              const box = document.createElement("div"); box.innerHTML = radioSetHtml(true); r.homeSpan = !box.querySelector("button.rs-mark");
+              P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); await wait(400); closeFull(); Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(300);
+              return r; }""")
+            check("F-23.16 눈금판 번호를 누르면 그 채널로", all(dl.values()), str(dl))
             # 채널 이름 줄(재생바·재생 화면)도 칸보다 길면 흐른다, 짧으면 그대로 (F-23.16)
             tg2 = pg.evaluate("""async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms));
               const id = Radio.create("흐름 시험", {}, null); location.hash = "#/radio"; await wait(800);
@@ -1080,6 +1126,16 @@ def main():
                 check("F-14.4 미니 창: 끊긴 동안 제목 자리에 알리고 단추·휠을 막음", off["shown"] and off["overTitle"] and off["ctrlOff"] and off["acts"] == ["exit", "tuck"], str(off))
                 mv.evaluate("Mini.apply({ playing: false, pos: 65000, dur: 200000, vol: 0.5, link: true })"); mv.wait_for_timeout(100)
                 check("F-14.5 미니 창: 다시 연결되면 알림을 거둠", mv.evaluate("getComputedStyle(document.querySelector('.mini-off')).display === 'none' && !document.documentElement.classList.contains('link-off')"), "남아 있음")
+                # 폰 앱을 업데이트해 본 창만 새 화면 코드로 바뀌면 미니 창도 한 번 새로 고친다 (예전 코드로 남으면 새 모습이 빠짐). 같은 버전엔 되풀이하지 않는다
+                mv.evaluate("window.__stay = 1")
+                mv.evaluate("s => { const o = JSON.parse(s); o.ver = '9.9.9'; Mini.apply(o); }", snap); mv.wait_for_timeout(1200)
+                first = mv.evaluate("window.__stay !== 1 && Mini.view")
+                mv.evaluate("window.__stay = 1")
+                mv.evaluate("s => { const o = JSON.parse(s); o.ver = '9.9.9'; Mini.apply(o); }", snap); mv.wait_for_timeout(600)
+                again = mv.evaluate("window.__stay === 1")
+                mv.evaluate("s => { const o = JSON.parse(s); o.ver = '0.0.0'; Mini.apply(o); }", snap); mv.wait_for_timeout(300)
+                same = mv.evaluate("window.__stay === 1 && !!document.querySelector('#fullplayer .np-play')")
+                check("F-20.4 미니 창: 본 창의 화면 버전이 바뀌면 한 번 새로 고침", first and again and same, f"새로 고침={first} 되풀이 안 함={again} 같은 버전 그대로={same}")
                 if verr:
                     fails.append(f"[미니 창] 스크립트 오류 {verr[:2]}")
                 mv.close()

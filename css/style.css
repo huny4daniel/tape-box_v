@@ -1260,6 +1260,8 @@ html.radio-paused .rs-glass { filter: brightness(.62) saturate(.6); }
 .rs-scale::after { content: ""; position: absolute; left: 0; right: 0; bottom: -.6cqw; height: .25cqw; background: rgba(60,35,10,.6); }
 .rs-mark { position: absolute; top: 7.6cqw; transform: translateX(-50%); font: 700 3.3cqw/1 Georgia, "Times New Roman", serif; color: rgba(70,40,12,.75); }
 .rs-mark.cur { color: #a8321e; }
+button.rs-mark { padding: 1.4cqw 2cqw; margin-top: -1.4cqw; border: 0; background: none; cursor: pointer; border-radius: 1cqw; } /* 누르는 자리는 글자보다 넉넉히 (F-23.16) */
+button.rs-mark:hover { color: #a8321e; background: rgba(120,70,10,.12); }
 .rs-needle { position: absolute; top: 1.2cqw; bottom: 1.2cqw; width: .55cqw; margin-left: -.27cqw; border-radius: .3cqw; background: #c0341d; box-shadow: 0 0 1cqw rgba(192,52,29,.45); transition: left .9s cubic-bezier(.3,.7,.2,1); }
 /* 아래: 왼쪽 스피커 천, 오른쪽 채널 판·이름·손잡이 */
 .rs-body { flex: 1; display: flex; gap: 3.4cqw; min-height: 0; }
@@ -1268,14 +1270,14 @@ html.radio-paused .rs-glass { filter: brightness(.62) saturate(.6); }
 .rs-grille::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle, rgba(0,0,0,.38) 26%, transparent 30%) 0 0 / 1.5cqw 1.5cqw; box-shadow: inset 0 0 0 .7cqw #4a2c16, inset 0 .9cqw 1.6cqw rgba(0,0,0,.45); }
 .rs-panel { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2.6cqw; min-width: 0; } /* 곡 제목 창은 채널 줄 아래 조금 띄워, 손잡이는 아래쪽 (바닥에서 조금 올려) */
 .rs-panel > .rs-knobs { margin-top: auto; margin-bottom: 1.4cqw; }
-.rs-plate { display: flex; align-items: baseline; gap: 1.2cqw; padding: .8cqw 2.6cqw; border-radius: 1.4cqw; background: linear-gradient(180deg, #e9d29c, #c4a364); color: #3b2410; box-shadow: inset 0 .25cqw 0 rgba(255,255,255,.45), 0 .4cqw .8cqw rgba(0,0,0,.35); }
-.rs-plate small { font: 800 2.6cqw/1 system-ui, sans-serif; letter-spacing: .1em; }
-.rs-plate b { font: 700 6.8cqw/1 Georgia, "Times New Roman", serif; }
+.rs-plate { display: flex; align-items: baseline; gap: .8cqw; padding: .7cqw 1.7cqw; border-radius: 1.4cqw; background: linear-gradient(180deg, #e9d29c, #c4a364); color: #3b2410; box-shadow: inset 0 .25cqw 0 rgba(255,255,255,.45), 0 .4cqw .8cqw rgba(0,0,0,.35); }
+.rs-plate small { font: 800 2.2cqw/1 system-ui, sans-serif; letter-spacing: .1em; }
+.rs-plate b { font: 700 5.6cqw/1 Georgia, "Times New Roman", serif; }
 /* 윗줄: 왼쪽 번호판, 오른쪽 채널 이름 상자 */
-.rs-top { width: 100%; display: flex; align-items: stretch; gap: 1.6cqw; }
+.rs-top { width: 100%; display: flex; align-items: stretch; gap: 1.2cqw; } /* 번호판은 작게, 채널 이름 칸을 넓게 */
 .rs-top .rs-plate { flex: none; }
 .rs-name { flex: 1; min-width: 0; display: flex; }
-.rs-name span { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; padding: .9cqw 2cqw; border-radius: 1.2cqw; border: .3cqw solid rgba(233,210,156,.7); background: rgba(30,16,6,.35); box-shadow: inset 0 .3cqw .6cqw rgba(0,0,0,.4);
+.rs-name span { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; padding: .9cqw .5cqw; border-radius: 1.2cqw; border: .3cqw solid rgba(233,210,156,.7); background: rgba(30,16,6,.35); box-shadow: inset 0 .3cqw .6cqw rgba(0,0,0,.4);
   font-size: 3.3cqw; font-weight: 700; color: #f1dfbb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 지금 곡 제목: 놋쇠 테두리 안 크림색 유리창에 활자처럼 (전자식 글씨가 아닌 옛 라디오 표시창) */
 .rs-song { width: 100%; padding: .55cqw; border-radius: 1.3cqw; background: linear-gradient(180deg, #d9bb7a, #8f6c37); box-shadow: 0 .3cqw .6cqw rgba(0,0,0,.35); }
@@ -1289,7 +1291,7 @@ html.radio-paused .rs-glass { filter: brightness(.62) saturate(.6); }
 html.radio-paused .rs-song span { filter: brightness(.62) saturate(.6); color: transparent; text-shadow: none; } /* 꺼지면 곡 제목은 지운다 (창만 남김) */
 .rs-name span > b { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-name span > b > i { display: inline-block; font-style: normal; }
-.rs-name span > b.mq-run { text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); }
+.rs-name span > b.mq-run { text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, transparent, #000 .8cqw, #000 calc(100% - .8cqw), transparent); mask-image: linear-gradient(90deg, transparent, #000 .8cqw, #000 calc(100% - .8cqw), transparent); } /* 흐르는 글자는 테두리 바로 안쪽까지 (빈 여백 없이) */
 .rs-name span > b.mq-run > i { animation: pb-mq var(--mq-t, 8s) linear infinite alternate; } /* 넘치는 채널 이름도 곡 제목처럼 흐른다 */
 @media (prefers-reduced-motion: reduce) { .rs-name span > b.mq-run > i { animation: none; } }
 html.radio-paused .rs-name span { color: transparent; text-shadow: none; } /* 채널 이름도 곡 제목처럼 지운다 (테두리만 남김) */
