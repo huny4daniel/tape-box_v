@@ -385,6 +385,7 @@ const Radio = (() => {
       }
     }
     const p = await prune(ch, r, t); if (p) r = p;
+    const s = await stale(ch, r, t); if (s) r = s;
     for (let tries = 0; r.end < now() + AHEAD && tries < 3; tries++) {
       t = now();
       const c = channel(ch), voice = c && { chime: !!c.chime, intro: !!c.intro };
@@ -408,6 +409,30 @@ const Radio = (() => {
     const k = k0 < 0 ? -1 : I.findIndex((x, j) => j >= k0 && !L.byId.has(x[1]));
     if (k < 0) return null;
     await API.radioCut(ch, I[k][0]);
+    return fetchAir(ch, t - DAY, t + AHEAD);
+  }
+
+  // 예전에 짠 편성이 지금 설정과 어긋나면 지금 곡 다음(또는 어긋난 곡)부터 지운다 → 이어 짜기가 지금 규칙·조건으로 다시 짠다 (F-23.10).
+  //  ① 새 빌드(폰 앱 버전이 바뀜): 편성 규칙이 바뀌었을 수 있어 채널마다 한 번 (폰·PC가 같은 기록을 써 한 번만)
+  //  ② 앞으로 나올 곡이 지금 조건(그 시각의 시간대 조건)에 맞지 않음: 예전 규칙이나 다른 화면이 예전 설정으로 짠 것
+  // 라이브러리·테이프를 아직 읽지 않았으면 맞는 곡이 없는 것처럼 보이므로 하지 않는다. 지웠으면 다시 읽은 편성, 아니면 null
+  async function stale(ch, r, t) {
+    if (!L.loaded || typeof Prefs === "undefined") return null;
+    const I = r.items, k0 = I.findIndex((x) => x[0] > t); // 지금 곡(또는 쉬는 중이면 끝난 곡)은 그대로
+    if (k0 < 0) return null;
+    let from = null;
+    const ver = typeof phoneVer !== "undefined" ? phoneVer : "", vs = Prefs.get("radioPlanVer", {}) || {};
+    if (ver && vs[ch] !== ver) { Prefs.set({ radioPlanVer: { [ch]: ver } }); from = I[k0][0]; }
+    if (from == null) {
+      const C = candsAt(ch), ok = {};
+      for (let k = k0; k < I.length; k++) {
+        const p = partAt(I[k][0]);
+        if (!ok[p]) ok[p] = new Set(C(I[k][0]).map((c) => c.id));
+        if (!ok[p].has(I[k][1])) { from = I[k][0]; break; }
+      }
+    }
+    if (from == null) return null;
+    await API.radioCut(ch, from);
     return fetchAir(ch, t - DAY, t + AHEAD);
   }
 
