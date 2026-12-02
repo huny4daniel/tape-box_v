@@ -16,6 +16,7 @@ const Radio = (() => {
   const REST_MAX = PAD + CHIME + MID + INTRO_MAX + PAD + 10; // 가장 긴 쉼: 알림 + 가장 긴 소개
   const NAME_MAX = 10; // 채널 이름 글자 수 (라디오 그림 안 이름 상자·목록에서 잘리지 않게, F-23.5)
   const AHEAD = 48 * HOUR; // 지금부터 이만큼은 늘 짜여 있게 한다
+  const LOAD = 6 * HOUR; // 폰 재생 서비스가 편성에서 한 번에 넣어 두는 길이 (PlaybackService RADIO_LOAD와 같음)
   const PAUSE = 200; // 소개 문장 안 「|」 자리에서 쉬는 길이 — 폰도 같은 값
   const FADE = 10000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (F-23.20)
   const TAIL = 15000; // 방송 끝 시각까지 이만큼도 안 남았으면 다음 곡을 시작하지 않는다 (F-23.12)
@@ -374,24 +375,27 @@ const Radio = (() => {
 
   // 지금부터 AHEAD만큼 짜여 있게 한다. 하루 전부터의 편성을 돌려준다 (같은 곡 간격·지금 곡 찾기에 쓴다)
   const gapFixed = new Set(); // 예전 쉼 규칙으로 짠 편성을 한 번 다시 짠 채널
-  async function ensure(ch) {
+  // got이 있으면 got.near = 폰 재생 서비스가 넣어 두는 앞부분(LOAD)의 편성을 지우거나 새로 붙였는지 (그러면 서비스가 다시 읽어야 한다)
+  async function ensure(ch, got) {
     let t = now(), r = await fetchAir(ch, t - DAY, t + AHEAD);
+    const t0 = t, near = () => { if (got) got.near = true; };
     if (!gapFixed.has(ch)) { // 쉼이 없거나 예전 쉼 길이로 짠 편성, 끝 시각 15초 안에 시작하는 곡(예전 규칙): 그 자리부터 지우고 지금 규칙으로 다시 짠다 (방송 시간이 끝나 길게 빈 것은 그대로)
       gapFixed.add(ch);
       const I = r.items, i = Math.max(0, at(I, t)), c = channel(ch), on = onAirFrom(c && c.hours);
       for (let k = i; k + 1 < I.length; k++) {
         const g = I[k + 1][0] - (I[k][0] + I[k][2]);
-        if ((g >= 0 && g <= REST_MAX + SLACK && !partsOf(g)) || startOn(on, I[k + 1][0]) !== I[k + 1][0]) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); break; }
+        if ((g >= 0 && g <= REST_MAX + SLACK && !partsOf(g)) || startOn(on, I[k + 1][0]) !== I[k + 1][0]) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); near(); break; }
       }
     }
-    const p = await prune(ch, r, t); if (p) r = p;
-    const s = await stale(ch, r, t); if (s) r = s;
+    const p = await prune(ch, r, t); if (p) { r = p; near(); }
+    const s = await stale(ch, r, t); if (s) { r = s; near(); }
     for (let tries = 0; r.end < now() + AHEAD && tries < 3; tries++) {
       t = now();
       const c = channel(ch), voice = c && { chime: !!c.chime, intro: !!c.intro };
       // 이어 붙일 첫 곡도 앞 곡 뒤 쉼(안내 자리)을 두고 시작한다 — plan이 마지막 곡(r.items) 뒤에 쉼을 둔다 (r.end는 앞 곡이 끝나는 시각)
       const items = plan(candsAt(ch), r.items, Math.max(r.end, t), t + AHEAD, Math.random, artistsOf, onAirFrom(c && c.hours), voice, (id, at) => introText(at, info(id)));
       if (!items.length) break; // 조건에 맞는 곡이 없다 (F-23.11)
+      if (items[0][0] < t0 + LOAD) near();
       await API.radioExtend(ch, r.end, items); // 다른 화면이 먼저 붙였으면 붙지 않는다 → 다시 읽어 그것을 쓴다
       r = await fetchAir(ch, t - DAY, t + AHEAD);
     }

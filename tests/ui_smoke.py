@@ -63,6 +63,56 @@ def launch(p):
         return p.chromium.launch(channel="chrome", args=args)
 
 
+# 폰 앱 안의 화면: 가짜 NativeBridge(부른 것을 적어 둠)로 폰 재생기(NativeEngine)를 쓰게 한다
+NATIVE = """window.__nb = [];
+window.NativeBridge = new Proxy({}, { get: (_, k) => (...a) => { window.__nb.push([k, ...a]); return k === "getState" ? "{}" : ""; } });"""
+
+
+def native_radio(browser, base, fails):
+    """F-23.15 폰: 채널 넘기기는 편성 보충을 기다리지 않고 바로 넘어간다 (#2)"""
+    pg = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.add_init_script(NATIVE)
+    pg.goto(base)
+    pg.evaluate("localStorage.clear()")
+    pg.reload()
+    pg.wait_for_timeout(1500)
+    r = pg.evaluate("""async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = { native: P.native };
+      const g = allGenres().map((x) => x.name);
+      const a = Radio.create("하나", { genres: [g[0]] }), b = Radio.create("둘", { genres: [g[1] || g[0]] });
+      await P.playRadio(a); await wait(200);
+      r.first = P.radio === a;
+      // 편성 읽기·보충이 오래 걸려도 (폰에서 가끔 그랬다) 누르자마자 넘어가고, 재생 서비스에 그 채널을 틀게 한다
+      const en = Radio.ensure, lv = Radio.live, slow = (f) => (...x) => wait(3000).then(() => f(...x));
+      Radio.ensure = slow(en); Radio.live = slow(lv);
+      window.__nb.length = 0; window.__radioEdited = [];
+      P.next(); await wait(300);
+      r.now = P.radio === b && window.__nb.some((x) => x[0] === "radioPlay" && x[1] === b);
+      P.next(); await wait(300); r.back = P.radio === a; // 한 번 더 누르면 바로 다음 (두 칸 건너뛰지 않음)
+      Radio.ensure = en; Radio.live = lv;
+      // 편성이 없던 채널: 뒤에서 짠 편성을 재생 서비스가 바로 읽게 알린다 (조용한 항목을 틀고 있으므로)
+      const c = Radio.create("셋", { genres: [g[0]] });
+      window.__radioEdited = [];
+      await P.playRadio(c); await wait(800);
+      r.filled = P.radio === c && window.__radioEdited.includes(c);
+      // 이미 넉넉히 짜여 있는 채널로 넘길 때는 재생 서비스를 건드리지 않는다
+      await wait(3000); await Radio.ensure(b); // 늦게 돌던 보충이 끝나고 「둘」도 넉넉히 짜인 뒤
+      await P.playRadio(a); await wait(800); window.__radioEdited = [];
+      await P.playRadio(b); await wait(800);
+      r.quiet = !window.__radioEdited.includes(b);
+      return r;
+    }""")
+    name = "[폰 앱] F-23.15 채널 넘기기는 편성 보충을 기다리지 않고 바로"
+    ok = r["native"] and r["first"] and r["now"] and r["back"] and r["filled"] and r["quiet"] and not errors
+    if ok:
+        print("  ok  " + name)
+    else:
+        fails.append(f"{name}: {r} {errors[:2]}")
+    pg.close()
+
+
 def main():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1198,6 +1248,7 @@ def main():
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
             pg.close()
+        native_radio(browser, base, fails)
         browser.close()
     srv.shutdown()
 

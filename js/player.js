@@ -674,6 +674,18 @@
     async playRadio(ch, auto) {
       const c = Radio.channel(ch); if (!c) return false;
       const tok = this._radioTok = (this._radioTok || 0) + 1;
+      // 폰: 재생 서비스가 폰 DB의 편성(늘 이틀치 앞까지 짜여 있음)으로 바로 튼다 — 잠금 화면에서 넘길 때와 같다 (F-23.15, #2).
+      // 편성 읽기·보충을 기다렸다 틀면, 그게 오래 걸릴 때 누른 채널이 넘어가지 않는 것처럼 보였다(다시 누르면 두 칸).
+      // 보충은 뒤에서 하고, 서비스가 넣어 둔 앞부분을 바꿨을 때만 다시 읽게 알린다 (조용한 항목이면 바로, 곡이면 그 곡이 끝난 뒤)
+      if (this.native) {
+        this._radioTo = null; this._radioWait = 0;
+        this.context = { type: "radio", id: ch, name: c.name };
+        this.shuffle = false; this.original = null; this._tellShuffle();
+        this.local.radioPlay(ch); this.emit("queue"); this.emit("state", {}); // 조용한 채널도 재생 서비스가 소리 없이 켜 둔다
+        const info = {};
+        Radio.ensure(ch, info).then(() => { if (info.near && this._radioTok === tok && this.radio === ch) return API.radioEdited(ch); }).catch((e) => console.warn("라디오 편성 보충", e));
+        return true;
+      }
       this._radioTo = ch; // 편성을 기다리는 동안 다음·이전을 또 누르면 이 채널에서부터 넘긴다 (radioStep)
       this._radioWait = tok; // 편성을 기다리는 동안은 어긋남 맞추기(_radioCheck)가 예전 채널을 다시 틀지 않게
       const lv = await Radio.live(ch).finally(() => { if (this._radioWait === tok) this._radioWait = 0; if (this._radioTok === tok) this._radioTo = null; }); // 편성이 비어 있으면 여기서 이어 짠다
@@ -681,7 +693,6 @@
       if (auto && !this.playing) return true; // 맞추려던 사이 멈췄다
       this.context = { type: "radio", id: ch, name: c.name };
       this.shuffle = false; this.original = null; this._tellShuffle();
-      if (this.native) { this.local.radioPlay(ch); this.emit("queue"); return true; } // 조용한 채널도 재생 서비스가 소리 없이 켜 둔다
       if (!lv) { // 방송 시간이 아니거나 맞는 곡이 없다 → 막지 않고 소리 없이 켜 둔다 (F-23.19). 방송이 시작되면 _radioCheck가 튼다
         this._radioAir = []; this.local.radio = true; this.owner = this.dev;
         this.local.radioSilent();
