@@ -263,7 +263,7 @@ def main():
               const n0 = loads.length; await wait(1200); P.toggle(); await wait(600);
               const l1 = loads[loads.length - 1], live1 = await Radio.live(ch);
               r.rejoin = loads.length > n0 && l1.id === live1.items[0][1] && Math.abs(l1.pos - live1.pos) < 1500 && l1.pos > l0.pos;
-              // 곡 사이 3초 쉼 (F-23): PC는 쉬는 동안 소리 없이 기다리되 듣는 중(라디오 꺼짐 아님), 멈추면 꺼짐
+              // 곡 사이 2초 쉼 (F-23): PC는 쉬는 동안 소리 없이 기다리되 듣는 중(라디오 꺼짐 아님), 멈추면 꺼짐
               if (!P.native) {
                 // 곡을 일부러 일찍 끝낸 것이라 편성과 맞추기(_radioCheck)가 끼어들지 않게 잠시 끈다
                 const L0 = P.local, rc0 = P._radioCheck, nx = L0.next; let nexted = 0;

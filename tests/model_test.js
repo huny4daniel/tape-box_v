@@ -500,11 +500,11 @@ test("F-23.1 지금 방송 중인 곡과 지점: 2:00~2:03 곡을 2:01에 틀면
   assert.equal(R.at(items, t0 + 999999), -1); // 편성이 없는 때
 });
 
-test("F-23 편성: 곡과 곡 사이 3초 쉼으로 이어지고, 같은 곡은 1시간 안에 다시 나오지 않는다", () => {
+test("F-23 편성: 곡과 곡 사이 2초 쉼으로 이어지고, 같은 곡은 1시간 안에 다시 나오지 않는다", () => {
   const R = radioOf(), C = radioCands(600, 40), t0 = 1e12; // 600곡 × 3분 = 30시간
   const out = planOf(R, C, [], t0, t0 + 2 * DAY, 7);
-  for (let k = 1; k < out.length; k++) assert.equal(out[k][0], out[k - 1][0] + out[k - 1][2] + R.GAP, "곡 사이가 3초 쉼이 아님");
-  assert.equal(R.GAP, 3000);
+  for (let k = 1; k < out.length; k++) assert.equal(out[k][0], out[k - 1][0] + out[k - 1][2] + R.GAP, "곡 사이가 2초 쉼이 아님");
+  assert.equal(R.GAP, 2000);
   const last = new Map();
   for (const [s, id] of out) { if (last.has(id)) assert.ok(s - last.get(id) >= R.REPEAT, `${id}가 1시간 안에 또 나옴`); last.set(id, s); }
   assert.equal(R.REPEAT, 3600e3);
@@ -637,8 +637,8 @@ test("F-23.15 채널 넘기기 순서: 번호 순으로 앞·뒤, 끝에서는 �
   eq(R.around(R.numbered({ x: { name: "1", no: 1 } }), "x", 1).map((c) => c.id), []); // 채널이 하나뿐이면 넘길 곳이 없다
 });
 
-test("F-23 쉼: 곡 뒤 3초 쉬는 동안도 그 곡 자리, 방송 시간이 끝나 길게 빈 곳은 아님", () => {
-  const R = radioOf(), G = 3000;
+test("F-23 쉼: 곡 뒤 2초 쉬는 동안도 그 곡 자리, 방송 시간이 끝나 길게 빈 곳은 아님", () => {
+  const R = radioOf(), G = 2000;
   const items = [[0, "a", 1000], [1000 + G, "b", 1000], [100000, "c", 1000]]; // b 뒤는 방송이 끝나 길게 빔
   assert.equal(R.at(items, 500), 0);
   assert.equal(R.at(items, 1500), 0, "a 뒤 쉬는 중은 a 자리");
@@ -719,13 +719,13 @@ test("F-23.14 곡 소개: 곡 -2초- 소개(읽는 시간만큼) -2초- 곡, 둘
   assert.equal(more[0][0], items[1][0]);
 });
 
-test("F-23.20 라디오 곡 앞뒤 5초 페이드: 처음엔 0에서 커지고 끝 5초는 작아진다", () => {
+test("F-23.20 라디오 곡 앞뒤 10초 페이드: 처음엔 0에서 커지고 끝 10초는 작아진다", () => {
   const R = radioOf(), d = 200000;
   assert.equal(R.fadeGain(0, d), 0);
-  assert.equal(R.fadeGain(2500, d), 0.5);
-  assert.equal(R.fadeGain(5000, d), 1);
+  assert.equal(R.fadeGain(5000, d), 0.5);
+  assert.equal(R.fadeGain(10000, d), 1);
   assert.equal(R.fadeGain(100000, d), 1);
-  assert.equal(R.fadeGain(d - 2500, d), 0.5);
+  assert.equal(R.fadeGain(d - 5000, d), 0.5);
   assert.equal(R.fadeGain(d, d), 0);
   assert.equal(R.fadeGain(d + 1000, d), 0); // 곡 뒤 쉼
   assert.equal(R.fadeGain(1000, 0), 1); // 길이를 모르면 그대로

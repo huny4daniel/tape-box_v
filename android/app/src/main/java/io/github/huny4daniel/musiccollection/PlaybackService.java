@@ -63,9 +63,9 @@ public class PlaybackService extends MediaSessionService {
     // 재생·곡 바뀜·5초마다 편성과 비교해 어긋나면 지금 방송 중인 지점으로 다시 맞춘다 (멈췄다 다시 틀면 그동안 흐른 만큼 건너뛴다)
     static final String K_RADIO = "radio"; // 듣는 채널 id (""면 라디오가 아님)
     private final List<long[]> air = new ArrayList<>(); // 대기열 곡마다 [편성 시작, 길이(쉼 포함), 곡 길이] (조용한 항목은 앞의 둘만)
-    private static final long RADIO_FADE = 5000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (js/radio.js FADE와 같음, F-23.20)
+    private static final long RADIO_FADE = 10000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (js/radio.js FADE와 같음, F-23.20)
     private static final long RADIO_SLACK = 1500, RADIO_LOAD = 6 * 3600_000L;
-    private static final long RADIO_GAP = 3000; // 안내 없이 곡과 곡 사이 쉼 (js/radio.js GAP과 같음, F-23)
+    private static final long RADIO_GAP = 2000; // 안내 없이 곡과 곡 사이 쉼 (js/radio.js GAP과 같음, F-23)
     // 안내 자리 (F-23.13·14, js/radio.js와 같음): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개(문장 길이만큼) -PAD- 곡.
     // 무엇을 읽을지는 쉼 길이(ms) 끝자리: 0 없음 / 1 소개 / 2 시각 / 3 둘 다 (js/radio.js partsOf)
     private static final long RADIO_CHIME = 3500, RADIO_PAD = 2000, RADIO_MID = 1000, RADIO_SLACK_GAP = 500, RADIO_INTRO_MIN = 1500, RADIO_INTRO_MAX = 12000;

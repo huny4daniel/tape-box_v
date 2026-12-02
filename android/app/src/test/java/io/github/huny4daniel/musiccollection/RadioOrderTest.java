@@ -78,9 +78,9 @@ public class RadioOrderTest {
     @Test public void f23_20_fadeSameAsScreen() {
         long d = 200_000;
         assertEquals(0f, PlaybackService.fadeGain(0, d), 1e-6);
-        assertEquals(0.5f, PlaybackService.fadeGain(2500, d), 1e-6);
+        assertEquals(0.5f, PlaybackService.fadeGain(5000, d), 1e-6);
         assertEquals(1f, PlaybackService.fadeGain(100_000, d), 1e-6);
-        assertEquals(0.5f, PlaybackService.fadeGain(d - 2500, d), 1e-6);
+        assertEquals(0.5f, PlaybackService.fadeGain(d - 5000, d), 1e-6);
         assertEquals(0f, PlaybackService.fadeGain(d + 1000, d), 1e-6);
     }
 

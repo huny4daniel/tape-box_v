@@ -6,17 +6,17 @@
 const Radio = (() => {
   const HOUR = 3600e3, DAY = 24 * HOUR;
   const REPEAT = HOUR; // 같은 곡은 이만큼 안에 다시 넣지 않는다 (F-23)
-  const GAP = 3000; // 안내 없이 곡과 곡 사이 쉼 (F-23). 편성에 시각으로 들어가 폰·PC가 같은 때 쉰다
+  const GAP = 2000; // 안내 없이 곡과 곡 사이 쉼 (F-23). 편성에 시각으로 들어가 폰·PC가 같은 때 쉰다
   // 안내 자리 (F-23.13·14): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개 -PAD- 곡. 안내를 켠 채널은 곡 뒤 쉼이 그만큼 길다 (restParts).
   // 소개 자리는 소개 문장을 읽는 데 걸릴 시간(speakMs, INTRO_MIN~INTRO_MAX)만큼이라 곡마다 다르다.
-  // 무엇을 읽을지는 쉼 길이(ms)의 끝자리에 적어 둔다: 0 없음(3초) / 1 소개 / 2 시각(7.502초) / 3 둘 다 (partsOf) — 폰 재생 서비스(PlaybackService)도 같은 규칙
+  // 무엇을 읽을지는 쉼 길이(ms)의 끝자리에 적어 둔다: 0 없음(2초) / 1 소개 / 2 시각(7.502초) / 3 둘 다 (partsOf) — 폰 재생 서비스(PlaybackService)도 같은 규칙
   const CHIME = 3500, PAD = 2000, MID = 1000, SLACK = 500, INTRO_MIN = 1500, INTRO_MAX = 12000;
   const CHIME_REST = PAD + CHIME + PAD + 2; // 시각 알림만 있는 쉼
   const REST_MAX = PAD + CHIME + MID + INTRO_MAX + PAD + 10; // 가장 긴 쉼: 알림 + 가장 긴 소개
   const NAME_MAX = 10; // 채널 이름 글자 수 (라디오 그림 안 이름 상자·목록에서 잘리지 않게, F-23.5)
   const AHEAD = 48 * HOUR; // 지금부터 이만큼은 늘 짜여 있게 한다
   const PAUSE = 200; // 소개 문장 안 「|」 자리에서 쉬는 길이 — 폰도 같은 값
-  const FADE = 5000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (F-23.20)
+  const FADE = 10000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (F-23.20)
 
   // 곡의 pos 지점에서 낼 음량 비율 0~1 (길이 dur): 처음 FADE 동안 커지고 마지막 FADE 동안 작아진다. 폰(PlaybackService.fadeGain)도 같은 규칙
   function fadeGain(pos, dur) {
@@ -71,7 +71,7 @@ const Radio = (() => {
     return out;
   }
   // t에 시작해 d 동안 도는 곡 뒤의 쉼과 안내 때 → { rest, chimeAt, introAt (곡 끝에서 몇 ms 뒤, 없으면 0) }
-  //  안내 없음: 곡 -3초- 곡 / 소개: 곡 -2초- 소개 -2초- 곡 / 알림: 곡 -2초- 시각 -2초- 곡 / 둘 다: 곡 -2초- 시각 -1초- 소개 -2초- 곡
+  //  안내 없음: 곡 -2초- 곡 / 소개: 곡 -2초- 소개 -2초- 곡 / 알림: 곡 -2초- 시각 -2초- 곡 / 둘 다: 곡 -2초- 시각 -1초- 소개 -2초- 곡
   //  소개 자리는 say(읽을 문장)를 읽는 데 걸릴 시간 (speakMs). 쉼 길이 끝자리에 안내 표시(partsOf)
   //  정시 알림은 알림 자리(곡 끝 + PAD)가 since 뒤에 새 시간(00분)에 들어섰을 때만 넣는다 (F-23.13).
   //  59분이면 이번엔 없고 정각을 넘긴 다음 차례에, 그때가 1분이면 「3시 1분」이라고 읽는다 (hourText)

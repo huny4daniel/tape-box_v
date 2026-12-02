@@ -140,7 +140,7 @@
         const q = this.radioCue ? this.radioCue() : null, t = Radio.now(), says = [];
         if (q && q.now.length) says.push([q.nowAt - t, q.now]);
         if (q && q.intro.length) says.push([q.introAt - t, q.intro]);
-        this.radioWait(this.radioGap ? this.radioGap() : 3000, true, says);
+        this.radioWait(this.radioGap ? this.radioGap() : Radio.GAP, true, says);
       });
       on("error", () => this._recover());
       on("playing", () => { this._fails = 0; });
