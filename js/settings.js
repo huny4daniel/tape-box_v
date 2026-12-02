@@ -34,7 +34,7 @@ pages.settings = () => {
       <div class="set-card"><h3>연주곡</h3><p>고른 아티스트·앨범의 곡은 원래 장르 대신 「연주곡」으로 보이고 작은 높은음자리표가 붙어요.</p>
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">연주 아티스트 고르기</h3><p>${instCount("artistInst", (k) => L.artists.has(k))}</p></div><button class="btn" data-act="inst-pick" data-kind="artist">고르기</button></div>
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">연주 앨범 고르기</h3><p>${instCount("albumInst", (k) => L.albums.has(k))}</p></div><button class="btn" data-act="inst-pick" data-kind="album">고르기</button></div></div>`)}
-    ${group("라디오", "내 컬렉션이 편성표대로 하루 종일 흘러나오는 채널. 라디오 탭에서 들어요", radioCard())}
+    ${group("라디오", "내 컬렉션이 편성표대로 하루 종일 흘러나오는 채널. 라디오 탭에서 들어요", radioCard() + noiseCard())}
     ${group("오늘의 믹스", "", mixExcludeCard())}
     ${group("라이브러리", stats, `
       <div class="set-card"><div class="set-row"><div><h3>라이브러리 다시 읽기</h3><p>폰에 새 곡을 넣었는데 안 보이면 눌러 주세요. 수집 번호와 기록은 그대로 남아요.</p></div><button class="btn" data-act="rescan">다시 읽기</button></div></div>
@@ -56,6 +56,13 @@ function instCount(pref, has) {
   return n ? `${U.num(n)}${pref === "albumInst" ? "장" : "명"} 골랐어요` : "아직 없어요";
 }
 // 라디오 채널 (F-23.5): 채널마다 한 줄 (번호판 · 이름 · 조건과 방송 시간 요약). 줄을 누르면 고치기 창 (지우기도 거기서)
+// 방송 없을 때 잡음 (F-23.22): 끔 또는 잡음 소리 셋 중 하나 (기본 지지직 끊김). 고르면 잠깐 들려준다
+function noiseCard() {
+  const cur = Radio.noise(), opts = [["off", "끔"]].concat(Radio.NOISES);
+  return `<div class="set-card"><div class="set-row"><div><h3>방송 없을 때 잡음</h3><p>${cur === "off" ? "꺼져 있어요. 방송 시간이 아닌 채널은 아무 소리도 나지 않아요" : "방송 시간이 아니거나 틀 곡이 없는 채널을 켜 두면 라디오 잡음이 작게 들려요"}</p></div></div>
+    <div class="noise-chips">${opts.map(([k, n]) => `<button class="chip${cur === k ? " on" : ""}" data-act="radio-noise" data-v="${k}">${n}</button>`).join("")}</div></div>`;
+}
+
 function radioCard() {
   const C = Radio.channels();
   const rows = C.map((c) => {

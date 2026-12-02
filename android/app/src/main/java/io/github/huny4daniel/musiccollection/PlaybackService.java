@@ -142,12 +142,14 @@ public class PlaybackService extends MediaSessionService {
                 .build();
         player.addListener(new Player.Listener() {
             @Override public void onIsPlayingChanged(boolean playing) {
+                noiseSync();
                 if (playing) { lisSince = SystemClock.elapsedRealtime(); h.removeCallbacks(xfTick); h.post(xfTick); }
                 else { flushSegment(); checkCount(); saveQueue(); }
                 TapeWidget.push(PlaybackService.this, player);
             }
             @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
                 if (radio()) h.post(() -> radioSync(false));
+                h.post(PlaybackService.this::noiseSync);
                 finishListen();
                 lisId = item == null ? null : item.mediaId;
                 if (player.isPlaying()) lisSince = SystemClock.elapsedRealtime();
@@ -601,12 +603,56 @@ public class PlaybackService extends MediaSessionService {
             stepFade();
             radioFade();
             radioSoftStep();
+            noiseSync();
             try { maybeCrossfade(); } catch (Exception e) { dropTail(); }
             if (player.isPlaying() || fadeStart >= 0) h.postDelayed(this, 100);
         }
     };
 
     /** 설정의 크로스페이드 길이(ms). 꺼져 있으면 0. 화면 상태(폰 DB)를 가끔만 다시 읽는다 */
+    // ───── 조용한 채널의 잡음 (F-23.22): 소리 없는 항목(RADIO_QUIET_ID)을 트는 동안 따로 둔 재생기로 잡음을 되풀이한다 ─────
+    // 잡음 파일은 화면 파일과 함께 복사된 www/sfx (js/radio.js noiseUrl과 같은 파일·크기). 음악이 아니라 오디오 포커스는 잡지 않는다
+    private ExoPlayer noise;
+    private String noiseK = "", noiseSet = "c";
+    private long noiseReadAt;
+    private static final float RADIO_NOISE_VOL = 0.4f; // js/radio.js NOISE_VOL과 같음
+
+    /** 설정 값 → 잡음 열쇠 (js/radio.js noiseOf와 같음): 없으면 「지지직 끊김」(c), "off"면 끔 */
+    static String noiseOf(@Nullable String v) {
+        if ("off".equals(v)) return "off";
+        return "a".equals(v) || "b".equals(v) || "c".equals(v) ? v : "c";
+    }
+
+    private void noiseSync() {
+        if (player == null) return;
+        MediaItem cur = player.getCurrentMediaItem();
+        boolean quiet = radio() && player.getPlayWhenReady() && cur != null && RADIO_QUIET_ID.equals(cur.mediaId);
+        String k = "off";
+        if (quiet) {
+            long now = SystemClock.elapsedRealtime();
+            if (now - noiseReadAt > 3000) { // 다른 화면에서 설정을 바꿀 수 있어 가끔 다시 읽는다
+                noiseReadAt = now;
+                JSONObject pr = App.get().db.prefs();
+                noiseSet = noiseOf(pr.isNull("radioNoise") ? null : pr.optString("radioNoise"));
+            }
+            k = noiseSet;
+        }
+        if ("off".equals(k)) { if (noise != null && noise.getPlayWhenReady()) noise.pause(); return; }
+        if (noise == null) {
+            noise = new ExoPlayer.Builder(this)
+                    .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
+                    .build();
+            noise.setRepeatMode(Player.REPEAT_MODE_ONE);
+        }
+        if (!k.equals(noiseK)) {
+            noiseK = k;
+            noise.setMediaItem(MediaItem.fromUri("asset:///www/sfx/radio-noise-" + k + ".wav"));
+            noise.prepare();
+        }
+        noise.setVolume(RADIO_NOISE_VOL);
+        if (!noise.getPlayWhenReady()) noise.play();
+    }
+
     private int xfadeMs() {
         if (radio()) return 0; // 라디오는 편성 시각대로 바로 잇는다
         long now = SystemClock.elapsedRealtime();
@@ -777,6 +823,7 @@ public class PlaybackService extends MediaSessionService {
         h.removeCallbacks(tick);
         h.removeCallbacks(xfTick);
         dropTail();
+        if (noise != null) { noise.release(); noise = null; }
         if (player != null) {
             finishListen(); saveQueue(); TapeWidget.push(this, null);
             try { App.get().now.publish(NowSync.PHONE, new JSONObject().put("playing", false).put("pos", player.getCurrentPosition())); } catch (Exception ignored) {}

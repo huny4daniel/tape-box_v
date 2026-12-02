@@ -1290,18 +1290,22 @@ pages.radio = () => {
   const C = Radio.channels();
   if (!C.length) return `<div class="page"><div class="section-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2></div>
     <div class="empty radio-empty"><i class="ic ic-radio"></i><p>아직 채널이 없어요. 설정에서 채널을 만들면 내 컬렉션이 편성표대로 하루 종일 흘러나와요.</p><a class="btn" href="#/settings">채널 만들러 가기</a></div></div>`;
-  // 방송 중인 채널이 위, 방송 시간이 아닌 채널이 아래 (각각 번호 순). 곡이 없어 못 트는 채널은 편성을 읽은 뒤(after) 아래로 옮긴다
-  const t = Radio.now(), off = (c) => Radio.onAirFrom(c.hours)(t) > t;
-  const S = C.slice().sort((a, b) => off(a) - off(b) || a.no - b.no);
-  return `<div class="page"><div class="section-head radio-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2><span class="radio-count">채널 ${C.length}개</span></div>
-    <div class="radio-list">${S.map((c) => `<button class="radio-ch${P.radio === c.id ? " on" : ""}${off(c) ? " off" : ""}" data-act="radio-play" data-ch="${esc(c.id)}" data-no="${c.no}">
+  // 방송 중인 채널이 위, 방송 시간이 아닌 채널이 아래. 그 안에서는 고른 정렬(채널 번호·방송 시간) 순. 곡이 없어 못 트는 채널은 편성을 읽은 뒤(after) 아래로 옮긴다
+  const t = Radio.now(), off = (c) => Radio.onAirFrom(c.hours)(t) > t, how = radioSort();
+  const S = C.slice().sort((a, b) => off(a) - off(b) || radioCmp(how, { no: a.no, st: Radio.startHour(a.hours) }, { no: b.no, st: Radio.startHour(b.hours) }));
+  return `<div class="page"><div class="section-head radio-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2><span class="radio-count">채널 ${C.length}개</span>
+    <label class="select radio-sort"><select data-act="radio-sort" aria-label="채널 정렬">${[["no", "채널 번호"], ["hours", "방송 시간"]].map(([k, n]) => `<option value="${k}"${k === how ? " selected" : ""}>${n}</option>`).join("")}</select></label></div>
+    <div class="radio-list">${S.map((c) => `<button class="radio-ch${P.radio === c.id ? " on" : ""}${off(c) ? " off" : ""}" data-act="radio-play" data-ch="${esc(c.id)}" data-no="${c.no}" data-st="${Radio.startHour(c.hours)}">
       ${radioCardInner(c)}</button>`).join("")}</div></div>`;
 };
+// 라디오 탭 정렬 (F-23.4): 채널 번호(기본) 또는 방송 시간(하루 종일 → 방송 시작이 이른 순). 같으면 번호 순. 모든 기기에 같이
+const radioSort = () => (Prefs.get("radioSort", null) === "hours" ? "hours" : "no");
+const radioCmp = (how, a, b) => (how === "hours" ? a.st - b.st : 0) || a.no - b.no;
 // 채널 한 줄의 속: 번호판 · 이름 · 장르 · 방송 시간 · 방송 상태. 라디오 탭과 재생 화면 채널 목록이 같이 쓴다
 const radioCardInner = (c) => `${Radio.plate(c)}
       <span class="radio-txt"><b>${esc(c.name)}</b><span class="radio-meta">${esc(Radio.genreText(c))}</span></span>
       <span class="radio-side"><span class="radio-hours">${Radio.hoursText(c.hours)}</span><span class="radio-live" data-ch-live="${esc(c.id)}">${P.radio === c.id ? "듣는 중" : "ON AIR"}</span></span>`;
-// 방송 상태 채우기: 편성을 읽어 방송 중이 아니면 「18시 시작」(방송 시간이 아님)·「곡 없음」(F-23.11). 다 읽으면 done
+// 방송 상태 채우기: 편성을 읽어 방송 중이 아니면 「OFF AIR」(방송 시간이 아님)·「곡 없음」(F-23.11). 다 읽으면 done
 function radioLiveFill(done) {
   const each = (id, f) => document.querySelectorAll(`[data-ch-live="${CSS.escape(id)}"]`).forEach(f);
   Radio.channels().forEach((c) => {
@@ -1310,20 +1314,21 @@ function radioLiveFill(done) {
       const next = Radio.onAirFrom(c.hours)(Radio.now()), wait = next > Radio.now();
       each(c.id, (n) => {
         n.closest("[data-ch]").classList.add("off");
-        n.textContent = P.radio === c.id ? "듣는 중" : wait ? `${new Date(next).getHours()}시 시작` : "곡 없음"; // 조용한 채널도 들을 수 있다 (F-23.19)
-        n.title = wait ? "방송 시간이 아니에요" : "편성할 곡이 없어요";
+        n.textContent = P.radio === c.id ? "듣는 중" : wait ? "OFF AIR" : "곡 없음"; // 조용한 채널도 들을 수 있다 (F-23.19)
+        n.title = wait ? `방송 시간이 아니에요 · ${new Date(next).getHours()}시 시작` : "편성할 곡이 없어요";
       });
     }).catch(() => each(c.id, (n) => (n.title = "편성을 불러오지 못했어요"))).finally(() => done && done());
   });
 }
 // 지금 방송 중인지는 편성을 읽어(비었으면 이어 짜서) 본다. 방송 시간이 지나가니 탭을 보는 동안 가끔 다시.
-// 방송 중이 아니면 오른쪽 표시가 「18시 시작」(방송 시간이 아님) 또는 「곡 없음」(편성할 곡이 없음, F-23.11)
+// 방송 중이 아니면 오른쪽 표시가 「OFF AIR」(방송 시간이 아님) 또는 「곡 없음」(편성할 곡이 없음, F-23.11)
 pages.radio.after = () => {
   const fill = () => radioLiveFill(reorder);
-  // 읽어 보니 방송 중이 아닌 채널(곡 없음 등)이 생겼으면 아래로: 방송 중 → 아님, 각각 번호 순
+  // 읽어 보니 방송 중이 아닌 채널(곡 없음 등)이 생겼으면 아래로: 방송 중 → 아님, 각각 고른 정렬 순
   const reorder = () => {
     const box = $(".radio-list"); if (!box) return;
-    const cards = [...box.children], want = cards.slice().sort((a, b) => a.classList.contains("off") - b.classList.contains("off") || +a.dataset.no - +b.dataset.no);
+    const how = radioSort(), k = (el) => ({ no: +el.dataset.no, st: +el.dataset.st });
+    const cards = [...box.children], want = cards.slice().sort((a, b) => a.classList.contains("off") - b.classList.contains("off") || radioCmp(how, k(a), k(b)));
     if (want.some((c, i) => c !== cards[i])) want.forEach((c) => box.appendChild(c));
   };
   fill();

@@ -785,3 +785,25 @@ test("F-05.5 아티스트·키워드 여러 개: 그중 하나라도 맞는 곡,
   assert.equal(M.ruleHasCond({ keywords: [] }), false);
   eq(M.ruleSummary({ keywords: ["밤", "비"], artists: ["윤슬", "LUMEN"] }, true), ["키워드 「밤·비」", "아티스트 「윤슬·LUMEN」"]);
 });
+
+test("F-23.22 방송 없을 때 잡음: 기본은 지지직 끊김, 끔과 세 가지만, 모르는 값은 기본으로", () => {
+  const R = radioOf();
+  assert.equal(R.noiseOf(null), "c");
+  assert.equal(R.noiseOf(undefined), "c");
+  assert.equal(R.noiseOf("off"), "off");
+  assert.equal(R.noiseOf("a"), "a");
+  assert.equal(R.noiseOf("b"), "b");
+  assert.equal(R.noiseOf("zz"), "c");
+  assert.equal(R.NOISE_VOL, 0.4);
+  assert.equal(R.noiseUrl("c"), "sfx/radio-noise-c.wav");
+  assert.equal(R.NOISES.map((n) => n[0]).join(","), "c,a,b");
+});
+
+test("F-23.4 방송 시간 순 정렬의 열쇠: 하루 종일이 먼저, 그다음 방송이 시작하는 시", () => {
+  const R = radioOf();
+  assert.equal(R.startHour(null), -1);
+  assert.equal(R.startHour({ from: 18, to: 22 }), 18);
+  assert.equal(R.startHour({ from: 21, to: 2 }), 21); // 자정을 넘는 방송
+  assert.equal(R.startHour({ parts: ["dawn", "night"] }), 21); // 밤(21~23)과 새벽(0~5)이 이어져 21시에 시작
+  assert.equal(R.startHour({ from: 9, to: 9 }), -1); // 잘못 적힌 것은 하루 종일로
+});

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 홈 화면 위젯 (라디오를 들을 때, F-23.18): 키 줄 없이 라디오 몸체가 위젯 칸을 꽉 채운다.
+     누르는 자리는 그림 위에 겹친 투명한 칸: 오른쪽 아래 손잡이 둘(왼쪽 이전·오른쪽 다음 채널), 나머지 몸체는 끄기·켜기.
+     몸체 그림은 위젯 비율이 달라도 centerCrop으로 꽉 채우므로, 칸 비율은 손잡이가 위젯 비율이 바뀌어도 그 칸 안에 들게 넉넉히 잡았다 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_radio_bg" android:clipToOutline="true">
+    <ImageView android:id="@+id/w_radio" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+        <FrameLayout android:id="@+id/w_r_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="70"
+            android:contentDescription="라디오 끄기·켜기" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="30" android:orientation="horizontal">
+            <FrameLayout android:id="@+id/w_r_body2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="50"
+                android:importantForAccessibility="no" />
+            <FrameLayout android:id="@+id/w_r_prev" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="26"
+                android:contentDescription="이전 채널" />
+            <FrameLayout android:id="@+id/w_r_next" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="24"
+                android:contentDescription="다음 채널" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

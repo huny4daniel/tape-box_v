@@ -21,7 +21,7 @@ val webAssetsDir = layout.buildDirectory.dir("generated/webAssets")
 val syncWebAssets = tasks.register<Sync>("syncWebAssets") {
     val root = rootProject.projectDir.parentFile
     from(root) {
-        include("index.html", "css/**", "js/**")
+        include("index.html", "css/**", "js/**", "sfx/**")
     }
     into(webAssetsDir.map { it.dir("www") })
 }

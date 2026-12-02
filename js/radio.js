@@ -25,6 +25,12 @@ const Radio = (() => {
     return g > 0 ? g : 0;
   }
 
+  // 조용한 채널의 잡음 (F-23.22): 설정 Prefs radioNoise — 없으면 기본 「지지직 끊김」(c), "off"면 끔. 폰(PlaybackService)도 같은 값·파일·크기
+  const NOISES = [["c", "지지직 끊김"], ["a", "거친 치지직"], ["b", "부드러운 쉬익"]];
+  const NOISE_VOL = 0.4; // 음악 크기에 견준 잡음 크기
+  const noiseOf = (v) => (v === "off" ? "off" : NOISES.some((n) => n[0] === v) ? v : "c");
+  const noiseUrl = (k) => `sfx/radio-noise-${k}.wav`; // 만드는 법: tools/sfx/radio_noise.py
+
   // 편성 짜기: from부터 until을 넘을 때까지 곡을 잇는다. 순서는 규칙 없이 랜덤 (아래 두 규칙을 지키는 곡 중 아무거나)
   //  candsAt(t): t에 편성할 수 있는 곡 [{ id, d(길이 ms), a: [대표 아티스트, 앨범 아티스트] }] (시간대마다 조건이 다를 수 있다)
   //  past: 이미 짜인 편성 [[시작, id, 길이]] (반복 금지·바로 앞 곡을 따지려고), artistsOf(id): 편성된 곡의 아티스트들, rnd: () => 0~1
@@ -123,6 +129,13 @@ const Radio = (() => {
       for (let h = f; h !== e; h = (h + 1) % 24) on[h] = true;
     }
     return on.every(Boolean) || !on.some(Boolean) ? null : on;
+  }
+  // 방송 시간 순 정렬의 열쇠 (F-23.4): 하루 중 방송이 처음 시작하는 시 (하루 종일이면 -1로 맨 앞). 자정을 넘는 방송(21~2시)은 21
+  function startHour(hours) {
+    const on = airHours(hours);
+    if (!on) return -1;
+    for (let h = 0; h < 24; h++) if (on[h] && !on[(h + 23) % 24]) return h;
+    return -1;
   }
   // → t가 방송 시간이면 t, 아니면 다음 방송 시작 시각 (정시)
   function onAirFrom(hours) {
@@ -439,5 +452,7 @@ const Radio = (() => {
     return c ? c.id : null;
   }
 
-  return { HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
+  const noise = () => noiseOf(typeof Prefs !== "undefined" ? Prefs.get("radioNoise", null) : null);
+
+  return { startHour, NOISES, NOISE_VOL, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
 })();

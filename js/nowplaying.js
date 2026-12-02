@@ -12,7 +12,7 @@ function renderBar() {
   const playIc = P.playing ? "ic-pause" : "ic-play", rc = P.radio && Radio.channel(P.radio);
   // 라디오: 앨범아트 대신 채널 번호판, 곡·아티스트는 감추고 채널 이름만 (css: html.radio-on #playerbar)
   bar.innerHTML = `
-    <div class="pb-now" data-act="open-full">${rc ? Radio.plate(rc) : art(t, 120)}<div><span class="pb-radio-kicker"><i class="ic ic-radio"></i>라디오</span><span class="radio-tag"><i class="ic ic-radio"></i><em></em></span><b><a href="#/track/${encodeURIComponent(t.id)}" data-stop>${esc(t.title)}</a></b><span>${artistLinks(t)}</span></div>
+    <div class="pb-now" data-act="open-full">${rc ? Radio.plate(rc) : art(t, 120)}<div><span class="pb-radio-kicker"><i class="ic ic-radio"></i>라디오</span><span class="radio-tag"><i class="ic ic-radio"></i><em></em><small class="radio-air"></small></span><b><a href="#/track/${encodeURIComponent(t.id)}" data-stop>${esc(t.title)}</a></b><span>${artistLinks(t)}</span></div>
       <button class="icon-btn fav${t.fav ? " on" : ""}" data-act="fav" data-id="${esc(t.id)}"><i class="ic ${t.fav ? "ic-heart-fill" : "ic-heart"}"></i></button></div>
     <div class="pb-center">
       <div class="pb-ctrl">
@@ -53,13 +53,19 @@ function setTagName(em, text) {
   em.innerHTML = `<i>${esc(text)}</i>`;
   requestAnimationFrame(() => marquee(em));
 }
+// 지금 방송 중인지: 「ON AIR」(곡이 나옴) / 「OFF AIR」(조용한 채널, F-23.19) / 「」(라디오가 아니거나 꺼짐)
+function radioAir() {
+  const ch = typeof P !== "undefined" && P ? P.radio : null, c = ch && Radio.channel(ch);
+  const cur = P && P.current;
+  return c && P.playing ? (cur && cur.id ? "ON AIR" : "OFF AIR") : ""; // 폰의 조용한 항목(radio:quiet)도 곡이 아니다
+}
 function radioLook() {
   const ch = typeof P !== "undefined" && P ? P.radio : null, c = ch && Radio.channel(ch);
   document.documentElement.classList.toggle("radio-on", !!ch);
   document.documentElement.classList.toggle("radio-paused", !!ch && !P.playing);
   $$(".radio-tag em").forEach((e) => setTagName(e, c ? (P.playing ? c.name : "라디오 꺼짐") : ""));
   // 재생 화면: 채널 이름 오른쪽에 지금 방송 중인지 (조용한 채널이면 OFF AIR, F-23.19). 꺼진 동안은 「라디오 꺼짐」만
-  const cur = P.current, air = c && P.playing ? (cur && cur.id ? "ON AIR" : "OFF AIR") : ""; // 폰의 조용한 항목(radio:quiet)도 곡이 아니다
+  const air = radioAir(); // 재생바·재생 화면 모두 (PC 미니 창은 js/mini.js가 받은 값으로)
   $$(".radio-tag .radio-air").forEach((e) => { e.textContent = air; e.classList.toggle("off", air === "OFF AIR"); });
   $$(".radio-tag .radio-hrs").forEach((e) => (e.textContent = air ? Radio.hoursText(c.hours) : "")); // 뱃지 옆에 방송 시간
 }

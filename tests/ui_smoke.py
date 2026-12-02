@@ -330,12 +330,27 @@ def main():
               r.tabCount = (document.querySelector(".radio-count") || {}).textContent;
               r.tabOrder = [...document.querySelectorAll(".radio-ch")].map((e) => e.dataset.no).join(",");
               r.tabArt = document.querySelectorAll(".radio-ch .art").length;
+              // 정렬 (F-23.4): 방송 중·아님은 그대로 나누고, 그 안에서 채널 번호(기본) 또는 방송 시간 순. CH 1만 지금부터 2시간 방송으로 바꿔 본다
+              { const prevH = Radio.channel(c1.id).hours || null; await Radio.update(c1.id, { hours: { from: h, to: (h + 2) % 24 } });
+                const order = () => [...document.querySelectorAll(".radio-ch")].map((e) => e.dataset.no).join(",");
+                rerender(); await wait(600); r.sortNo = order(); r.sortDef = (document.querySelector('[data-act="radio-sort"]') || {}).value;
+                const sel = document.querySelector('[data-act="radio-sort"]'); sel.value = "hours"; sel.dispatchEvent(new Event("change", { bubbles: true })); await wait(600);
+                r.sortHours = order();
+                const sel2 = document.querySelector('[data-act="radio-sort"]'); sel2.value = "no"; sel2.dispatchEvent(new Event("change", { bubbles: true })); await wait(300);
+                await Radio.update(c1.id, { hours: prevH }); rerender(); await wait(300); }
               // 넘기기 (F-23.15): 방송 시간이 아닌 CH 5도 건너뛰지 않고 들어가 조용히 켜 둠 (F-23.19), 끝에서는 처음으로
               await P.playRadio(c1.id); await wait(300);
               await P.next(); await wait(300);
               r.quiet = P.radio === c5.id && P.playing && !P.currentId && P.current && P.current.silent && P.local.audio.paused && !document.body.classList.contains("no-bar");
               openFull(); await wait(300); r.offAir = (document.querySelector("#fullplayer .np-meta .radio-air") || {}).textContent; closeFull(); // 조용한 채널은 OFF AIR
+              // 조용한 채널의 잡음 (F-23.22): 기본 지지직 끊김이 되풀이, 설정을 끄면 그치고 다른 소리를 고르면 바뀐다. 재생바에도 OFF AIR
+              { const nz = () => P.local._nz; await wait(200);
+                r.noise = { on: !!nz() && !nz().paused && nz().loop && nz().src.endsWith("sfx/radio-noise-c.wav"), bar: (document.querySelector("#playerbar .radio-air") || {}).textContent };
+                Prefs.set({ radioNoise: "off" }); P.local._noiseSync(); r.noise.off = nz().paused;
+                Prefs.set({ radioNoise: "a" }); P.local._noiseSync(); await wait(100); r.noise.a = !nz().paused && nz().src.endsWith("radio-noise-a.wav");
+                Prefs.set({ radioNoise: null }); P.local._noiseSync(); }
               await P.next(); await wait(300); r.skip = P.radio === c6.id;
+              r.noise.stop = P.local._nz.paused; r.noise.barOn = (document.querySelector("#playerbar .radio-air") || {}).textContent; // 방송 중인 채널로 가면 잡음은 그치고 ON AIR
               await P.next(); await wait(300); r.wrap = P.radio === c1.id;
               await P.prev(); await wait(300); r.back = P.radio === c6.id;
               // 편성을 기다리는 사이 다음을 또 누르면 그 채널에서부터 넘긴다 (같은 채널을 다시 틀어 앞의 것을 취소하지 않게)
@@ -379,7 +394,9 @@ def main():
                 const frame = (e) => { const cs = getComputedStyle(e); return (cs.maskImage || cs.webkitMaskImage || "none") === "none"; };
                 r.frameSharp = frame(nmS.parentElement) && frame(song.parentElement); // 테두리 있는 칸은 흐리지 않는다
                 nmS.firstElementChild.textContent = was; marquee(nmS); }
-              r.center = mid(); await wait(300); P.pause(); await wait(300); r.centerPaused = mid(); r.layPaused = lay();
+              const pw = () => { const b = fp.querySelector(".np-play"), i = b.querySelector(".ic"), bar = document.querySelector("#playerbar .pb-play .ic"); const isP = (e) => !!e && getComputedStyle(e).getPropertyValue("--i").includes("v8.5"); return { np: isP(i), bar: isP(bar), op: +getComputedStyle(b).opacity }; };
+              r.powerOn = pw();
+              r.center = mid(); await wait(300); P.pause(); await wait(300); r.centerPaused = mid(); r.layPaused = lay(); r.powerOff = pw();
               r.airPaused = fp.querySelector(".np-meta .radio-air").textContent === "" && fp.querySelector(".np-meta .radio-hrs").textContent === "" && fp.querySelector(".np-meta .radio-tag em").textContent === "라디오 꺼짐";
               // 재생목록 단추는 채널 목록을 연다 (편성표 대신)
               fp.querySelector('.np-q-btn').click(); await wait(300);
@@ -442,10 +459,14 @@ def main():
               return r;
             }""")
             check("F-23.5 채널 번호: 비우면 다음 번호, 겹치면 막기, 탭에 번호", rn["nos"] == ["1:하나", "5:다섯", "6:여섯"] and rn["dupBlocked"] and rn["tabNo"] == ["CH 1", "CH 6", "CH 5"], str(rn))
-            check("F-23.4 라디오 탭: 앨범아트 대신 번호판, 장르·방송 시간", rn["tabArt"] == 0 and len(rn["tabMeta"]) == 3 and all(":00 ~ " in m and " · " in m for m in rn["tabMeta"]) and rn["tabMeta"][0].endswith("00:00 ~ 24:00") and not rn["tabMeta"][2].endswith("00:00 ~ 24:00") and rn["tabOff"].endswith("시 시작") and rn["tabCount"] == "채널 3개" and rn["tabOrder"] == "1,6,5", str([rn.get("tabMeta"), rn.get("tabOff")]))
+            check("F-23.4 라디오 탭: 앨범아트 대신 번호판, 장르·방송 시간", rn["tabArt"] == 0 and len(rn["tabMeta"]) == 3 and all(":00 ~ " in m and " · " in m for m in rn["tabMeta"]) and rn["tabMeta"][0].endswith("00:00 ~ 24:00") and not rn["tabMeta"][2].endswith("00:00 ~ 24:00") and rn["tabOff"] == "OFF AIR" and rn["tabCount"] == "채널 3개" and rn["tabOrder"] == "1,6,5", str([rn.get("tabMeta"), rn.get("tabOff")]))
+            check("F-23.22 조용한 채널의 잡음: 기본 지지직 끊김 되풀이, 끄면 그침, 고르면 바뀜, 방송 중인 채널로 가면 그침", rn["noise"]["on"] and rn["noise"]["off"] and rn["noise"]["a"] and rn["noise"]["stop"], str(rn["noise"]))
+            check("F-23.3 재생바 채널 이름 옆 ON AIR·OFF AIR", rn["noise"]["bar"] == "OFF AIR" and rn["noise"]["barOn"] == "ON AIR", str(rn["noise"]))
+            check("F-23.4 라디오 탭 정렬: 기본 채널 번호, 방송 시간을 고르면 방송 중인 것 안에서 시작 순", rn["sortDef"] == "no" and rn["sortNo"] == "1,6,5" and rn["sortHours"] == "6,1,5", str([rn.get("sortNo"), rn.get("sortHours"), rn.get("sortDef")]))
             check("F-23.15·F-23.19 채널 넘기기: 방송 시간이 아닌 채널도 들어가 조용히, 끝에서 처음으로, 기다리는 사이 또 누르면 그다음으로", rn["quiet"] and rn["skip"] and rn["wrap"] and rn["back"] and rn["rapid"] and rn["knob"], str(rn))
             check("F-23.16 라디오 재생 화면: 카세트 대신 라디오, 지금 채널 번호", rn["set"]["radio"] and not rn["set"]["tape"] and rn["set"]["no"] == "6" and rn["set"]["cur"] == "6" and rn["set"]["prev"] == "5" and rn["set"]["next"] == "1", str(rn["set"]))
             check("F-23.3 재생 단추는 가운데 (멈춰도)", rn["center"] < 2 and rn["centerPaused"] < 2, str(rn))
+            check("F-23.3 라디오의 가운데 단추는 전원 모양 (재생 화면·재생바), 꺼지면 흐림", rn["powerOn"]["np"] and rn["powerOn"]["bar"] and rn["powerOn"]["op"] == 1 and rn["powerOff"]["np"] and rn["powerOff"]["op"] < 1, str((rn["powerOn"], rn["powerOff"])))
             check("F-23.16 곡 정보·단추는 테이프와 같은 자리, 채널 이름은 제목 위, 안테나", rn["layRadio"] == rn["layTape"] == rn["layPaused"] and rn["boxRadio"].split(",")[1:] == rn["boxTape"].split(",")[1:] and 0 <= int(rn["boxTape"].split(",")[0]) - int(rn["boxRadio"].split(",")[0]) <= 24 and rn["song"] and rn["marquee"] and rn["nameMarquee"] and rn["frameSharp"] and rn["noTime"] and rn["fixedBg"] and rn["tagAbove"] and rn["chList"] and rn["antenna"] and rn["prop"], str(rn))
             check("F-23.16 채널 이름 옆 ON AIR, 조용한 채널은 OFF AIR, 꺼지면 「라디오 꺼짐」만", rn["onAir"] and rn["offAir"] == "OFF AIR" and rn["airPaused"], str([rn.get("onAir"), rn.get("offAir"), rn.get("airPaused")]))
             check("대기열 곡 오른쪽 클릭 메뉴·대기열에서 빼기", rn["qMenu"], str(rn.get("qMenu")))

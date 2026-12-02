@@ -135,6 +135,13 @@ document.addEventListener("click", (e) => {
         Prefs.set({ ostMode: on ? true : null });
         rerender(); toast(on ? "앨범 목록 맨 위에 OST를 작품별로 묶어 보여 줘요" : "OST 모드를 껐어요"); return;
       }
+      case "radio-noise": { // 방송 없을 때 잡음 (모든 기기에 같이 적용, F-23.22). 기본(지지직 끊김)은 지워 둔다
+        const v = Radio.noiseOf(a.dataset.v);
+        Prefs.set({ radioNoise: v === "c" ? null : v });
+        noisePreview(v);
+        if (P.local._noiseSync) P.local._noiseSync(); // 지금 조용한 채널을 듣는 중이면 바로 바뀐다
+        rerender(); toast(v === "off" ? "방송 없을 때 잡음을 껐어요" : `방송 없을 때 「${(Radio.NOISES.find((n) => n[0] === v) || [])[1]}」 잡음이 들려요`); return;
+      }
       case "lyr-made": { // 만든 싱크 가사 쓰기 (모든 기기에 같이 적용)
         const on = !a.classList.contains("on");
         Prefs.set({ lyrMadeOff: on ? null : true });
@@ -212,6 +219,7 @@ document.addEventListener("dblclick", (e) => {
 document.addEventListener("change", (e) => {
   const a = e.target.closest("[data-act]"); if (!a) return;
   if (a.dataset.act === "col-sort") { colState.sort = a.value; saveCol(); rerender(); }
+  if (a.dataset.act === "radio-sort") { Prefs.set({ radioSort: a.value === "hours" ? "hours" : null }); rerender(); } // 라디오 탭 정렬 (F-23.4)
   if (a.dataset.act === "lib-sort") { libSort[a.dataset.k] = a.value; saveLibSort(); rerender(); }
   if (a.dataset.act === "xfade-sec") { Prefs.set({ xfadeSec: Math.max(1, Math.min(12, +a.value || 6)) }); rerender(); }
   if (a.dataset.act === "track-lang") {
@@ -232,6 +240,16 @@ document.addEventListener("input", (e) => {
 });
 
 const saveCol = () => Prefs.set({ col: Object.assign({}, colState) });
+// 잡음을 고를 때 3초만 들려준다 (F-23.22). 이어서 또 고르면 앞의 것은 바로 그친다
+let noiseDemo = null;
+function noisePreview(k) {
+  if (noiseDemo) { clearTimeout(noiseDemo.t); noiseDemo.a.pause(); noiseDemo = null; }
+  if (k === "off") return;
+  const a = new Audio(Radio.noiseUrl(k));
+  a.volume = Math.max(0, Math.min(1, P.volume * Radio.NOISE_VOL));
+  a.play().catch(() => {});
+  noiseDemo = { a, t: setTimeout(() => { a.pause(); noiseDemo = null; }, 3000) };
+}
 function ctxFor(name) {
   const r = route();
   if (name === "album") { const a = L.albums.get(r.arg); return { type: "album", id: r.arg, name: a && a.title }; }

@@ -218,7 +218,7 @@
       if (!t) return;
       if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; Radio.hush(); } // 다른 곡을 열면 쉼(과 안내)은 끝
       this._clearSays(); this._hushOver();
-      this._silent = false;
+      this._silent = false; this._noiseSync();
       if (this._tail && this._tail.timer) this._endFade(); // 겹치는 중에 다른 곡으로 넘기면 앞 곡은 바로 멈춘다
       if (this.blocked) autoplay = false; // 폰과 끊긴 동안은 틀지 않는다 (F-14.4)
       this.dur = t.duration || 0; this.pos = pos; this._want = !!autoplay; this._fails = 0;
@@ -244,9 +244,19 @@
       try { this.audio.removeAttribute("src"); this.audio.load(); } catch (e) {}
       this.queue = []; this.index = -1; this.pos = 0; this.dur = 0;
       this._silent = true; this.playing = true; this._want = true; this._state();
+      this._noiseSync();
+    }
+    // 조용한 채널을 켜 둔 동안만 잡음을 되풀이한다 (F-23.22). 설정을 끄거나 곡이 나오거나 멈추면 바로 그친다
+    _noiseSync() {
+      const k = this._silent && this.playing && typeof Radio !== "undefined" ? Radio.noise() : "off";
+      if (k === "off") { if (this._nz && !this._nz.paused) this._nz.pause(); return; }
+      if (!this._nz) { this._nz = new Audio(); this._nz.loop = true; }
+      if (this._nzK !== k) { this._nz.src = Radio.noiseUrl(k); this._nzK = k; }
+      this._nz.volume = Math.max(0, Math.min(1, this._vol * Radio.NOISE_VOL));
+      if (this._nz.paused) this._nz.play().catch(() => {});
     }
     pause() {
-      if (this._silent) { this._silent = false; this.playing = false; this._state(); } // 조용한 채널을 끔
+      if (this._silent) { this._silent = false; this.playing = false; this._state(); this._noiseSync(); } // 조용한 채널을 끔
       if (this._gapT) { clearTimeout(this._gapT); this._gapT = 0; Radio.hush(); this.playing = false; this._state(); } // 쉬는 중에 멈춤
       this._clearSays(); this._hushOver();
       const wasPaused = this.audio.paused;
@@ -283,7 +293,7 @@
     toggle() { this.audio.paused && !this._gapT && !this._silent ? this.play() : this.pause(); }
     seek(ms) { this.pos = ms; if (this.audio.src) this.audio.currentTime = ms / 1000; this.emit("time", { pos: ms, dur: this.dur }); }
     get volume() { return this._vol; }
-    set volume(v) { this._vol = v; if (!this._tail) this.audio.volume = v * this._gain(); try { localStorage.setItem("mc.vol", String(v)); } catch (e) {} }
+    set volume(v) { this._vol = v; if (!this._tail) this.audio.volume = v * this._gain(); if (this._silent) this._noiseSync(); try { localStorage.setItem("mc.vol", String(v)); } catch (e) {} }
     _meta(t) {
       if (!("mediaSession" in navigator)) return;
       const art = API.artUrl(t.albumKey, 512);
@@ -691,6 +701,7 @@
       if (this._radioKey != null && Radio.planKey(Radio.channel(ch)) !== this._radioKey) { this.radioSoft(ch); return; }
       if (L._gapT) return;
       if (L._silent) { // 조용한 채널: 방송이 시작됐거나 맞는 곡이 생겼으면 그때부터 들린다 (F-23.19)
+        L._noiseSync(); // 다른 화면에서 잡음 설정을 바꿨을 수 있다
         this._radioBusy = true;
         Radio.live(ch).then((lv) => { if (lv && this.radio === ch && L._silent) return this.playRadio(ch, true); }).catch(() => {}).finally(() => { this._radioBusy = false; });
         return;

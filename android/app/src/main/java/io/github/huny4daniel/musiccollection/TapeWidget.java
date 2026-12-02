@@ -212,15 +212,13 @@ public class TapeWidget extends AppWidgetProvider {
     private static RemoteViews build(Context c) {
         SharedPreferences s = prefs(c);
         boolean playing = s.getBoolean("playing", false), radio = radio(c);
-        // 라디오는 릴이 없으니 멈춘 모양(릴 그림 없는) 틀에 라디오 그림만
-        RemoteViews v = new RemoteViews(c.getPackageName(), playing && !radio ? R.layout.widget_tape_play : R.layout.widget_tape_pause);
-        v.setImageViewBitmap(R.id.w_tape, radio ? radioBitmap(c, s) : tapeBitmap(c, s));
-        // 라디오엔 셔플·반복이 없고, 이전·다음은 채널 넘기기 (F-23.15)
-        int extra = radio ? android.view.View.INVISIBLE : android.view.View.VISIBLE;
-        v.setViewVisibility(R.id.w_shuffle, extra); v.setViewVisibility(R.id.w_repeat, extra);
-        v.setContentDescription(R.id.w_prev, radio ? "이전 채널" : "이전 곡");
-        v.setContentDescription(R.id.w_next, radio ? "다음 채널" : "다음 곡");
-        v.setContentDescription(R.id.w_tape, radio ? "지금 듣는 라디오" : "지금 재생 중인 카세트");
+        if (radio) return buildRadio(c, s);
+        RemoteViews v = new RemoteViews(c.getPackageName(), playing ? R.layout.widget_tape_play : R.layout.widget_tape_pause);
+        v.setImageViewBitmap(R.id.w_tape, tapeBitmap(c, s));
+        v.setViewVisibility(R.id.w_shuffle, android.view.View.VISIBLE); v.setViewVisibility(R.id.w_repeat, android.view.View.VISIBLE);
+        v.setContentDescription(R.id.w_prev, "이전 곡");
+        v.setContentDescription(R.id.w_next, "다음 곡");
+        v.setContentDescription(R.id.w_tape, "지금 재생 중인 카세트");
         v.setImageViewResource(R.id.w_toggle, playing ? R.drawable.wm_ic_pause : R.drawable.wm_ic_play);
         v.setOnClickPendingIntent(R.id.w_prev, key(c, ACT_PREV, 1));
         v.setOnClickPendingIntent(R.id.w_toggle, key(c, ACT_TOGGLE, 2));
@@ -232,6 +230,18 @@ public class TapeWidget extends AppWidgetProvider {
         v.setImageViewResource(R.id.w_repeat, rm == Player.REPEAT_MODE_ONE ? R.drawable.wm_ic_repeat1_on : rm == Player.REPEAT_MODE_ALL ? R.drawable.wm_ic_repeat_on : R.drawable.wm_ic_repeat_off);
         Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         v.setOnClickPendingIntent(R.id.w_tape_area, PendingIntent.getActivity(c, 4, open, PendingIntent.FLAG_IMMUTABLE));
+        return v;
+    }
+
+    /** 라디오를 들을 때 (F-23.18): 키 줄 없이 라디오 몸체만 꽉. 손잡이 왼쪽·오른쪽은 이전·다음 채널, 그 밖의 몸체는 끄기·켜기 (F-23.15) */
+    private static RemoteViews buildRadio(Context c, SharedPreferences s) {
+        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_radio);
+        v.setImageViewBitmap(R.id.w_radio, radioBitmap(c, s));
+        PendingIntent toggle = key(c, ACT_TOGGLE, 2);
+        v.setOnClickPendingIntent(R.id.w_r_body, toggle);
+        v.setOnClickPendingIntent(R.id.w_r_body2, toggle);
+        v.setOnClickPendingIntent(R.id.w_r_prev, key(c, ACT_PREV, 1));
+        v.setOnClickPendingIntent(R.id.w_r_next, key(c, ACT_NEXT, 3));
         return v;
     }
 
@@ -374,8 +384,8 @@ public class TapeWidget extends AppWidgetProvider {
     // ───────── 라디오 그림 (시스템 재생 패널과 같은 radio_art 위에 채널·곡, F-18.2) ─────────
 
     private static Bitmap radioArt;
-    // radio_art.png(640×640) 안의 자리: 라디오 몸체를 잘라 위젯 비율에 맞추고, 글자 칸 셋을 덮어 쓴다
-    private static final RectF R_CROP = new RectF(40, 112, 600, 522);
+    // radio_art.png(640×640) 안의 자리: 나무 몸체만 꼭 맞게 잘라(안테나·바깥 배경 없이) 위젯 칸을 꽉 채우고, 글자 칸 셋을 덮어 쓴다
+    private static final RectF R_CROP = new RectF(72, 194, 568, 500);
     private static final RectF R_NO = new RectF(332, 314, 408, 352), R_NAME = new RectF(414, 314, 544, 352), R_SONG = new RectF(332, 360, 544, 392);
 
     private static Bitmap radioBitmap(Context c, SharedPreferences s) {
@@ -386,11 +396,10 @@ public class TapeWidget extends AppWidgetProvider {
         if (k.equals(cacheKey) && cacheBmp != null) return cacheBmp;
         if (radioArt == null) radioArt = BitmapFactory.decodeResource(c.getResources(), R.drawable.radio_art);
 
-        Bitmap bmp = Bitmap.createBitmap(Math.round(W * SCALE), Math.round(H * SCALE), Bitmap.Config.RGB_565);
+        int bw = Math.round(W * SCALE);
+        Bitmap bmp = Bitmap.createBitmap(bw, Math.round(bw * R_CROP.height() / R_CROP.width()), Bitmap.Config.RGB_565);
         Canvas cv = new Canvas(bmp);
-        cv.drawColor(radioArt.getPixel(Math.round(R_CROP.left) + 4, Math.round(R_CROP.centerY()))); // 그림 바탕색 그대로 이어서
-        float sc = bmp.getHeight() / R_CROP.height();
-        cv.translate((bmp.getWidth() - R_CROP.width() * sc) / 2, 0);
+        float sc = bmp.getWidth() / R_CROP.width();
         cv.scale(sc, sc);
         cv.translate(-R_CROP.left, -R_CROP.top);
         Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);

@@ -95,6 +95,15 @@ public class RadioOrderTest {
         assertFalse(PlaybackService.stocked(2, loaded + 6 * 3600_000L - 30 * 60_000L, loaded)); // 넣어 둔 몇 시간치가 바닥나 감 → 다시 채움
     }
 
+    @Test public void f23_22_noiseKeySameAsScreen() {
+        // js/radio.js noiseOf와 같음: 없으면 지지직 끊김(c), off면 끔
+        assertEquals("c", PlaybackService.noiseOf(null));
+        assertEquals("c", PlaybackService.noiseOf("zz"));
+        assertEquals("off", PlaybackService.noiseOf("off"));
+        assertEquals("a", PlaybackService.noiseOf("a"));
+        assertEquals("b", PlaybackService.noiseOf("b"));
+    }
+
     @Test public void f23_20_fadeSameAsScreen() {
         long d = 200_000;
         assertEquals(0f, PlaybackService.fadeGain(0, d), 1e-6);
