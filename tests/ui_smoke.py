@@ -435,16 +435,14 @@ def main():
               await Radio.update(c6.id, { name: "여섯 바뀜" }); r.renameNoCut = cuts.length === 0 && Radio.channel(c6.id).name === "여섯 바뀜";
               const lv = await Radio.live(c6.id), end = lv.items[0][0] + lv.items[0][2];
               await Radio.update(c6.id, { rule: { genres: [g[0]] } }); r.recut = cuts.length === 1 && cuts[0][0] === c6.id && cuts[0][1] === end;
-              // 예전 규칙·다른 화면의 예전 설정으로 짠 곡이 남아 있으면 그 곡부터 다시 짠다, 새 버전이면 채널마다 한 번 다시 짠다 (F-23.10)
+              // 예전 규칙·다른 화면의 예전 설정으로 짠 곡이 남아 있으면 그 곡부터 다시 짠다 (F-23.10). 남은 곡이 맞으면 그대로
               { const m = Radio.matcher(Radio.channel(c6.id).rule), bad = L.tracks.find((t) => !m(t)), A0 = (await API.radio(c6.id, 0, 9e15)).items;
                 const k = A0.findIndex((x) => x[0] > Radio.now() + 60000), at0 = A0[k][0];
                 await API.radioCut(c6.id, at0); await API.radioExtend(c6.id, A0[k - 1][0] + A0[k - 1][2], [[at0, bad.id, 200000]]);
                 cuts.length = 0; await Radio.ensure(c6.id);
                 const A1 = (await API.radio(c6.id, 0, 9e15)).items;
                 r.stale = cuts.length === 1 && cuts[0][1] === at0 && !A1.some((x) => x[1] === bad.id && x[0] >= at0) && A1.length > k;
-                const pv = phoneVer; phoneVer = "새 버전"; cuts.length = 0; await Radio.ensure(c6.id); const once = cuts.length;
-                await Radio.ensure(c6.id); phoneVer = pv;
-                r.verCut = once === 1 && cuts.length === 1 && cuts[0][1] > Radio.now() && Prefs.get("radioPlanVer", {})[c6.id] === "새 버전"; }
+                cuts.length = 0; await Radio.ensure(c6.id); r.keep = cuts.length === 0; }
               // 고치기 창에서 다른 채널 번호로 바꾸려 하면 막는다
               radioModal(c6.id); await wait(80);
               const f = document.querySelector("#rule-form"); r.editNo = f.no.value; r.nameMax = f.name.maxLength; r.noOpts = !f.ost && !f.playsMin && !f.playsMax && !f.idleDays && !!f.fav && !!f.addedDays;
@@ -505,7 +503,7 @@ def main():
             check("F-23.17 홈 맨 위는 지금 듣는 라디오", rn["home"]["kicker"] == "지금 듣고 있는 라디오" and rn["home"]["genre"] and rn["home"]["radio"] and not rn["home"]["tape"] and rn["home"]["name"] == "하나" and rn["home"]["mid"], str(rn["home"]))
             check("F-23.7 라디오는 최근 들은 테이프에 넣지 않음", rn["noRecent"], str(rn))
             check("F-23.10 조건을 고치면 지금 곡 다음부터 다시 짬, 이름만은 그대로", rn["renameNoCut"] and rn["recut"], str(rn))
-            check("F-23.10 예전 조건으로 짠 곡이 남은 편성은 그 곡부터 다시 짬, 새 버전이면 채널마다 한 번 다시 짬", rn.get("stale") and rn.get("verCut"), str({k: rn.get(k) for k in ("stale", "verCut")}))
+            check("F-23.10 예전 조건으로 짠 곡이 남은 편성은 그 곡부터 다시 짬, 맞으면 그대로", rn.get("stale") and rn.get("keep"), str({k: rn.get(k) for k in ("stale", "keep")}))
             check("F-23.5 고치기: 다른 채널 번호로는 못 바꿈, 조건 종류끼리도 하나라도(빼는 조건은 마지막), 듣던 채널 지우면 라디오 끝", rn["editNo"] == "6" and rn["nameMax"] == 10 and rn["noOpts"] and rn["exChip"] and rn["exclude"] and rn["orTypes"] and rn["noInst"] and rn["editDupBlocked"] and rn["delArmed"] and rn["deleted"], str(rn))
             # F-23.5 듣는 중에 채널 설정을 고치면 지금 곡은 다시 열지 않고(끊김 없이) 다음 곡부터 새 편성 — 이 화면에서 고칠 때·다른 화면에서 고칠 때
             rs = pg.evaluate("""async () => {
