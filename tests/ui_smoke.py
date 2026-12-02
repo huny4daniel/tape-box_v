@@ -664,6 +664,15 @@ def main():
               return r;
             }""")
             check("F-23.5 라디오 테이프 조건·F-05.6 골라도 그대로인 칩 감추기", all(tc.values()), str(tc))
+            # 폰에서 테이프를 들으며 가사 메모지를 펼쳐 둔 채 라디오를 틀어도 오류 없이 라디오 화면 (메모지 자리가 없다)
+            if mobile:
+                mm = pg.evaluate("""async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)), T = [], ot = window.toast; window.toast = (m) => { T.push(m); return ot(m); };
+                  P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); await wait(300); openFull(); await wait(300); setMemo(true); await wait(100);
+                  const memo = npMemo; const id = Radio.create("메모 시험", {}, null); location.hash = "#/radio"; await wait(800);
+                  document.querySelector(`[data-act="radio-play"][data-ch="${id}"]`).click(); await wait(1000);
+                  const ok = { memo, toast: T.join("|"), radio: !!document.querySelector("#fullplayer .radio-set") };
+                  window.toast = ot; P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); await wait(400); setMemo(false); closeFull(); Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(300); return ok; }""")
+                check("F-23.16 메모지를 펼쳐 둔 채 라디오를 틀어도 오류 없음", mm["memo"] and mm["toast"] == "" and mm["radio"], str(mm))
             pg.evaluate("h => { location.hash = h; }", "#/track/" + ids["t"]); pg.wait_for_timeout(300)
             pg.select_option('[data-act="track-lang"]', "ja"); pg.wait_for_timeout(300)
             check("F-09.2 곡 언어 고르기", pg.evaluate("t => L.byId.get(t).lg === 'ja' && L.byId.get(t).lang === 'ja'", ids["t"]), "고른 언어가 반영 안 됨")

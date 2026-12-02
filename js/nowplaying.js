@@ -140,6 +140,7 @@ function lyricsHtml(d) {
   return `<div class="lyrics plain">${d.plain.split(/\r?\n/).map((l) => `<p class="ln">${lyrText(l) || "&nbsp;"}</p>`).join("")}</div>`;
 }
 function mountLyrics(box) {
+  if (!box) return;
   const t = P.current;
   if (!t || !t.id) { box.innerHTML = `<div class="lyrics plain"><p class="note">재생 중인 곡이 없어요</p></div>`; return; } // 조용한 채널은 빈 곡 (F-23.19)
   box.innerHTML = `<div class="lyrics plain"><p class="note">가사를 불러오는 중…</p></div>`;
@@ -354,7 +355,8 @@ function renderFull() {
   const nd = $(".rs-needle", fp); // 바늘은 앞 채널 자리에서 새 자리로 돌아간다
   if (nd) { const x = +nd.dataset.x; if (npNeedle != null && npNeedle !== x) { nd.style.transition = "none"; nd.style.left = npNeedle + "%"; nd.getBoundingClientRect(); nd.style.transition = ""; nd.style.left = x + "%"; } npNeedle = x; }
   if (npMemo && !isMobile()) setMemo(false); // PC 재생 화면에는 메모지 가사를 띄우지 않는다
-  if (npMemo) mountLyrics($(".np-memo [data-lyr]", fp));
+  const memo = $(".np-memo [data-lyr]", fp); // 라디오에는 메모지가 없다 (테이프를 들으며 펼쳐 둔 채 라디오를 틀어도)
+  if (npMemo && memo) mountLyrics(memo);
   updateTime();
   radioLook(); // 새로 그린 채널 이름 칸을 채운다
 }
