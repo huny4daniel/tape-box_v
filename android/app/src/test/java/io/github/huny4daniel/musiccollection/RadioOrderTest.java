@@ -79,6 +79,9 @@ public class RadioOrderTest {
         assertEquals("봄날", PlaybackService.speakTitle("봄날 (Spring Day) [Live]"));
         assertEquals("사랑 다시", PlaybackService.speakTitle("사랑（Remix）다시"));
         assertEquals("(Intro)", PlaybackService.speakTitle("(Intro)"));
+        // 가수 이름의 괄호 안도 읽지 않는다 (tests/model_test.js F-23.14 괄호)
+        assertEquals("아이유의|스물셋 띄워드립니다", PlaybackService.introText(2000, "스물셋 (Live) [Remastered]", "아이유 (IU)"));
+        assertEquals("지금 바로 만나보실 노래,|이소라가 부릅니다.|널", PlaybackService.introText(1000, "널 〈Acoustic〉", "이소라《Sora》"));
         // 끝자리 5 = 둘 다: 곡 -2초- 시각(5.5초) -1초- 소개 -2초- 곡
         long e2 = at(15, 1);
         PlaybackService.Cue cb = PlaybackService.cue(e2, 2000 + 5500 + 1000 + 5000 + 2000 + 5, "스물셋", "아이유");

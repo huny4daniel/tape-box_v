@@ -30,6 +30,7 @@ const Radio = (() => {
   // 조용한 채널의 잡음 (F-23.22): 설정 Prefs radioNoise — 없으면 기본 「지지직 끊김」(c), "off"면 끔. 폰(PlaybackService)도 같은 값·파일·크기
   const NOISES = [["c", "지지직 끊김"], ["a", "거친 치지직"], ["b", "부드러운 쉬익"]];
   const NOISE_VOL = 0.4; // 음악 크기에 견준 잡음 크기
+  const NOISE_HOP = 400; // 채널을 바꿀 때 잡음이 끊기는 시간. 그 뒤 다른 지점부터 (폰 PlaybackService.RADIO_NOISE_HOP과 같음)
   const noiseOf = (v) => (v === "off" ? "off" : NOISES.some((n) => n[0] === v) ? v : "c");
   const noiseUrl = (k) => `sfx/radio-noise-${k}.wav`; // 만드는 법: tools/sfx/radio_noise.py
 
@@ -240,15 +241,17 @@ const Radio = (() => {
   }
   // 「|」 자리에서 잠깐(PAUSE) 쉬고 읽는다: 「이어서 들으실 곡은 ‧ 이소라의 ‧ 널입니다」 (F-23.14). {g}: 가수 이름 뒤 이·가
   const INTROS = ["이어서 들으실 곡은|{a}의|{t}입니다", "지금 바로 만나보실 노래,|{a}{g} 부릅니다.|{t}", "{a}의|{t} 띄워드립니다", "{a}의|{t}"];
-  // 제목의 괄호와 그 안(「(Feat. …)」「[Live]」 등)은 읽지 않는다. 다 빼면 비는 제목은 그대로 (F-23.14) — 폰(PlaybackService.speakTitle)도 같은 규칙
+  // 가수 이름·제목의 괄호와 그 안(「(Feat. …)」「[Live]」「아이유 (IU)」 등)은 읽지 않는다. 다 빼면 비는 이름은 그대로 (F-23.14) — 폰(PlaybackService.speakTitle)도 같은 규칙
+  const BRACKETS = /\([^)]*\)|\[[^\]]*\]|\{[^}]*\}|<[^>]*>|（[^）]*）|【[^】]*】|〈[^〉]*〉|《[^》]*》|［[^］]*］/g;
   function speakTitle(t) {
-    const s = String(t).replace(/\([^)]*\)|\[[^\]]*\]|（[^）]*）|【[^】]*】/g, " ").replace(/\s+/g, " ").trim();
-    return s || String(t).trim();
+    const s = String(t || "").replace(BRACKETS, " ").replace(/\s+/g, " ").trim();
+    return s || String(t || "").trim();
   }
   function introText(start, x) {
     if (!x || !x.title) return "";
     const s = x.artist ? INTROS[Math.floor(start / 1000) % INTROS.length] : "이어서 들으실 곡은|{t}입니다";
-    return s.replace("{a}", x.artist || "").replace("{g}", josaIga(x.artist)).replace("{t}", speakTitle(x.title));
+    const a = x.artist ? speakTitle(x.artist) : "";
+    return s.replace("{a}", a).replace("{g}", josaIga(a)).replace("{t}", speakTitle(x.title));
   }
   function cues(items, k, info) {
     const a = items[k], n = items[k + 1], out = { now: [], nowAt: 0, intro: [], introAt: 0 };
@@ -496,5 +499,5 @@ const Radio = (() => {
 
   const noise = () => noiseOf(typeof Prefs !== "undefined" ? Prefs.get("radioNoise", null) : null);
 
-  return { TAIL, ruleTypes, startHour, NOISES, NOISE_VOL, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, josaIga, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
+  return { TAIL, ruleTypes, startHour, NOISES, NOISE_VOL, NOISE_HOP, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, josaIga, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
 })();

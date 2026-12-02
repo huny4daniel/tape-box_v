@@ -386,6 +386,7 @@ public class PlaybackService extends MediaSessionService {
             // 막지 않고 켜 둔 채 조용히: 첫 곡 시작까지(길어도 1분씩) 소리 없는 항목을 튼다. 끝나면 다시 편성을 보고,
             // 그사이 방송이 시작됐거나 화면이 새 곡으로 편성을 짰으면 그때부터 들린다
             cueGen++; // 조용한 동안은 읽을 안내가 없다
+            if (force) noiseJump = true; // 채널을 바꿔 들어왔다 (F-23.22)
             long wait = list.isEmpty() ? RADIO_QUIET : Math.max(1000, Math.min(RADIO_QUIET, air.get(0)[0] - now));
             MediaItem quiet = new MediaItem.Builder().setMediaId(RADIO_QUIET_ID).build();
             air.clear();
@@ -435,12 +436,13 @@ public class PlaybackService extends MediaSessionService {
     static String introText(long start, String title, String artist) {
         if (title == null || title.isEmpty()) title = "제목 없음";
         String a = artist == null ? "" : artist.split(",")[0].trim();
+        if (!a.isEmpty()) a = speakTitle(a);
         String s = a.isEmpty() ? "이어서 들으실 곡은|{t}입니다" : INTROS[(int) ((start / 1000) % INTROS.length)];
         return s.replace("{a}", a).replace("{g}", josaIga(a)).replace("{t}", speakTitle(title));
     }
-    /** 제목의 괄호와 그 안은 읽지 않는다. 다 빼면 비는 제목은 그대로 (js/radio.js speakTitle과 같음, F-23.14) */
+    /** 가수 이름·제목의 괄호와 그 안은 읽지 않는다. 다 빼면 비는 이름은 그대로 (js/radio.js speakTitle과 같음, F-23.14) */
     static String speakTitle(String t) {
-        String s = t.replaceAll("\\([^)]*\\)|\\[[^\\]]*\\]|（[^）]*）|【[^】]*】", " ").replaceAll("\\s+", " ").trim();
+        String s = t.replaceAll("\\([^)]*\\)|\\[[^\\]]*\\]|\\{[^}]*\\}|<[^>]*>|（[^）]*）|【[^】]*】|〈[^〉]*〉|《[^》]*》|［[^］]*］", " ").replaceAll("\\s+", " ").trim();
         return s.isEmpty() ? t.trim() : s;
     }
     /** 곡 뒤 쉼에서 읽을 것과 때 */
@@ -627,7 +629,9 @@ public class PlaybackService extends MediaSessionService {
     // 잡음 파일은 화면 파일과 함께 복사된 www/sfx (js/radio.js noiseUrl과 같은 파일·크기). 음악이 아니라 오디오 포커스는 잡지 않는다
     private ExoPlayer noise;
     private String noiseK = "", noiseSet = "c";
-    private long noiseReadAt;
+    private long noiseReadAt, noiseHoldUntil;
+    private boolean noiseJump; // 채널을 바꿨다: 잡음을 잠깐 끊었다가 다른 지점부터 (같은 잡음이 그대로 이어지면 채널이 안 바뀐 것 같다)
+    private static final long RADIO_NOISE_HOP = 400; // js/radio.js NOISE_HOP과 같음
     private static final float RADIO_NOISE_VOL = 0.4f; // js/radio.js NOISE_VOL과 같음
 
     /** 설정 값 → 잡음 열쇠 (js/radio.js noiseOf와 같음): 없으면 「지지직 끊김」(c), "off"면 끔 */
@@ -650,7 +654,7 @@ public class PlaybackService extends MediaSessionService {
             }
             k = noiseSet;
         }
-        if ("off".equals(k)) { if (noise != null && noise.getPlayWhenReady()) noise.pause(); return; }
+        if ("off".equals(k)) { noiseJump = false; noiseHoldUntil = 0; if (noise != null && noise.getPlayWhenReady()) noise.pause(); return; }
         if (noise == null) {
             noise = new ExoPlayer.Builder(this)
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
@@ -663,6 +667,14 @@ public class PlaybackService extends MediaSessionService {
             noise.prepare();
         }
         noise.setVolume(RADIO_NOISE_VOL);
+        long el = SystemClock.elapsedRealtime();
+        if (noiseJump) { noiseJump = false; noise.pause(); noiseHoldUntil = el + RADIO_NOISE_HOP; return; }
+        if (noiseHoldUntil > 0) {
+            if (el < noiseHoldUntil) return; // 끊긴 사이
+            noiseHoldUntil = 0;
+            long d = noise.getDuration();
+            if (d > 1000) noise.seekTo((long) (Math.random() * (d - 500)));
+        }
         if (!noise.getPlayWhenReady()) noise.play();
     }
 

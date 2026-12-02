@@ -344,11 +344,14 @@ def main():
               r.quiet = P.radio === c5.id && P.playing && !P.currentId && P.current && P.current.silent && P.local.audio.paused && !document.body.classList.contains("no-bar");
               openFull(); await wait(300); r.offAir = (document.querySelector("#fullplayer .np-meta .radio-air") || {}).textContent; closeFull(); // 조용한 채널은 OFF AIR
               // 조용한 채널의 잡음 (F-23.22): 기본 지지직 끊김이 되풀이, 설정을 끄면 그치고 다른 소리를 고르면 바뀐다. 재생바에도 OFF AIR
-              { const nz = () => P.local._nz; await wait(200);
+              { const nz = () => P.local._nz; await wait(700); // 채널을 바꾸면 잡음은 0.4초 끊겼다가 들린다
                 r.noise = { on: !!nz() && !nz().paused && nz().loop && nz().src.endsWith("sfx/radio-noise-c.wav"), bar: (document.querySelector("#playerbar .radio-air") || {}).textContent };
                 Prefs.set({ radioNoise: "off" }); P.local._noiseSync(); r.noise.off = nz().paused;
                 Prefs.set({ radioNoise: "a" }); P.local._noiseSync(); await wait(100); r.noise.a = !nz().paused && nz().src.endsWith("radio-noise-a.wav");
-                Prefs.set({ radioNoise: null }); P.local._noiseSync(); }
+                Prefs.set({ radioNoise: null }); P.local._noiseSync(); await wait(100);
+                // 다른 조용한 채널로 넘긴 것처럼 다시 조용히 켜면: 잠깐 끊겼다가 다시 들린다 (F-23.22)
+                const was = !nz().paused; P.local.radioSilent(); const cut = nz().paused; await wait(700);
+                r.noise.hop = was && cut && !nz().paused; }
               await P.next(); await wait(300); r.skip = P.radio === c6.id;
               r.noise.stop = P.local._nz.paused; r.noise.barOn = (document.querySelector("#playerbar .radio-air") || {}).textContent; // 방송 중인 채널로 가면 잡음은 그치고 ON AIR
               await P.next(); await wait(300); r.wrap = P.radio === c1.id;
@@ -468,6 +471,7 @@ def main():
             check("F-23.5 채널 번호: 비우면 다음 번호, 겹치면 막기, 탭에 번호", rn["nos"] == ["1:하나", "5:다섯", "6:여섯"] and rn["dupBlocked"] and rn["tabNo"] == ["CH 1", "CH 6", "CH 5"], str(rn))
             check("F-23.4 라디오 탭: 앨범아트 대신 번호판, 장르·방송 시간", rn["tabArt"] == 0 and len(rn["tabMeta"]) == 3 and all(":00 ~ " in m and " · " in m for m in rn["tabMeta"]) and rn["tabMeta"][0].endswith("00:00 ~ 24:00") and not rn["tabMeta"][2].endswith("00:00 ~ 24:00") and rn["tabOff"] == "OFF AIR" and rn["tabCount"] == "채널 3개" and rn["tabOrder"] == "1,6,5", str([rn.get("tabMeta"), rn.get("tabOff")]))
             check("F-23.22 조용한 채널의 잡음: 기본 지지직 끊김 되풀이, 끄면 그침, 고르면 바뀜, 방송 중인 채널로 가면 그침", rn["noise"]["on"] and rn["noise"]["off"] and rn["noise"]["a"] and rn["noise"]["stop"], str(rn["noise"]))
+            check("F-23.22 조용한 채널로 넘기면 잡음이 잠깐 끊겼다가 다시 들린다", rn["noise"].get("hop"), str(rn["noise"]))
             check("F-23.3 재생바 채널 이름 옆 ON AIR·OFF AIR", rn["noise"]["bar"] == "OFF AIR" and rn["noise"]["barOn"] == "ON AIR", str(rn["noise"]))
             check("F-23.4 라디오 탭 정렬: 기본 채널 번호, 방송 시간을 고르면 방송 중인 것 안에서 시작 순", rn["sortDef"] == "no" and rn["sortNo"] == "1,6,5" and rn["sortHours"] == "6,1,5", str([rn.get("sortNo"), rn.get("sortHours"), rn.get("sortDef")]))
             check("F-23.15·F-23.19 채널 넘기기: 방송 시간이 아닌 채널도 들어가 조용히, 끝에서 처음으로, 기다리는 사이 또 누르면 그다음으로", rn["quiet"] and rn["skip"] and rn["wrap"] and rn["back"] and rn["rapid"] and rn["knob"], str(rn))

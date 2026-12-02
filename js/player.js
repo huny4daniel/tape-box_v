@@ -244,15 +244,26 @@
       try { this.audio.removeAttribute("src"); this.audio.load(); } catch (e) {}
       this.queue = []; this.index = -1; this.pos = 0; this.dur = 0;
       this._silent = true; this.playing = true; this._want = true; this._state();
+      this._nzJump = true; // 채널을 바꿀 때마다 잡음이 잠깐 끊겼다가 다른 지점부터 (같은 잡음이 그대로 이어지면 채널이 안 바뀐 것 같다)
       this._noiseSync();
     }
     // 조용한 채널을 켜 둔 동안만 잡음을 되풀이한다 (F-23.22). 설정을 끄거나 곡이 나오거나 멈추면 바로 그친다
     _noiseSync() {
       const k = this._silent && this.playing && typeof Radio !== "undefined" ? Radio.noise() : "off";
-      if (k === "off") { if (this._nz && !this._nz.paused) this._nz.pause(); return; }
+      if (k === "off") { clearTimeout(this._nzHold); this._nzHold = 0; this._nzJump = false; if (this._nz && !this._nz.paused) this._nz.pause(); return; }
       if (!this._nz) { this._nz = new Audio(); this._nz.loop = true; }
       if (this._nzK !== k) { this._nz.src = Radio.noiseUrl(k); this._nzK = k; }
       this._nz.volume = Math.max(0, Math.min(1, this._vol * Radio.NOISE_VOL));
+      if (this._nzJump) { // 채널을 바꿨다: 잠깐(NOISE_HOP) 멈췄다가 잡음 파일의 아무 지점부터 (F-23.22)
+        this._nzJump = false; clearTimeout(this._nzHold); this._nz.pause();
+        this._nzHold = setTimeout(() => {
+          this._nzHold = 0; const a = this._nz;
+          try { if (a.duration > 1) a.currentTime = Math.random() * (a.duration - 0.5); } catch (e) {}
+          this._noiseSync();
+        }, Radio.NOISE_HOP);
+        return;
+      }
+      if (this._nzHold) return; // 끊긴 사이
       if (this._nz.paused) this._nz.play().catch(() => {});
     }
     pause() {

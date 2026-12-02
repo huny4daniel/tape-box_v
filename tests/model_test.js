@@ -703,6 +703,15 @@ test("F-23.12 끝 시각까지 15초가 안 남으면 다음 곡을 시작하지
   assert.equal(R.TAIL, 15000);
 });
 
+test("F-23.14 가수 이름·제목의 괄호와 그 안은 읽지 않는다", () => {
+  const R = radioOf();
+  const s = R.introText(2000, { title: "스물셋 (Live) [Remastered]", artist: "아이유 (IU)" });
+  assert.equal(s.includes("(") || s.includes("[") || s.includes("IU") || s.includes("Live"), false, s);
+  assert.equal(s, "아이유의|스물셋 띄워드립니다");
+  assert.equal(R.introText(1000, { title: "널 〈Acoustic〉", artist: "이소라《Sora》" }), "지금 바로 만나보실 노래,|이소라가 부릅니다.|널");
+  assert.equal(R.speakTitle("(괄호만)"), "(괄호만)"); // 다 빼면 비는 이름은 그대로
+});
+
 test("F-23.14 곡 소개: 곡 -2초- 소개(읽는 시간만큼) -2초- 곡, 둘 다 켜면 곡 -2초- 시각 -1초- 소개 -2초- 곡", () => {
   const R = radioOf(), s = +new Date(2026, 11, 1, 14, 0, 0);
   const C = [{ id: "a", d: 180000, a: ["A", "A"] }, { id: "b", d: 200000, a: ["B", "B"] }];
