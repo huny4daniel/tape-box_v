@@ -1274,15 +1274,17 @@ html.radio-paused .rs-glass { filter: brightness(.62) saturate(.6); }
 .rs-song { width: 100%; padding: .55cqw; border-radius: 1.3cqw; background: linear-gradient(180deg, #d9bb7a, #8f6c37); box-shadow: 0 .3cqw .6cqw rgba(0,0,0,.35); }
 .rs-song span { display: block; padding: 1cqw 2cqw; border-radius: .9cqw; background: radial-gradient(130% 160% at 50% 110%, #f7e4b3, #e8cf96 55%, #cfb27a); box-shadow: inset 0 .4cqw .9cqw rgba(90,55,15,.45);
   font: 800 3.5cqw/1.25 Georgia, "Times New Roman", "Nanum Myeongjo", serif; color: #2a1606; text-shadow: 0 .12cqw 0 rgba(255,240,210,.65); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: filter .6s; }
-.rs-song span i { display: inline-block; font-style: normal; }
-.rs-song span.mq-run { text-align: left; text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); }
-.rs-song span.mq-run i { animation: pb-mq var(--mq-t, 8s) linear infinite alternate; } /* 긴 곡 제목은 재생바처럼 흘러간다 */
-@media (prefers-reduced-motion: reduce) { .rs-song span.mq-run i { animation: none; } }
+.rs-song span > b { display: block; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 글자 층: 흐를 때 이 층만 가장자리가 흐려진다 */
+.rs-song span > b > i { display: inline-block; font-style: normal; }
+.rs-song span > b.mq-run { text-align: left; text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); }
+.rs-song span > b.mq-run > i { animation: pb-mq var(--mq-t, 8s) linear infinite alternate; } /* 긴 곡 제목은 재생바처럼 흘러간다 */
+@media (prefers-reduced-motion: reduce) { .rs-song span > b.mq-run > i { animation: none; } }
 html.radio-paused .rs-song span { filter: brightness(.62) saturate(.6); color: transparent; text-shadow: none; } /* 꺼지면 곡 제목은 지운다 (창만 남김) */
-.rs-name span i { display: inline-block; font-style: normal; }
-.rs-name span.mq-run { justify-content: flex-start; text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); }
-.rs-name span.mq-run i { animation: pb-mq var(--mq-t, 8s) linear infinite alternate; } /* 넘치는 채널 이름도 곡 제목처럼 흐른다 */
-@media (prefers-reduced-motion: reduce) { .rs-name span.mq-run i { animation: none; } }
+.rs-name span > b { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-name span > b > i { display: inline-block; font-style: normal; }
+.rs-name span > b.mq-run { text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); mask-image: linear-gradient(90deg, transparent, #000 1.5cqw, #000 calc(100% - 2.5cqw), transparent); }
+.rs-name span > b.mq-run > i { animation: pb-mq var(--mq-t, 8s) linear infinite alternate; } /* 넘치는 채널 이름도 곡 제목처럼 흐른다 */
+@media (prefers-reduced-motion: reduce) { .rs-name span > b.mq-run > i { animation: none; } }
 html.radio-paused .rs-name span { color: transparent; text-shadow: none; } /* 채널 이름도 곡 제목처럼 지운다 (테두리만 남김) */
 .rs-knobs { display: flex; align-items: center; gap: 2.6cqw; }
 .rs-knob { display: block; width: 11.5cqw; height: 11.5cqw; border-radius: 50%; padding: 0; border: 0; cursor: pointer; position: relative; background: radial-gradient(circle at 35% 30%, #f3e6c8, #b99a64 55%, #6d5130); box-shadow: 0 .6cqw 1.2cqw rgba(0,0,0,.5), inset 0 -.4cqw .6cqw rgba(0,0,0,.3); }

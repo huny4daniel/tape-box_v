@@ -63,10 +63,11 @@ function radioLook() {
   $$(".radio-tag .radio-air").forEach((e) => { e.textContent = air; e.classList.toggle("off", air === "OFF AIR"); });
   $$(".radio-tag .radio-hrs").forEach((e) => (e.textContent = air ? Radio.hoursText(c.hours) : "")); // 뱃지 옆에 방송 시간
 }
+// 흐림 가장자리(mask)는 칸 테두리가 아니라 안쪽 글자 층(b)에만 씌운다 (테두리는 그대로 보이게).
 // 라디오 표시창의 곡 제목·채널 이름(재생 화면·PC 미니 창)이 칸보다 길면 재생바처럼 흘려 보여 준다 (F-23.16).
 // 크기가 정해질 때(재생 화면을 열 때·창 크기를 바꿀 때)마다 다시 재므로 크기 변화를 지켜본다
 function rsMarquee(root) {
-  (root || document).querySelectorAll(".radio-set:not(.mini) :is(.rs-song, .rs-name) span").forEach((s) => {
+  (root || document).querySelectorAll(".radio-set:not(.mini) :is(.rs-song, .rs-name) span > b").forEach((s) => {
     if (s._ro || typeof ResizeObserver === "undefined") { marquee(s); return; }
     s._ro = new ResizeObserver(() => marquee(s)); s._ro.observe(s); // 지켜보기 시작할 때 한 번 잰다
   });
@@ -296,8 +297,8 @@ function radioSetHtml(mini) {
       <div class="rs-body">
         <div class="rs-grille"></div>
         <div class="rs-panel">
-          <div class="rs-top"><div class="rs-plate"><small>CH</small><b>${esc(String(c.no))}</b></div><div class="rs-name"><span><i>${esc(c.name)}</i></span></div></div>
-          <div class="rs-song"><span><i>${esc(t ? t.title : "")}</i></span></div>
+          <div class="rs-top"><div class="rs-plate"><small>CH</small><b>${esc(String(c.no))}</b></div><div class="rs-name"><span><b><i>${esc(c.name)}</i></b></span></div></div>
+          <div class="rs-song"><span><b><i>${esc(t ? t.title : "")}</i></b></span></div>
           <div class="rs-knobs">${knob("prev", "이전 채널")}<i class="rs-lamp"></i>${knob("next", "다음 채널")}</div>
         </div>
       </div></div>`;
