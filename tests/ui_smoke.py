@@ -338,6 +338,11 @@ def main():
               await P.next(); await wait(300); r.skip = P.radio === c6.id;
               await P.next(); await wait(300); r.wrap = P.radio === c1.id;
               await P.prev(); await wait(300); r.back = P.radio === c6.id;
+              // 편성을 기다리는 사이 다음을 또 누르면 그 채널에서부터 넘긴다 (같은 채널을 다시 틀어 앞의 것을 취소하지 않게)
+              { const lv0 = Radio.live; Radio.live = (ch) => wait(400).then(() => lv0(ch));
+                const a1 = P.next(); await wait(50); const a2 = P.next(); await Promise.all([a1, a2]); await wait(100);
+                Radio.live = lv0; r.rapid = P.radio === c5.id; }
+              await P.playRadio(c6.id); await wait(300);
               // 재생 화면: 카세트 대신 라디오, 바늘과 번호 (F-23.16). 멈춰도 재생 단추는 가운데 (F-23.3)
               openFull(); await wait(400);
               const fp = document.querySelector("#fullplayer"), plate = fp.querySelector(".rs-plate b");
@@ -438,7 +443,7 @@ def main():
             }""")
             check("F-23.5 채널 번호: 비우면 다음 번호, 겹치면 막기, 탭에 번호", rn["nos"] == ["1:하나", "5:다섯", "6:여섯"] and rn["dupBlocked"] and rn["tabNo"] == ["CH 1", "CH 6", "CH 5"], str(rn))
             check("F-23.4 라디오 탭: 앨범아트 대신 번호판, 장르·방송 시간", rn["tabArt"] == 0 and len(rn["tabMeta"]) == 3 and all(":00 ~ " in m and " · " in m for m in rn["tabMeta"]) and rn["tabMeta"][0].endswith("00:00 ~ 24:00") and not rn["tabMeta"][2].endswith("00:00 ~ 24:00") and rn["tabOff"].endswith("시 시작") and rn["tabCount"] == "채널 3개" and rn["tabOrder"] == "1,6,5", str([rn.get("tabMeta"), rn.get("tabOff")]))
-            check("F-23.15·F-23.19 채널 넘기기: 방송 시간이 아닌 채널도 들어가 조용히, 끝에서 처음으로", rn["quiet"] and rn["skip"] and rn["wrap"] and rn["back"] and rn["knob"], str(rn))
+            check("F-23.15·F-23.19 채널 넘기기: 방송 시간이 아닌 채널도 들어가 조용히, 끝에서 처음으로, 기다리는 사이 또 누르면 그다음으로", rn["quiet"] and rn["skip"] and rn["wrap"] and rn["back"] and rn["rapid"] and rn["knob"], str(rn))
             check("F-23.16 라디오 재생 화면: 카세트 대신 라디오, 지금 채널 번호", rn["set"]["radio"] and not rn["set"]["tape"] and rn["set"]["no"] == "6" and rn["set"]["cur"] == "6" and rn["set"]["prev"] == "5" and rn["set"]["next"] == "1", str(rn["set"]))
             check("F-23.3 재생 단추는 가운데 (멈춰도)", rn["center"] < 2 and rn["centerPaused"] < 2, str(rn))
             check("F-23.16 곡 정보·단추는 테이프와 같은 자리, 채널 이름은 제목 위, 안테나", rn["layRadio"] == rn["layTape"] == rn["layPaused"] and rn["boxRadio"].split(",")[1:] == rn["boxTape"].split(",")[1:] and 0 <= int(rn["boxTape"].split(",")[0]) - int(rn["boxRadio"].split(",")[0]) <= 24 and rn["song"] and rn["marquee"] and rn["nameMarquee"] and rn["frameSharp"] and rn["noTime"] and rn["fixedBg"] and rn["tagAbove"] and rn["chList"] and rn["antenna"] and rn["prop"], str(rn))

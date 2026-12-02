@@ -65,6 +65,8 @@ public class PlaybackService extends MediaSessionService {
     private final List<long[]> air = new ArrayList<>(); // 대기열 곡마다 [편성 시작, 길이(쉼 포함), 곡 길이] (조용한 항목은 앞의 둘만)
     private static final long RADIO_FADE = 10000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (js/radio.js FADE와 같음, F-23.20)
     private static final long RADIO_SLACK = 1500, RADIO_LOAD = 6 * 3600_000L;
+    private static final long RADIO_REFILL = 30 * 60_000L; // 넣어 둔 몇 시간치가 이만큼 남으면 편성에서 다시 채운다
+    private long radioLoadedAt; // 편성에서 대기열을 넣은 때 (그때부터 RADIO_LOAD 동안의 곡은 다 들어 있다)
     private static final long RADIO_GAP = 2000; // 안내 없이 곡과 곡 사이 쉼 (js/radio.js GAP과 같음, F-23)
     // 안내 자리 (F-23.13·14, js/radio.js와 같음): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개(문장 길이만큼) -PAD- 곡.
     // 무엇을 읽을지는 쉼 길이(ms) 끝자리: 0 없음 / 1 소개 / 2 시각 / 3 둘 다 (js/radio.js partsOf)
@@ -112,6 +114,10 @@ public class PlaybackService extends MediaSessionService {
                 MediaMetadata m = super.getMediaMetadata();
                 return radio() ? radioMetadata(m) : m;
             }
+            // 이전·다음은 채널 넘기기라 대기열에 다음 곡이 없어도 늘 누를 수 있어야 한다. 그대로 두면 재생기가 「다음 곡 없음」으로 보고
+            // 시스템이 단추를 막는다 — 조용한 채널(소리 없는 항목 하나)이나 방송 끝 무렵 마지막 곡에서 다음 채널로 못 넘어갔다 (F-23.15)
+            @NonNull @Override public Player.Commands getAvailableCommands() { return radio() ? withStep(super.getAvailableCommands()) : super.getAvailableCommands(); }
+            @Override public boolean isCommandAvailable(int c) { return getAvailableCommands().contains(c); }
         };
         session = new MediaSession.Builder(this, forSession)
                 .setSessionActivity(open)
@@ -184,6 +190,21 @@ public class PlaybackService extends MediaSessionService {
     private final SharedPreferences.OnSharedPreferenceChangeListener radioPrefs = (sp, k) -> { if (K_RADIO.equals(k)) h.post(this::radioCommands); };
 
     /** 시스템 재생 패널에 허락하는 조작: 라디오면 재생 위치 옮기기를 뺀다 (이전·다음은 채널 넘기기로 남김) */
+    /** 라디오일 때 재생기 명령에 이전·다음(채널 넘기기)을 늘 넣는다 */
+    static Player.Commands withStep(Player.Commands c) {
+        return c.buildUpon().addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build();
+    }
+
+    /**
+     * 대기열이 넉넉한가: 남은 곡이 셋 이상이거나, 아직 넣어 둔 몇 시간치 안이면 넉넉하다.
+     * 방송 시간이 곧 끝나 편성에 뒤 곡이 없는데 「남은 곡 둘 이하 = 바닥남」으로만 보면, 다시 넣을 때마다 곡 바뀜 알림이 또 다시 넣기를 불러
+     * 끝없이 다시 넣느라 방송 끝 무렵 곡이 들리지 않았다 (곡 정보만 보임)
+     */
+    static boolean stocked(int left, long now, long loadedAt) {
+        return left > 2 || now < loadedAt + RADIO_LOAD - RADIO_REFILL;
+    }
+
     private Player.Commands panelCommands() {
         Player.Commands all = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS;
         return radio() ? all.buildUpon().remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM).build() : all;
@@ -332,7 +353,7 @@ public class PlaybackService extends MediaSessionService {
         int i = player.getCurrentMediaItemIndex(), n = player.getMediaItemCount();
         if (!force && n == 1 && air.size() == 1 && RADIO_QUIET_ID.equals(player.getMediaItemAt(0).mediaId)
                 && now < air.get(0)[0] + air.get(0)[1]) return; // 조용히 기다리는 중 (끝나면 STATE_ENDED에서 다시 본다)
-        if (!force && n == air.size() && i >= 0 && i < n && n - i > 2) {
+        if (!force && n == air.size() && i >= 0 && i < n && stocked(n - i, now, radioLoadedAt)) {
             long[] a = air.get(i);
             long want = now - a[0];
             if (want >= 0 && want < a[1] && Math.abs(player.getCurrentPosition() - want) <= RADIO_SLACK) return; // 맞다
@@ -376,6 +397,7 @@ public class PlaybackService extends MediaSessionService {
         player.setRepeatMode(Player.REPEAT_MODE_OFF);
         long from = Math.max(0, now - air.get(0)[0]);
         player.setVolume(fadeGain(from, air.get(0)[2])); // 곡 처음부터면 소리 0부터 (틀자마자 크게 나지 않게)
+        radioLoadedAt = now;
         player.setMediaSources(list, 0, from);
         player.prepare();
         scheduleCues(r, now);

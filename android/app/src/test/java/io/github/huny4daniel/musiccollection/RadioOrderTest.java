@@ -1,6 +1,8 @@
 package io.github.huny4daniel.musiccollection;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNull;
 
 import org.json.JSONObject;
@@ -73,6 +75,24 @@ public class RadioOrderTest {
         assertEquals("오후 3시 1분입니다", cb.chime); assertEquals(e2 + 2000, cb.chimeAt); assertEquals(e2 + 6500, cb.introAt);
         // 소개 자리가 너무 짧거나 긴 쉼은 지금 규칙이 아니다
         assertNull(PlaybackService.cue(end, 2000 + 500 + 2000 + 1, "곡", "가수").intro);
+    }
+
+    @Test public void f23_15_stepAlwaysAvailable() {
+        // 대기열에 다음 곡이 없어도(조용한 채널·방송 끝 무렵) 잠금 화면·위젯의 이전·다음이 막히지 않는다
+        androidx.media3.common.Player.Commands c = PlaybackService.withStep(androidx.media3.common.Player.Commands.EMPTY);
+        assertTrue(c.contains(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT));
+        assertTrue(c.contains(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM));
+        assertTrue(c.contains(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS));
+        assertTrue(c.contains(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM));
+    }
+
+    @Test public void f23_19_noRefillLoopNearOffAir() {
+        // 방송이 곧 끝나 남은 곡이 둘 이하여도, 방금 넣은 대기열이면 다시 넣지 않는다 (다시 넣기가 끝없이 돌아 소리가 안 났다)
+        long t = at(20, 53), loaded = t - 60_000;
+        assertTrue(PlaybackService.stocked(2, t, loaded));
+        assertTrue(PlaybackService.stocked(1, t, loaded));
+        assertTrue(PlaybackService.stocked(3, t, 0));
+        assertFalse(PlaybackService.stocked(2, loaded + 6 * 3600_000L - 30 * 60_000L, loaded)); // 넣어 둔 몇 시간치가 바닥나 감 → 다시 채움
     }
 
     @Test public void f23_20_fadeSameAsScreen() {

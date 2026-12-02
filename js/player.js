@@ -653,8 +653,9 @@
     async playRadio(ch, auto) {
       const c = Radio.channel(ch); if (!c) return false;
       const tok = this._radioTok = (this._radioTok || 0) + 1;
+      this._radioTo = ch; // 편성을 기다리는 동안 다음·이전을 또 누르면 이 채널에서부터 넘긴다 (radioStep)
       this._radioWait = tok; // 편성을 기다리는 동안은 어긋남 맞추기(_radioCheck)가 예전 채널을 다시 틀지 않게
-      const lv = await Radio.live(ch).finally(() => { if (this._radioWait === tok) this._radioWait = 0; }); // 편성이 비어 있으면 여기서 이어 짠다
+      const lv = await Radio.live(ch).finally(() => { if (this._radioWait === tok) this._radioWait = 0; if (this._radioTok === tok) this._radioTo = null; }); // 편성이 비어 있으면 여기서 이어 짠다
       if (tok !== this._radioTok) return false; // 기다리는 사이 다른 곡·테이프·채널을 틀었다 → 늦게 온 편성으로 라디오를 다시 켜지 않는다
       if (auto && !this.playing) return true; // 맞추려던 사이 멈췄다
       this.context = { type: "radio", id: ch, name: c.name };
@@ -724,10 +725,12 @@
       } finally { this._radioBusy = false; }
     }
     // 번호 순서의 다음(1)·이전(-1) 채널로 (방송 시간이 아닌 채널도 건너뛰지 않는다, F-23.15). 다른 채널이 없으면 false
+    // 앞서 누른 채널의 편성을 기다리는 중(방송 시간이 아닌 채널은 이어 짜느라 오래 걸리기도 함)에 또 누르면, 아직 화면에 안 바뀐 채널이 아니라
+    // 그 기다리는 채널에서부터 넘긴다. 아니면 누를 때마다 같은 채널을 다시 틀어 앞의 것을 취소해 넘어가지 않는 것처럼 보였다
     async radioStep(dir) {
-      const cur = this.radio; if (!cur) return false;
+      const cur = this._radioTo || this.radio; if (!cur || !this.radio) return false;
       const id = await Radio.step(cur, dir);
-      if (!id || this.radio !== cur) return false; // 찾는 사이 라디오를 끄거나 다른 채널을 틀었다
+      if (!id || (this._radioTo || this.radio) !== cur) return false; // 찾는 사이 라디오를 끄거나 다른 채널을 틀었다
       return this.playRadio(id);
     }
     // 폰 잠금 화면·알림에서 채널을 넘겼다 (재생 서비스가 알려 줌) → 화면도 그 채널로
@@ -737,7 +740,7 @@
       this.context = { type: "radio", id: ch, name: c.name };
       this.emit("queue"); this.emit("state", {});
     }
-    _radioOff() { this.local.radio = false; this._radioAir = null; this._radioTok = (this._radioTok || 0) + 1; }
+    _radioOff() { this.local.radio = false; this._radioAir = null; this._radioTo = null; this._radioTok = (this._radioTok || 0) + 1; }
 
     // ids를 처음부터 재생. ctx는 "어디서 재생 중" 표시용 {type, id, name}
     playList(ids, start, ctx, opts) {
