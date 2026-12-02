@@ -1175,6 +1175,10 @@ body.selecting #toast { bottom: calc(var(--bar-h) + 96px); }
 .radio-tag { align-items: center; gap: 5px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--accent, #e8b04b); }
 .radio-tag .ic { flex: none; width: 13px; height: 13px; }
 .radio-tag em { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radio-tag em > i { display: inline-block; font-style: inherit; }
+.radio-tag em.mq-run { text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, transparent, #000 4px, #000 calc(100% - 10px), transparent); mask-image: linear-gradient(90deg, transparent, #000 4px, #000 calc(100% - 10px), transparent); }
+.radio-tag em.mq-run > i { animation: pb-mq var(--mq-t, 8s) linear infinite alternate; } /* 넘치는 채널 이름은 흐른다 */
+@media (prefers-reduced-motion: reduce) { .radio-tag em.mq-run > i { animation: none; } }
 html.radio-on :is(#playerbar, #fullplayer) .radio-tag { display: flex; }
 /* 듣는 동안: 재생 위치 막대·길이, 셔플·반복·대기열은 없다. 재생 시점 숫자, 재생·멈춤과 채널 이전·다음 (F-23.3, F-23.15).
    없는 것은 자리를 남긴 채 감춘다 → 나머지는 테이프를 들을 때와 같은 자리에 있다 (멈춘 동안에도, F-23.16) */

@@ -664,6 +664,18 @@ def main():
               return r;
             }""")
             check("F-23.5 라디오 테이프 조건·F-05.6 골라도 그대로인 칩 감추기", all(tc.values()), str(tc))
+            # 채널 이름 줄(재생바·재생 화면)도 칸보다 길면 흐른다, 짧으면 그대로 (F-23.16)
+            tg2 = pg.evaluate("""async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+              const id = Radio.create("흐름 시험", {}, null); location.hash = "#/radio"; await wait(800);
+              document.querySelector(`[data-act="radio-play"][data-ch="${id}"]`).click(); await wait(1000);
+              const pb = document.querySelector("#playerbar .radio-tag em"), np = document.querySelector("#fullplayer .np-meta .radio-tag em");
+              const short = pb.classList.contains("mq-run") || np.classList.contains("mq-run");
+              const long = "아주 긴 채널 이름 시험입니다 ".repeat(12); // PC 재생 화면은 넓어서 화면 너비를 넘을 만큼
+              setTagName(pb, long); setTagName(np, long); await wait(100);
+              const run = (e) => e.classList.contains("mq-run") && getComputedStyle(e.firstElementChild).animationName === "pb-mq";
+              const out = { short, pb: run(pb), np: run(np), text: pb.textContent === long };
+              P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); await wait(400); closeFull(); Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(300); return out; }""")
+            check("F-23.16 채널 이름 줄도 넘치면 흐름 (재생바·재생 화면)", not tg2["short"] and tg2["pb"] and tg2["np"] and tg2["text"], str(tg2))
             # 폰에서 테이프를 들으며 가사 메모지를 펼쳐 둔 채 라디오를 틀어도 오류 없이 라디오 화면 (메모지 자리가 없다)
             if mobile:
                 mm = pg.evaluate("""async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)), T = [], ot = window.toast; window.toast = (m) => { T.push(m); return ot(m); };

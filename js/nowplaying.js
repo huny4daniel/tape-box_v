@@ -46,11 +46,18 @@ function renderBar() {
 }
 // 라디오를 듣는 동안 (F-23.3): 곡 정보와 재생 시점 숫자, 재생·멈춤 단추만. 멈추면 곡 정보도 숨기고 채널만 (F-23.2).
 // 화면 한 벌(재생바·재생 화면·PC 미니)을 그대로 두고 html의 표시로 감춘다 (css: html.radio-on)
+// 채널 이름 줄(재생바·재생 화면·PC 미니): 칸보다 길면 곡 제목처럼 흐른다. 글자가 같으면 흐름을 끊지 않게 그대로 둔다
+function setTagName(em, text) {
+  const i = em.firstElementChild;
+  if (i && i.textContent === text) return;
+  em.innerHTML = `<i>${esc(text)}</i>`;
+  requestAnimationFrame(() => marquee(em));
+}
 function radioLook() {
   const ch = typeof P !== "undefined" && P ? P.radio : null, c = ch && Radio.channel(ch);
   document.documentElement.classList.toggle("radio-on", !!ch);
   document.documentElement.classList.toggle("radio-paused", !!ch && !P.playing);
-  $$(".radio-tag em").forEach((e) => (e.textContent = c ? (P.playing ? c.name : "라디오 꺼짐") : ""));
+  $$(".radio-tag em").forEach((e) => setTagName(e, c ? (P.playing ? c.name : "라디오 꺼짐") : ""));
   // 재생 화면: 채널 이름 오른쪽에 지금 방송 중인지 (조용한 채널이면 OFF AIR, F-23.19). 꺼진 동안은 「라디오 꺼짐」만
   const cur = P.current, air = c && P.playing ? (cur && cur.id ? "ON AIR" : "OFF AIR") : ""; // 폰의 조용한 항목(radio:quiet)도 곡이 아니다
   $$(".radio-tag .radio-air").forEach((e) => { e.textContent = air; e.classList.toggle("off", air === "OFF AIR"); });
