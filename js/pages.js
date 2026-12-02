@@ -511,6 +511,9 @@ function ostWorks() { // 라이브러리를 다시 읽거나 직접 지정이 �
   return ostCache.works;
 }
 const isOstAlbum = (key) => (ostWorks(), ostCache.keys.has(key));
+// OST 앨범 열쇠 모음. 곡 수천 개를 거를 때는 한 번 받아 넘긴다: ostWorks()는 부를 때마다 설정을 글자로 바꿔 비교해서,
+// 곡마다 부르면 장르 조건 하나 거르는 데 폰에서 1초 가까이 걸렸다 (라디오 채널 넘기기가 늦던 원인, #2)
+const ostKeys = () => (ostWorks(), ostCache.keys);
 // quiet: 고르기 창에서 (알림·화면 새로 그리기 없이)
 function toggleOstAlbum(key, quiet) {
   const a = L.albums.get(key); if (!a) return;
@@ -553,18 +556,18 @@ function ostSearchCard(w) {
 }
 // 장르 「OST」: 장르 태그가 OST인 곡 + OST 앨범의 곡 (커버 앨범의 곡은 태그가 OST여도 뺀다)
 // 장르 「OST」에 드는 곡: OST 앨범(제목 규칙·직접 고른 앨범)의 곡 + 장르 태그가 OST인 곡 (커버 앨범·직접 뺀 앨범 제외)
-const isOstTrack = (t, F = ostForce()) => isOstAlbum(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false);
-const ostTracks = () => { const F = ostForce(); return L.tracks.filter((t) => isOstTrack(t, F)); };
+const isOstTrack = (t, F = ostForce(), K = ostKeys()) => K.has(albumKeyOf(t)) || (Ost.isOstGenre(t.genre) && !Ost.isCover(t.album) && F[albumKeyOf(t)] !== false);
+const ostTracks = () => { const F = ostForce(), K = ostKeys(); return L.tracks.filter((t) => isOstTrack(t, F, K)); };
 // 장르 화면의 곡. OST 모드에서는 OST 곡을 원래 장르에서 빼고 「OST」에만 둔다 (곡 상세에 OST로 보이는 것과 맞춤, F-10.3)
 // 연주 아티스트의 곡은 「연주곡」 (F-22.2). OST 모드의 OST 곡은 OST가 우선
-const genreOf = (t, F, om) => (om && isOstTrack(t, F) ? "OST" : isInstTrack(t) ? "연주곡" : t.genre);
+const genreOf = (t, F, om, K) => (om && isOstTrack(t, F, K) ? "OST" : isInstTrack(t) ? "연주곡" : t.genre);
 // 장르 g에 드는가: 「OST」는 OST 곡 모두(태그 + OST 앨범), 그 밖은 화면에 보이는 장르가 같은 곡. 장르 화면·조건·검색이 같이 쓴다
-const genreHas = (t, g, F, om) => (g === "OST" ? isOstTrack(t, F) : genreOf(t, F, om) === g);
-const genreTracks = (g) => { const F = ostForce(), om = ostMode(); return L.tracks.filter((t) => genreHas(t, g, F, om)).sort((a, b) => b.n - a.n); };
+const genreHas = (t, g, F, om, K) => (g === "OST" ? isOstTrack(t, F, K) : genreOf(t, F, om, K) === g);
+const genreTracks = (g) => { const F = ostForce(), om = ostMode(), K = ostKeys(); return L.tracks.filter((t) => genreHas(t, g, F, om, K)).sort((a, b) => b.n - a.n); };
 // 모든 장르와 그 곡 (곡 수가 많은 순). OST 계열 태그는 「OST」 하나로 모은다
 function allGenres() {
-  const F = ostForce(), om = ostMode(), m = {};
-  L.tracks.forEach((t) => { const g = genreOf(t, F, om); if (g && String(g).trim() && g !== "OST" && !Ost.isOstGenre(g)) (m[g] = m[g] || []).push(t); });
+  const F = ostForce(), om = ostMode(), K = ostKeys(), m = {};
+  L.tracks.forEach((t) => { const g = genreOf(t, F, om, K); if (g && String(g).trim() && g !== "OST" && !Ost.isOstGenre(g)) (m[g] = m[g] || []).push(t); });
   const OT = ostTracks(); if (OT.length) m.OST = OT;
   return Object.keys(m).map((name) => ({ name, tracks: m[name] })).sort((a, b) => b.tracks.length - a.tracks.length);
 }
