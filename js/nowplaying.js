@@ -53,12 +53,22 @@ function setTagName(em, text) {
   em.innerHTML = `<i>${esc(text)}</i>`;
   requestAnimationFrame(() => marquee(em));
 }
-// 지금 방송 중인지: 「ON AIR」(곡이 나옴) / 「OFF AIR」(조용한 채널, F-23.19) / 「」(라디오가 아니거나 꺼짐)
+// 지금 방송 중인지: 「ON AIR」 / 「OFF AIR」 / 「」(라디오가 아니거나 꺼짐) (F-23.16)
+// 곡이 아니라 방송 시간으로 정한다: 끝 시각 직전 곡이 없는 몇 초도 방송 시간이면 ON AIR, 끝 시각 전에 시작한 곡이 끝 시각을 넘겨 나오는 동안은 OFF AIR.
+// 방송 시간이라도 조건에 맞는 곡이 하나도 없는 채널은 OFF AIR (F-23.19)
+let airSongs = { key: null, n: 0, has: false };
 function radioAir() {
   const ch = typeof P !== "undefined" && P ? P.radio : null, c = ch && Radio.channel(ch);
-  const cur = P && P.current;
-  return c && P.playing ? (cur && cur.id ? "ON AIR" : "OFF AIR") : ""; // 폰의 조용한 항목(radio:quiet)도 곡이 아니다
+  if (!c || !P.playing) return "";
+  const t = Radio.now(), on = Radio.onAirFrom(c.hours)(t) === t;
+  if (!on) return "OFF AIR";
+  const cur = P.current; if (cur && cur.id) return "ON AIR";
+  const k = Radio.planKey(c); // 곡이 있는지는 조건·라이브러리가 바뀔 때만 다시 센다
+  if (airSongs.key !== k || airSongs.n !== L.tracks.length) airSongs = { key: k, n: L.tracks.length, has: L.tracks.some(Radio.matcher(c.rule)) };
+  return airSongs.has ? "ON AIR" : "OFF AIR";
 }
+// 끝 시각·시작 시각이 지나면 재생 상태가 그대로여도 표시가 바뀌어야 한다
+setInterval(() => { if (typeof P !== "undefined" && P && P.radio && P.playing) radioLook(); }, 10000);
 function radioLook() {
   const ch = typeof P !== "undefined" && P ? P.radio : null, c = ch && Radio.channel(ch);
   document.documentElement.classList.toggle("radio-on", !!ch);

@@ -477,6 +477,17 @@ def main():
             check("F-23.16 곡 정보·단추는 테이프와 같은 자리, 채널 이름은 제목 위, 안테나", rn["layRadio"] == rn["layTape"] == rn["layPaused"] and rn["boxRadio"].split(",")[1:] == rn["boxTape"].split(",")[1:] and 0 <= int(rn["boxTape"].split(",")[0]) - int(rn["boxRadio"].split(",")[0]) <= 24 and rn["song"] and rn["marquee"] and rn["nameMarquee"] and rn["frameSharp"] and rn["noTime"] and rn["fixedBg"] and rn["tagAbove"] and rn["chList"] and rn["antenna"] and rn["prop"], str(rn))
             check("F-23.16 채널 이름 옆 ON AIR, 조용한 채널은 OFF AIR, 꺼지면 「라디오 꺼짐」만", rn["onAir"] and rn["offAir"] == "OFF AIR" and rn["airPaused"], str([rn.get("onAir"), rn.get("offAir"), rn.get("airPaused")]))
             check("대기열 곡 오른쪽 클릭 메뉴·대기열에서 빼기", rn["qMenu"], str(rn.get("qMenu")))
+            # F-23.16 ON AIR는 곡이 아니라 방송 시간 기준: 곡이 나오는 중이어도 끝 시각이 지나면 OFF AIR
+            ab = pg.evaluate("""async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+              const id = Radio.create("끝 시각", {}, null); await P.playRadio(id); await wait(800);
+              const air = () => (document.querySelector("#playerbar .radio-air") || {}).textContent;
+              const before = air(), song = !!(P.current && P.current.id);
+              const h = new Date(Radio.now()).getHours(); // 지금 시는 빼고 다음 시부터 한 시간만 방송 (지금 곡은 끝까지 그대로 나옴, F-23.5)
+              await Radio.update(id, { hours: { from: (h + 1) % 24, to: (h + 2) % 24 } }); radioLook(); await wait(100);
+              const out = { before, song, after: air(), still: !!(P.current && P.current.id) };
+              P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); await wait(400); Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
+              return out; }""")
+            check("F-23.16 ON AIR는 방송 시간 기준 (곡이 나와도 끝 시각이 지나면 OFF AIR)", ab["before"] == "ON AIR" and ab["song"] and ab["after"] == "OFF AIR" and ab["still"], str(ab))
             check("F-23.17 홈 맨 위는 지금 듣는 라디오", rn["home"]["kicker"] == "지금 듣고 있는 라디오" and rn["home"]["genre"] and rn["home"]["radio"] and not rn["home"]["tape"] and rn["home"]["name"] == "하나" and rn["home"]["mid"], str(rn["home"]))
             check("F-23.7 라디오는 최근 들은 테이프에 넣지 않음", rn["noRecent"], str(rn))
             check("F-23.10 조건을 고치면 지금 곡 다음부터 다시 짬, 이름만은 그대로", rn["renameNoCut"] and rn["recut"], str(rn))

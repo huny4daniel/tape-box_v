@@ -18,6 +18,7 @@ const Radio = (() => {
   const AHEAD = 48 * HOUR; // 지금부터 이만큼은 늘 짜여 있게 한다
   const PAUSE = 200; // 소개 문장 안 「|」 자리에서 쉬는 길이 — 폰도 같은 값
   const FADE = 10000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (F-23.20)
+  const TAIL = 15000; // 방송 끝 시각까지 이만큼도 안 남았으면 다음 곡을 시작하지 않는다 (F-23.12)
 
   // 곡의 pos 지점에서 낼 음량 비율 0~1 (길이 dur): 처음 FADE 동안 커지고 마지막 FADE 동안 작아진다. 폰(PlaybackService.fadeGain)도 같은 규칙
   function fadeGain(pos, dur) {
@@ -38,9 +39,12 @@ const Radio = (() => {
   // 1) 같은 곡은 1시간(REPEAT) 안에 다시 넣지 않는다. 맞는 곡이 모두 1시간 안에 나왔을 때만 가장 오래전에 나온 곡부터 (F-23)
   // 2) 바로 앞 곡과 대표·앨범 아티스트 중 하나라도 같으면 바로 잇지 않는다. 1)을 지킬 곡이 이것뿐이면 1)이 먼저
   //  nextOn(t): 방송 시간이면 t, 아니면 다음 방송 시작 시각 (없으면 24시간). 끝 시각 전에 시작한 곡은 끝까지 둔다 (F-23.12)
+  //   곡은 끝 시각 TAIL(15초) 전까지만 시작한다 (startOn)
   //  voice: 채널의 안내 { chime, intro } — 곡 뒤 쉼에 안내 자리를 더한다 (restParts)
   //  sayOf(id, at): 앞 곡이 at에 끝나고 곡 id를 소개할 때 읽을 문장 (소개 자리 길이를 정한다. 없으면 가장 짧게)
   // 곡 사이 쉼은 다음 곡의 소개 길이에 따라 다르므로, 다음 곡을 고른 뒤 그 시작 시각을 정한다 (고를 때의 시각은 가장 짧은 쉼으로 어림)
+  // t에 곡을 시작해도 되면 t, 아니면 그다음 시작할 수 있는 때: 방송 시간이고 끝 시각까지 TAIL 넘게 남아야 한다 (F-23.12)
+  const startOn = (nextOn, t) => { const a = nextOn(t); return a === t && nextOn(t + TAIL) !== t + TAIL ? nextOn(t + TAIL) : a; };
   function plan(candsAt, past, from, until, rnd, artistsOf, nextOn, voice, sayOf) {
     if (until <= from) return [];
     const last = new Map(), P = past || [];
@@ -54,7 +58,7 @@ const Radio = (() => {
       const pe = pItem ? pItem[0] + pItem[2] : null;
       let t = from, linked = false;
       if (pItem) { const t0 = pe + restParts(pItem[0], pItem[2], voice, pSince, null).rest; if (t0 >= from) { t = t0; linked = true; } }
-      if (nextOn) { const t2 = nextOn(t); if (t2 !== t) { t = t2; linked = false; } }
+      if (nextOn) { const t2 = startOn(nextOn, t); if (t2 !== t) { t = t2; linked = false; } }
       if (pItem && !linked && t - pe <= LINK) t = pe + LINK + 1; // 쉼으로 잘못 읽히지 않게 (안내 표시가 없는 틈)
       if (t >= until) break;
       const C = candsAt(t).filter((c) => c.d > 0);
@@ -369,12 +373,12 @@ const Radio = (() => {
   const gapFixed = new Set(); // 예전 쉼 규칙으로 짠 편성을 한 번 다시 짠 채널
   async function ensure(ch) {
     let t = now(), r = await fetchAir(ch, t - DAY, t + AHEAD);
-    if (!gapFixed.has(ch)) { // 쉼이 없거나 예전 쉼 길이로 짠 편성: 그 자리부터 지우고 지금 규칙으로 다시 짠다 (방송 시간이 끝나 길게 빈 것은 그대로)
+    if (!gapFixed.has(ch)) { // 쉼이 없거나 예전 쉼 길이로 짠 편성, 끝 시각 15초 안에 시작하는 곡(예전 규칙): 그 자리부터 지우고 지금 규칙으로 다시 짠다 (방송 시간이 끝나 길게 빈 것은 그대로)
       gapFixed.add(ch);
-      const I = r.items, i = Math.max(0, at(I, t));
+      const I = r.items, i = Math.max(0, at(I, t)), c = channel(ch), on = onAirFrom(c && c.hours);
       for (let k = i; k + 1 < I.length; k++) {
         const g = I[k + 1][0] - (I[k][0] + I[k][2]);
-        if (g >= 0 && g <= REST_MAX + SLACK && !partsOf(g)) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); break; }
+        if ((g >= 0 && g <= REST_MAX + SLACK && !partsOf(g)) || startOn(on, I[k + 1][0]) !== I[k + 1][0]) { await API.radioCut(ch, I[k + 1][0]); r = await fetchAir(ch, t - DAY, t + AHEAD); break; }
       }
     }
     const p = await prune(ch, r, t); if (p) r = p;
@@ -492,5 +496,5 @@ const Radio = (() => {
 
   const noise = () => noiseOf(typeof Prefs !== "undefined" ? Prefs.get("radioNoise", null) : null);
 
-  return { ruleTypes, startHour, NOISES, NOISE_VOL, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, josaIga, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
+  return { TAIL, ruleTypes, startHour, NOISES, NOISE_VOL, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, josaIga, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
 })();

@@ -689,6 +689,20 @@ test("F-23.13 정시 알림: 정각을 넘긴 첫 곡 뒤 2초에 그때 시각(
   assert.equal(R.partsOf(7502), null, "시각 자리를 늘리기 전의 시각 쉼"); assert.equal(R.partsOf(2000 + 3500 + 1000 + 5000 + 2000 + 3), null, "늘리기 전의 둘 다 쉼");
 });
 
+test("F-23.12 끝 시각까지 15초가 안 남으면 다음 곡을 시작하지 않는다 (끝 시각 전에 시작한 곡은 끝까지)", () => {
+  const R = radioOf(), hrs = { from: 18, to: 22 }, on = R.onAirFrom(hrs), show = (t) => new Date(t).toTimeString().slice(0, 8);
+  const run = (endAt) => { // 첫 곡이 endAt에 끝나게
+    const s = +new Date(2026, 11, 2, 21, 50, 0), C = [{ id: "a", d: endAt - s, a: ["A", "A"] }, { id: "b", d: 240000, a: ["B", "B"] }];
+    return R.plan((t) => C, [], s, s + 3600e3, () => 0, () => [], on, {}).map(([t, id, d]) => id + " " + show(t) + "~" + show(t + d));
+  };
+  // 21:59:40에 끝남 → 2초 쉬고 21:59:42 시작 (18초 남음) → 끝까지 22:03:42
+  assert.deepEqual([...run(+new Date(2026, 11, 2, 21, 59, 40)).slice(0, 2)], ["a 21:50:00~21:59:40", "b 21:59:42~22:03:42"]);
+  // 21:59:44에 끝남 → 21:59:46 시작이면 14초 남음 → 넣지 않는다 (다음 곡은 다음 날 18시, 짜는 범위 밖)
+  const late = run(+new Date(2026, 11, 2, 21, 59, 44));
+  assert.deepEqual([...late], ["a 21:50:00~21:59:44"]);
+  assert.equal(R.TAIL, 15000);
+});
+
 test("F-23.14 곡 소개: 곡 -2초- 소개(읽는 시간만큼) -2초- 곡, 둘 다 켜면 곡 -2초- 시각 -1초- 소개 -2초- 곡", () => {
   const R = radioOf(), s = +new Date(2026, 11, 1, 14, 0, 0);
   const C = [{ id: "a", d: 180000, a: ["A", "A"] }, { id: "b", d: 200000, a: ["B", "B"] }];
