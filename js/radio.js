@@ -9,9 +9,10 @@ const Radio = (() => {
   const GAP = 2000; // 안내 없이 곡과 곡 사이 쉼 (F-23). 편성에 시각으로 들어가 폰·PC가 같은 때 쉰다
   // 안내 자리 (F-23.13·14): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개 -PAD- 곡. 안내를 켠 채널은 곡 뒤 쉼이 그만큼 길다 (restParts).
   // 소개 자리는 소개 문장을 읽는 데 걸릴 시간(speakMs, INTRO_MIN~INTRO_MAX)만큼이라 곡마다 다르다.
-  // 무엇을 읽을지는 쉼 길이(ms)의 끝자리에 적어 둔다: 0 없음(2초) / 1 소개 / 2 시각(7.502초) / 3 둘 다 (partsOf) — 폰 재생 서비스(PlaybackService)도 같은 규칙
-  const CHIME = 3500, PAD = 2000, MID = 1000, SLACK = 500, INTRO_MIN = 1500, INTRO_MAX = 12000;
-  const CHIME_REST = PAD + CHIME + PAD + 2; // 시각 알림만 있는 쉼
+  // 무엇을 읽을지는 쉼 길이(ms)의 끝자리에 적어 둔다: 0 없음(2초) / 1 소개 / 4 시각(9.504초) / 5 둘 다 (partsOf) — 폰 재생 서비스(PlaybackService)도 같은 규칙
+  //  (시각 문장이 길어져 자리를 늘리며 표시를 2·3에서 4·5로 바꿨다: 예전 자리로 짠 편성은 지금 규칙이 아니라서 한 번 다시 짜인다)
+  const CHIME = 5500, PAD = 2000, MID = 1000, SLACK = 500, INTRO_MIN = 1500, INTRO_MAX = 12000;
+  const CHIME_REST = PAD + CHIME + PAD + 4; // 시각 알림만 있는 쉼
   const REST_MAX = PAD + CHIME + MID + INTRO_MAX + PAD + 10; // 가장 긴 쉼: 알림 + 가장 긴 소개
   const NAME_MAX = 10; // 채널 이름 글자 수 (라디오 그림 안 이름 상자·목록에서 잘리지 않게, F-23.5)
   const AHEAD = 48 * HOUR; // 지금부터 이만큼은 늘 짜여 있게 한다
@@ -90,17 +91,17 @@ const Radio = (() => {
     const chime = !!v.chime && hourOf(end + PAD) > (since == null ? t : since), intro = !!v.intro;
     if (!intro) return chime ? { rest: CHIME_REST, chimeAt: PAD, introAt: 0 } : { rest: GAP, chimeAt: 0, introAt: 0 };
     const pre = PAD + (chime ? CHIME + MID : 0);
-    return { rest: Math.ceil((pre + speakMs(say || "") + PAD) / 10) * 10 + (chime ? 3 : 1), chimeAt: chime ? PAD : 0, introAt: pre };
+    return { rest: Math.ceil((pre + speakMs(say || "") + PAD) / 10) * 10 + (chime ? 5 : 1), chimeAt: chime ? PAD : 0, introAt: pre };
   }
   // 쉼 길이 g(ms)에서 안내 때를 읽는다 (끝자리 표시). 지금 규칙의 쉼이 아니면(예전 편성) null
   function partsOf(g) {
     g = Math.round(g);
     const f = g % 10;
     if (f === 0) return g === GAP ? { chimeAt: 0, introAt: 0 } : null;
-    if (f === 2) return g === CHIME_REST ? { chimeAt: PAD, introAt: 0 } : null;
-    if (f !== 1 && f !== 3) return null;
-    const pre = PAD + (f === 3 ? CHIME + MID : 0), ms = g - f - pre - PAD;
-    return ms >= INTRO_MIN && ms <= INTRO_MAX + 10 ? { chimeAt: f === 3 ? PAD : 0, introAt: pre } : null;
+    if (f === 4) return g === CHIME_REST ? { chimeAt: PAD, introAt: 0 } : null;
+    if (f !== 1 && f !== 5) return null;
+    const pre = PAD + (f === 5 ? CHIME + MID : 0), ms = g - f - pre - PAD;
+    return ms >= INTRO_MIN && ms <= INTRO_MAX + 10 ? { chimeAt: f === 5 ? PAD : 0, introAt: pre } : null;
   }
   // 소개 문장을 읽는 데 걸릴 시간 어림 (읽는 빠르기 RATE 기준): 한글 한 글자 SYL, 숫자 한 자 NUM, 영문 한 자 LAT, 「|」 쉼 PAUSE, 처음 LEAD
   //  목소리마다 조금 다르다. 어림보다 늦게 끝나면 다음 곡 첫머리(서서히 커지는 동안)에 조금 겹친다
@@ -215,12 +216,26 @@ const Radio = (() => {
   //  now: 시각 알림 (nowAt: 그 시각) / intro: 곡 소개 (introAt: 그 시각)
   //  info(id): { title, artist } (모르면 null). 문장은 앞 곡이 끝난 시각으로 고른다 (편성을 짤 때 소개 길이를 미리 알도록)
   // m: 알리는 때의 분 (0이면 「3시입니다」, 아니면 「3시 1분입니다」)
-  function hourText(h, m) {
-    if (!m) return h === 0 ? "자정입니다" : h === 12 ? "정오입니다" : `${h < 12 ? "오전" : "오후"} ${h % 12}시입니다`;
-    return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시 ${m}분입니다`;
+  //  「지금 시각 오전 7시 30분 지나고 있습니다」 / 「지금 시각 저녁 6시 10분입니다」를 at(앞 곡이 끝난 시각)으로 번갈아 고른다. 정각이면 「… 3시입니다」
+  //  때를 부르는 말: 0~5시 새벽, 6~11시 오전, 12~17시 오후, 18~20시 저녁, 21~23시 밤 (0시는 「밤 12시」, 12시는 「낮 12시」)
+  function hourText(h, m, at) {
+    const p = h === 0 ? "밤" : h === 12 ? "낮" : h < 6 ? "새벽" : h < 12 ? "오전" : h < 18 ? "오후" : h < 21 ? "저녁" : "밤";
+    const hm = `${p} ${h % 12 || 12}시`;
+    if (!m) return `지금 시각 ${hm}입니다`;
+    return Math.floor((at || 0) / 4000) % 2 ? `지금 시각 ${hm} ${m}분 지나고 있습니다` : `지금 시각 ${hm} ${m}분입니다`;
   }
-  // 「|」 자리에서 잠깐(PAUSE) 쉬고 읽는다: 「다음 곡은 ‧ 이소라의 ‧ 널」 (F-23.14)
-  const INTROS = ["다음 곡은|{a}의|{t}", "이어서|{a}의|{t} 듣겠습니다", "{a},|{t}", "이번에 들으실 곡은|{a}의|{t}입니다"];
+  // 이름 뒤 주격 조사 이·가: 한글은 끝 글자 받침으로, 숫자·영문은 읽는 소리를 어림 (영문은 l·m·n·ng로 끝나거나 L·M·N·R로 끝나는 약자면 받침)
+  function josaIga(name) {
+    const s = String(name || "").replace(/[\s)\]}'"’.!?~]+$/, "");
+    const c = s.slice(-1), k = c.charCodeAt(0);
+    if (k >= 0xac00 && k <= 0xd7a3) return (k - 0xac00) % 28 ? "이" : "가";
+    if (/[0-9]/.test(c)) return "013678".includes(c) ? "이" : "가";
+    if (/[A-Z]/.test(c) && /[A-Z]{2}$/.test(s)) return "LMNR".includes(c) ? "이" : "가";
+    if (/[a-z]/i.test(c)) return /(ng|[lmn])$/i.test(s) ? "이" : "가";
+    return "가";
+  }
+  // 「|」 자리에서 잠깐(PAUSE) 쉬고 읽는다: 「이어서 들으실 곡은 ‧ 이소라의 ‧ 널입니다」 (F-23.14). {g}: 가수 이름 뒤 이·가
+  const INTROS = ["이어서 들으실 곡은|{a}의|{t}입니다", "지금 바로 만나보실 노래,|{a}{g} 부릅니다.|{t}", "{a}의|{t} 띄워드립니다", "{a}의|{t}"];
   // 제목의 괄호와 그 안(「(Feat. …)」「[Live]」 등)은 읽지 않는다. 다 빼면 비는 제목은 그대로 (F-23.14) — 폰(PlaybackService.speakTitle)도 같은 규칙
   function speakTitle(t) {
     const s = String(t).replace(/\([^)]*\)|\[[^\]]*\]|（[^）]*）|【[^】]*】/g, " ").replace(/\s+/g, " ").trim();
@@ -228,15 +243,15 @@ const Radio = (() => {
   }
   function introText(start, x) {
     if (!x || !x.title) return "";
-    const s = x.artist ? INTROS[Math.floor(start / 1000) % INTROS.length] : "다음 곡은|{t}";
-    return s.replace("{a}", x.artist || "").replace("{t}", speakTitle(x.title));
+    const s = x.artist ? INTROS[Math.floor(start / 1000) % INTROS.length] : "이어서 들으실 곡은|{t}입니다";
+    return s.replace("{a}", x.artist || "").replace("{g}", josaIga(x.artist)).replace("{t}", speakTitle(x.title));
   }
   function cues(items, k, info) {
     const a = items[k], n = items[k + 1], out = { now: [], nowAt: 0, intro: [], introAt: 0 };
     const g = gapAfter(items, k); if (!a || !g) return out;
     const p = partsOf(g); if (!p) return out;
     const end = a[0] + a[2];
-    if (p.chimeAt) { const c = new Date(end + p.chimeAt); out.now.push(hourText(c.getHours(), c.getMinutes())); out.nowAt = end + p.chimeAt; }
+    if (p.chimeAt) { const c = new Date(end + p.chimeAt); out.now.push(hourText(c.getHours(), c.getMinutes(), end)); out.nowAt = end + p.chimeAt; }
     const s = p.introAt ? introText(end, info(n[1])) : "";
     if (s) { out.intro.push(s); out.introAt = end + p.introAt; }
     return out;
@@ -477,5 +492,5 @@ const Radio = (() => {
 
   const noise = () => noiseOf(typeof Prefs !== "undefined" ? Prefs.get("radioNoise", null) : null);
 
-  return { ruleTypes, startHour, NOISES, NOISE_VOL, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
+  return { ruleTypes, startHour, NOISES, NOISE_VOL, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, josaIga, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
 })();

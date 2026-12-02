@@ -654,11 +654,12 @@ test("F-23.13 정시 알림: 정각을 넘긴 첫 곡 뒤 2초에 그때 시각(
   const C = [{ id: "a", d, a: ["A", "A"] }, { id: "b", d: 180000, a: ["B", "B"] }];
   const items = JSON.parse(JSON.stringify(R.plan((t) => C, [], s, s + 9 * 60000, () => 0, () => [], null, { chime: true })));
   const gap = (I, k) => I[k + 1][0] - (I[k][0] + I[k][2]);
-  assert.equal(gap(items, 0), R.CHIME_REST); // 2시 59분~3시 3분 곡 뒤: 곡 -2초- 시각 -2초- 곡 (끝자리 2 = 시각)
-  assert.equal(R.CHIME_REST - 2, R.PAD + R.CHIME + R.PAD);
+  assert.equal(gap(items, 0), R.CHIME_REST); // 2시 59분~3시 3분 곡 뒤: 곡 -2초- 시각 -2초- 곡 (끝자리 4 = 시각)
+  assert.equal(R.CHIME_REST - 4, R.PAD + R.CHIME + R.PAD);
+  assert.ok(R.speakMs("지금 시각 오전 7시 30분 지나고 있습니다") <= R.CHIME, "가장 긴 시각 문장도 시각 자리 안에");
   assert.equal(gap(items, 1), R.GAP); // 이미 알렸다
   const q = R.cues(items, 0, () => null);
-  assert.deepEqual([...q.now], ["오후 3시 3분입니다"]); // 알리는 때가 3시 3분
+  assert.deepEqual([...q.now], [R.hourText(15, 3, items[0][0] + d)]); assert.match(q.now[0], /^지금 시각 오후 3시 3분(입니다| 지나고 있습니다)$/); // 알리는 때가 3시 3분
   assert.equal(q.nowAt, items[0][0] + d + R.PAD);
   assert.equal(R.cues(items, 1, () => null).now.length, 0);
   // 끈 채널은 쉼만, 읽을 것 없음
@@ -671,15 +672,21 @@ test("F-23.13 정시 알림: 정각을 넘긴 첫 곡 뒤 2초에 그때 시각(
   assert.equal(gap(late, 0), R.GAP);
   assert.equal(R.cues(late, 0, () => null).now.length, 0);
   assert.equal(gap(late, 1), R.CHIME_REST);
-  assert.deepEqual([...R.cues(late, 1, () => null).now], ["오후 3시 2분입니다"]);
+  assert.match(R.cues(late, 1, () => null).now[0], /^지금 시각 오후 3시 2분/);
   // 알리는 때가 00분이면 분 없이, 자정·정오
   const z = +new Date(2026, 11, 1, 23, 56, 58), g = [[z, "a", 180000], [z + 180000 + R.CHIME_REST, "b", 180000]];
-  assert.deepEqual([...R.cues(g, 0, () => null).now], ["자정입니다"]); // 23시 59분 58초 끝 → 0시 0분 0초에 알림
-  assert.equal(R.hourText(15, 1), "오후 3시 1분입니다");
-  assert.equal(R.hourText(0, 4), "오전 12시 4분입니다");
-  assert.equal(R.hourText(12, 0), "정오입니다");
+  assert.deepEqual([...R.cues(g, 0, () => null).now], ["지금 시각 밤 12시입니다"]); // 23시 59분 58초 끝 → 0시 0분 0초에 알림
+  // 두 문장을 앞 곡이 끝난 시각으로 번갈아, 때를 부르는 말은 새벽·오전·오후·저녁·밤 (0시는 밤 12시, 12시는 낮 12시)
+  assert.equal(R.hourText(7, 30, 4000), "지금 시각 오전 7시 30분 지나고 있습니다");
+  assert.equal(R.hourText(18, 10, 0), "지금 시각 저녁 6시 10분입니다");
+  assert.equal(R.hourText(3, 5, 0), "지금 시각 새벽 3시 5분입니다");
+  assert.equal(R.hourText(15, 0, 4000), "지금 시각 오후 3시입니다"); // 정각은 늘 「…입니다」
+  assert.equal(R.hourText(22, 1, 0), "지금 시각 밤 10시 1분입니다");
+  assert.equal(R.hourText(0, 4, 0), "지금 시각 밤 12시 4분입니다");
+  assert.equal(R.hourText(12, 0, 0), "지금 시각 낮 12시입니다");
   // 예전 규칙으로 짠 쉼(끝자리 표시 없음)은 지금 규칙의 쉼이 아니다 → 다시 짠다
   assert.equal(R.partsOf(7500), null); assert.equal(R.partsOf(12000), null);
+  assert.equal(R.partsOf(7502), null, "시각 자리를 늘리기 전의 시각 쉼"); assert.equal(R.partsOf(2000 + 3500 + 1000 + 5000 + 2000 + 3), null, "늘리기 전의 둘 다 쉼");
 });
 
 test("F-23.14 곡 소개: 곡 -2초- 소개(읽는 시간만큼) -2초- 곡, 둘 다 켜면 곡 -2초- 시각 -1초- 소개 -2초- 곡", () => {
@@ -700,17 +707,22 @@ test("F-23.14 곡 소개: 곡 -2초- 소개(읽는 시간만큼) -2초- 곡, 둘
   // 긴 문장은 자리도 길다, 아주 길면 INTRO_MAX까지
   assert.ok(R.speakMs("이번에 들으실 곡은|아주 긴 이름의 아티스트의|아주아주 긴 제목의 노래입니다") > ms);
   assert.equal(R.speakMs("가".repeat(200)), R.INTRO_MAX);
-  assert.equal(R.introText(0, { title: "곡", artist: "" }), "다음 곡은|곡"); // 아티스트를 모르면 제목만
-  assert.equal(R.introText(0, { title: "널", artist: "이소라" }), "다음 곡은|이소라의|널"); // 「|」 자리에서 잠깐 쉼
+  assert.equal(R.introText(0, { title: "곡", artist: "" }), "이어서 들으실 곡은|곡입니다"); // 아티스트를 모르면 제목만
+  // 네 문장을 앞 곡 끝 시각(초)으로 돌아가며, 「|」 자리에서 잠깐 쉼
+  assert.deepEqual([0, 1000, 2000, 3000].map((t) => R.introText(t, { title: "널", artist: "이소라" })),
+    ["이어서 들으실 곡은|이소라의|널입니다", "지금 바로 만나보실 노래,|이소라가 부릅니다.|널", "이소라의|널 띄워드립니다", "이소라의|널"]);
+  assert.equal(R.introText(1000, { title: "거리에서", artist: "성시경" }), "지금 바로 만나보실 노래,|성시경이 부릅니다.|거리에서");
+  // 이·가: 한글 받침, 숫자·영문은 읽는 소리 어림
+  assert.deepEqual(["아이유", "성시경", "Queen", "Coldplay", "BTS", "AKMU", "2NE1", "Eminem", "Ed Sheeran"].map((n) => R.josaIga(n)), ["가", "이", "이", "가", "가", "가", "이", "이", "이"]);
   // 제목의 괄호 안은 읽지 않는다
   assert.equal(R.speakTitle("봄날 (Spring Day) [Live]"), "봄날");
   assert.equal(R.speakTitle("사랑（Remix）다시"), "사랑 다시");
   assert.equal(R.speakTitle("(Intro)"), "(Intro)"); // 다 빼면 비는 제목은 그대로
-  // 둘 다 켬 + 정각: 곡 -2초- 시각 -1초- 소개 -2초- 곡 (끝자리 3)
+  // 둘 다 켬 + 정각: 곡 -2초- 시각 -1초- 소개 -2초- 곡 (끝자리 5)
   const s2 = +new Date(2026, 11, 1, 14, 58, 0);
   const both = JSON.parse(JSON.stringify(R.plan((t) => C, [], s2, s2 + 5 * 60000, () => 0, () => [], null, { chime: true, intro: true }, sayOf)));
   const e2 = both[0][0] + both[0][2], qb = R.cues(both, 0, info), ms2 = R.speakMs(R.introText(e2, info("b")));
-  assert.equal(both[1][0] - e2, Math.ceil((R.PAD + R.CHIME + R.MID + ms2 + R.PAD) / 10) * 10 + 3);
+  assert.equal(both[1][0] - e2, Math.ceil((R.PAD + R.CHIME + R.MID + ms2 + R.PAD) / 10) * 10 + 5);
   assert.equal(qb.nowAt, e2 + R.PAD); assert.equal(qb.introAt, e2 + R.PAD + R.CHIME + R.MID);
   assert.equal(qb.now.length, 1); assert.equal(qb.intro.length, 1);
   assert.equal(R.at(both, both[1][0] - 1), 0); // 늘어난 쉼 동안도 앞 곡 자리

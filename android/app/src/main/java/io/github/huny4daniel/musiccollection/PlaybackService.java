@@ -70,8 +70,8 @@ public class PlaybackService extends MediaSessionService {
     private static final long RADIO_GAP = 2000; // 안내 없이 곡과 곡 사이 쉼 (js/radio.js GAP과 같음, F-23)
     // 안내 자리 (F-23.13·14, js/radio.js와 같음): 곡 -PAD- 시각 알림(CHIME) -MID- 곡 소개(문장 길이만큼) -PAD- 곡.
     // 무엇을 읽을지는 쉼 길이(ms) 끝자리: 0 없음 / 1 소개 / 2 시각 / 3 둘 다 (js/radio.js partsOf)
-    private static final long RADIO_CHIME = 3500, RADIO_PAD = 2000, RADIO_MID = 1000, RADIO_SLACK_GAP = 500, RADIO_INTRO_MIN = 1500, RADIO_INTRO_MAX = 12000;
-    private static final long RADIO_CHIME_REST = RADIO_PAD + RADIO_CHIME + RADIO_PAD + 2;
+    private static final long RADIO_CHIME = 5500, RADIO_PAD = 2000, RADIO_MID = 1000, RADIO_SLACK_GAP = 500, RADIO_INTRO_MIN = 1500, RADIO_INTRO_MAX = 12000;
+    private static final long RADIO_CHIME_REST = RADIO_PAD + RADIO_CHIME + RADIO_PAD + 4; // 끝자리 4 = 시각만, 5 = 시각과 소개, 1 = 소개만 (js/radio.js partsOf)
     private static final long RADIO_REST_MAX = RADIO_PAD + RADIO_CHIME + RADIO_MID + RADIO_INTRO_MAX + RADIO_PAD + 10, RADIO_MAX_GAP = RADIO_REST_MAX + RADIO_SLACK_GAP;
     private static final long RADIO_SAY_OVER = 3000; // 소개가 어림보다 길면 다음 곡이 시작한 뒤에도 이만큼까지는 끝까지 읽는다 (곡은 서서히 커지는 중)
     private static final long RADIO_QUIET = 60_000; // 조용한 채널: 이만큼마다 편성을 다시 본다 (F-23.19)
@@ -410,20 +410,33 @@ public class PlaybackService extends MediaSessionService {
     private boolean ttsOk;
     private int cueGen; // 편성을 다시 넣으면 올려, 예전에 걸어 둔 안내는 읽지 않는다
 
-    /** 시각 안내 문장 (js/radio.js hourText와 같음). m: 알리는 때의 분 (0이면 「3시입니다」, 아니면 「3시 1분입니다」) */
-    static String hourText(int h, int m) {
-        if (m == 0) return h == 0 ? "자정입니다" : h == 12 ? "정오입니다" : (h < 12 ? "오전 " : "오후 ") + (h % 12) + "시입니다";
-        return (h < 12 ? "오전 " : "오후 ") + (h % 12 == 0 ? 12 : h % 12) + "시 " + m + "분입니다";
+    /** 시각 안내 문장 (js/radio.js hourText와 같음). m: 알리는 때의 분, at: 앞 곡이 끝난 시각 (두 문장을 번갈아 고름) */
+    static String hourText(int h, int m, long at) {
+        String p = h == 0 ? "밤" : h == 12 ? "낮" : h < 6 ? "새벽" : h < 12 ? "오전" : h < 18 ? "오후" : h < 21 ? "저녁" : "밤";
+        String hm = p + " " + (h % 12 == 0 ? 12 : h % 12) + "시";
+        if (m == 0) return "지금 시각 " + hm + "입니다";
+        return Math.floorMod(Math.floorDiv(at, 4000L), 2L) == 1 ? "지금 시각 " + hm + " " + m + "분 지나고 있습니다" : "지금 시각 " + hm + " " + m + "분입니다";
     }
-    // 「|」 자리에서 RADIO_PAUSE만큼 쉬고 읽는다 (js/radio.js INTROS와 같음)
-    private static final String[] INTROS = {"다음 곡은|{a}의|{t}", "이어서|{a}의|{t} 듣겠습니다", "{a},|{t}", "이번에 들으실 곡은|{a}의|{t}입니다"};
+    /** 이름 뒤 주격 조사 이·가 (js/radio.js josaIga와 같음) */
+    static String josaIga(String name) {
+        String s = (name == null ? "" : name).replaceAll("[\\s)\\]}'\"’.!?~]+$", "");
+        if (s.isEmpty()) return "가";
+        char c = s.charAt(s.length() - 1);
+        if (c >= 0xAC00 && c <= 0xD7A3) return (c - 0xAC00) % 28 != 0 ? "이" : "가";
+        if (c >= '0' && c <= '9') return "013678".indexOf(c) >= 0 ? "이" : "가";
+        if (c >= 'A' && c <= 'Z' && s.matches(".*[A-Z]{2}$")) return "LMNR".indexOf(c) >= 0 ? "이" : "가";
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return s.matches("(?is).*(ng|[lmn])$") ? "이" : "가";
+        return "가";
+    }
+    // 「|」 자리에서 RADIO_PAUSE만큼 쉬고 읽는다 (js/radio.js INTROS와 같음). {g}: 가수 이름 뒤 이·가
+    private static final String[] INTROS = {"이어서 들으실 곡은|{a}의|{t}입니다", "지금 바로 만나보실 노래,|{a}{g} 부릅니다.|{t}", "{a}의|{t} 띄워드립니다", "{a}의|{t}"};
     private static final long RADIO_PAUSE = 200;
     /** 곡 소개 문장 (js/radio.js introText와 같음). 문장은 앞 곡이 끝난 시각(start)으로 골라 PC와 같은 말을 한다 */
     static String introText(long start, String title, String artist) {
         if (title == null || title.isEmpty()) title = "제목 없음";
         String a = artist == null ? "" : artist.split(",")[0].trim();
-        String s = a.isEmpty() ? "다음 곡은|{t}" : INTROS[(int) ((start / 1000) % INTROS.length)];
-        return s.replace("{a}", a).replace("{t}", speakTitle(title));
+        String s = a.isEmpty() ? "이어서 들으실 곡은|{t}입니다" : INTROS[(int) ((start / 1000) % INTROS.length)];
+        return s.replace("{a}", a).replace("{g}", josaIga(a)).replace("{t}", speakTitle(title));
     }
     /** 제목의 괄호와 그 안은 읽지 않는다. 다 빼면 비는 제목은 그대로 (js/radio.js speakTitle과 같음, F-23.14) */
     static String speakTitle(String t) {
@@ -439,15 +452,15 @@ public class PlaybackService extends MediaSessionService {
         if (gap <= 0 || gap > RADIO_MAX_GAP) return out;
         int f = (int) (gap % 10);
         boolean chime, intro;
-        if (f == 2) { if (gap != RADIO_CHIME_REST) return out; chime = true; intro = false; }
-        else if (f == 1 || f == 3) {
-            chime = f == 3; intro = true;
+        if (f == 4) { if (gap != RADIO_CHIME_REST) return out; chime = true; intro = false; }
+        else if (f == 1 || f == 5) {
+            chime = f == 5; intro = true;
             long ms = gap - f - 2 * RADIO_PAD - (chime ? RADIO_CHIME + RADIO_MID : 0);
             if (ms < RADIO_INTRO_MIN || ms > RADIO_INTRO_MAX + 10) return out;
         } else return out;
         if (chime) {
             Calendar c = Calendar.getInstance(); c.setTimeInMillis(end + RADIO_PAD);
-            out.chime = hourText(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)); out.chimeAt = end + RADIO_PAD;
+            out.chime = hourText(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), end); out.chimeAt = end + RADIO_PAD;
         }
         if (intro) { out.intro = introText(end, nextTitle, nextArtist); out.introAt = end + RADIO_PAD + (chime ? RADIO_CHIME + RADIO_MID : 0); }
         return out;

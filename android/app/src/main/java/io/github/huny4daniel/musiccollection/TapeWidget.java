@@ -115,6 +115,10 @@ public class TapeWidget extends AppWidgetProvider {
                         + "|" + s.getInt("repeat", 0) + "|" + Shuffle.on(c) + "|" + s.getString("radio", "") + "|" + s.getString("radioNo", "");
                 if (!force && sig.equals(lastSent)) return;
                 lastSent = sig;
+                if (radio(c)) { // 라디오 틀은 위젯마다 칸 크기에 맞춘다 (F-23.18)
+                    for (int id : ids) { RemoteViews v = buildRadio(c, s, m.getAppWidgetOptions(id)); main.post(() -> m.updateAppWidget(id, v)); }
+                    return;
+                }
                 RemoteViews v = build(c);
                 main.post(() -> m.updateAppWidget(ids, v));
             } catch (Exception e) { Log.w(TAG, "update failed", e); }
@@ -122,6 +126,8 @@ public class TapeWidget extends AppWidgetProvider {
     }
 
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { refresh(c, true); }
+    // 위젯 칸 크기를 바꾸면 라디오 틀도 다시 맞춘다
+    @Override public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, android.os.Bundle o) { refresh(c, true); }
 
     // ───────── 건반 → 재생 서비스 ─────────
 
@@ -212,7 +218,7 @@ public class TapeWidget extends AppWidgetProvider {
     private static RemoteViews build(Context c) {
         SharedPreferences s = prefs(c);
         boolean playing = s.getBoolean("playing", false), radio = radio(c);
-        if (radio) return buildRadio(c, s);
+        if (radio) return buildRadio(c, s, null);
         RemoteViews v = new RemoteViews(c.getPackageName(), playing ? R.layout.widget_tape_play : R.layout.widget_tape_pause);
         v.setImageViewBitmap(R.id.w_tape, tapeBitmap(c, s));
         v.setViewVisibility(R.id.w_shuffle, android.view.View.VISIBLE); v.setViewVisibility(R.id.w_repeat, android.view.View.VISIBLE);
@@ -234,9 +240,20 @@ public class TapeWidget extends AppWidgetProvider {
     }
 
     /** 라디오를 들을 때 (F-23.18): 키 줄 없이 라디오 몸체만 꽉. 손잡이 왼쪽·오른쪽은 이전·다음 채널, 그 밖의 몸체는 끄기·켜기 (F-23.15) */
-    private static RemoteViews buildRadio(Context c, SharedPreferences s) {
+    //  opts: 위젯 칸 크기 (AppWidgetManager 옵션). 칸 비율이 라디오와 다르면 라디오 비율 그대로 칸 안에 꽉 차게 가운데 둔다 (잘리지 않게)
+    private static RemoteViews buildRadio(Context c, SharedPreferences s, android.os.Bundle opts) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_radio);
         v.setImageViewBitmap(R.id.w_radio, radioBitmap(c, s));
+        if (opts != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            boolean land = c.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+            int w = opts.getInt(land ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH : AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
+            int h = opts.getInt(land ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
+            if (w > 0 && h > 0) {
+                float ar = R_CROP.width() / R_CROP.height(), bw = Math.min(w, h * ar), bh = bw / ar;
+                v.setViewLayoutWidth(R.id.w_r_box, bw, android.util.TypedValue.COMPLEX_UNIT_DIP);
+                v.setViewLayoutHeight(R.id.w_r_box, bh, android.util.TypedValue.COMPLEX_UNIT_DIP);
+            }
+        }
         PendingIntent toggle = key(c, ACT_TOGGLE, 2);
         v.setOnClickPendingIntent(R.id.w_r_body, toggle);
         v.setOnClickPendingIntent(R.id.w_r_body2, toggle);
@@ -405,11 +422,11 @@ public class TapeWidget extends AppWidgetProvider {
         Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         cv.drawBitmap(radioArt, 0, 0, pt);
 
-        // 꺼지면 채널 이름을 감추고 「라디오 꺼짐」만 (F-23.16과 같음)
+        // 꺼지면 채널 이름을 감추고 「라디오 꺼짐」만 (F-23.16과 같음). 그림에 미리 든 「FM」·「RADIO」·「ON AIR」 글자는 늘 덮는다
         String song = !on ? "라디오 꺼짐" : title.isEmpty() ? "" : artist.isEmpty() ? title : title + " · " + artist;
-        if (on && !no.isEmpty()) plateText(cv, pt, R_NO, no, Typeface.create(Typeface.SERIF, Typeface.BOLD), 30f);
-        if (on) plateText(cv, pt, R_NAME, name, Typeface.DEFAULT_BOLD, 17f);
-        if (!song.isEmpty()) plateText(cv, pt, R_SONG, song, Typeface.create(Typeface.SERIF, Typeface.BOLD), 16f);
+        plateText(cv, pt, R_NO, no, Typeface.create(Typeface.SERIF, Typeface.BOLD), 30f);
+        plateText(cv, pt, R_NAME, on ? name : "", Typeface.DEFAULT_BOLD, 17f);
+        plateText(cv, pt, R_SONG, song, Typeface.create(Typeface.SERIF, Typeface.BOLD), 16f);
 
         cacheKey = k;
         cacheBmp = bmp;
