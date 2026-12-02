@@ -48,11 +48,12 @@ jobs:
         with:
           distribution: zulu
           java-version: '21'
+          cache: gradle # 받은 라이브러리를 다음 실행에 다시 써서 Maven Central 요청을 줄인다
       - name: DB rules
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --no-daemon
+          bash ../.github/scripts/gradle-retry.sh testDebugUnitTest --no-daemon
 
   # 태그로 초안(draft) 릴리즈를 만든다. 다시 실행했을 때 이미 있으면 그대로 쓴다
   prepare:
@@ -79,6 +80,7 @@ jobs:
         with:
           distribution: zulu
           java-version: '21' # 키스토어를 만든 keytool과 같은 메이저 버전
+          cache: gradle
       - name: Restore keystore
         run: |
           mkdir -p android/keystore
@@ -92,7 +94,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon \
+          bash ../.github/scripts/gradle-retry.sh assembleRelease --no-daemon \
             -PreleaseVersionName="$TAG" \
             -PreleaseKeystorePath="$PWD/keystore/release.keystore" \
             -PreleaseKeystorePassword="$KS_PASSWORD" \
