@@ -71,7 +71,10 @@ def run(args):
     sys.modules.pop("tape_player", None)
     calls.clear()
     tp = importlib.import_module("tape_player")
+    real_claim = tp.claim_single
+    tp.claim_single = lambda name=None: True  # 이 PC에 진짜 프로그램이 켜져 있어도 시험은 돈다 (중복 실행은 check_single에서)
     tp.main()
+    tp.claim_single = real_claim
     names = [c[0] for c in calls]
     assert "create_window" in names and "start" in names, f"창을 만들지 않았음: {calls}"
     print(f"  ok  {' '.join(args) or '(기본)'} → 창 제목 「{calls[0][1]}」")
@@ -249,6 +252,23 @@ def check_scan(tp):
     print("  ok  F-14.1 네트워크를 훑어 폰 찾기 (기억한 폰 먼저)")
 
 
+def check_single(tp):
+    """두 번 켜면 두 번째는 창을 만들지 않고 켜져 있는 창을 앞으로 가져온 뒤 끝난다"""
+    if os.name == "nt":
+        name = r"Local\TapeBox.PC.Test." + str(os.getpid())
+        assert tp.claim_single(name) is True
+        assert tp.claim_single(name) is False, "같은 표시를 두 번 쥘 수 있음"
+    real_claim, real_focus, focused = tp.claim_single, tp.focus_existing, []
+    tp.claim_single, tp.focus_existing = (lambda name=None: False), (lambda: focused.append(1))
+    calls.clear()
+    try:
+        tp.main()
+    finally:
+        tp.claim_single, tp.focus_existing = real_claim, real_focus
+    assert not [c for c in calls if c[0] == "create_window"] and focused == [1], calls
+    print("  ok  이미 켜져 있으면 창을 또 만들지 않고 켜진 창을 앞으로")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     os.environ.setdefault("APPDATA", os.path.join(ROOT, ".pc_smoke_data"))  # CI(리눅스)에서 설정 폴더 자리
@@ -257,5 +277,6 @@ if __name__ == "__main__":
     check_scan(tp)
     check_refind(tp)
     check_mini(tp)
+    check_single(tp)
     run(["--debug"])
     print("PC 프로그램 시작 시험 통과")

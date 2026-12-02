@@ -440,6 +440,13 @@ def main():
               r.exChip = !!exChip;
               const all = L.tracks.filter(Radio.matcher({})).length, gN = genreTracks(g[0]).length, exN = L.tracks.filter(Radio.matcher({ exGenres: [g[0]] })).length;
               r.exclude = gN > 0 && exN === all - gN && !L.tracks.filter(Radio.matcher({ exGenres: [g[0]] })).some((t) => genreTracks(g[0]).includes(t));
+              // 조건 종류끼리도 「하나라도」: 테이프에 든 곡 + 그 장르 곡, 빼는 조건은 마지막에 (F-23.5)
+              { const tp = myTapes().find((p) => (p.items || []).length), ids = (x) => new Set(L.tracks.filter(x).map((t) => t.id));
+                const inT = new Set(tp.items), inG = new Set(genreTracks(g[1] || g[0]).map((t) => t.id)), gx = g[1] || g[0];
+                const U2 = ids(Radio.matcher({ tapes: [tp.id], genres: [gx] })), want = new Set([...inT, ...inG].filter((id) => L.byId.has(id)));
+                const E = ids(Radio.matcher({ tapes: [tp.id], genres: [gx], exGenres: [gx] }));
+                const A = L.tracks.find((t) => t.artist && !inT.has(t.id) && !inG.has(t.id)), U3 = A && ids(Radio.matcher({ tapes: [tp.id], genres: [gx], artists: [A.artist] }));
+                r.orTypes = U2.size === want.size && [...want].every((id) => U2.has(id)) && [...E].every((id) => !inG.has(id)) && E.size === [...want].filter((id) => !inG.has(id)).length && (!A || (U3.has(A.id) && U3.size > U2.size)); }
               // 연주곡 제외: 연주 아티스트로 지정한 곡이 빠지고, 체크는 자주 듣는 곡 아래 (F-23.5)
               const ia = L.tracks[0].artist; Prefs.set({ artistInst: { [ia]: Date.now() } });
               const iN = L.tracks.filter((t) => isInstTrack(t)).length, niN = L.tracks.filter(Radio.matcher({ noInst: true })).length;
@@ -473,7 +480,7 @@ def main():
             check("F-23.17 홈 맨 위는 지금 듣는 라디오", rn["home"]["kicker"] == "지금 듣고 있는 라디오" and rn["home"]["genre"] and rn["home"]["radio"] and not rn["home"]["tape"] and rn["home"]["name"] == "하나" and rn["home"]["mid"], str(rn["home"]))
             check("F-23.7 라디오는 최근 들은 테이프에 넣지 않음", rn["noRecent"], str(rn))
             check("F-23.10 조건을 고치면 지금 곡 다음부터 다시 짬, 이름만은 그대로", rn["renameNoCut"] and rn["recut"], str(rn))
-            check("F-23.5 고치기: 다른 채널 번호로는 못 바꿈, 듣던 채널 지우면 라디오 끝", rn["editNo"] == "6" and rn["nameMax"] == 10 and rn["noOpts"] and rn["exChip"] and rn["exclude"] and rn["noInst"] and rn["editDupBlocked"] and rn["delArmed"] and rn["deleted"], str(rn))
+            check("F-23.5 고치기: 다른 채널 번호로는 못 바꿈, 조건 종류끼리도 하나라도(빼는 조건은 마지막), 듣던 채널 지우면 라디오 끝", rn["editNo"] == "6" and rn["nameMax"] == 10 and rn["noOpts"] and rn["exChip"] and rn["exclude"] and rn["orTypes"] and rn["noInst"] and rn["editDupBlocked"] and rn["delArmed"] and rn["deleted"], str(rn))
             # F-23.5 듣는 중에 채널 설정을 고치면 지금 곡은 다시 열지 않고(끊김 없이) 다음 곡부터 새 편성 — 이 화면에서 고칠 때·다른 화면에서 고칠 때
             rs = pg.evaluate("""async () => {
               const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
@@ -674,9 +681,9 @@ def main():
               tin().value = ""; tin().dispatchEvent(new Event("input", { bubbles: true })); await wait(60);
               const ids = new Set(p.items), inP = L.tracks.filter((t) => ids.has(t.id));
               r.count = document.querySelector("#rule-count").textContent.includes(inP.length + "곡");
-              // 고른 뒤 넣는 장르 칩: 그 테이프 곡 일부만 드는 장르만, 제외 칩: 그 테이프 곡에 있는 장르만
-              const G = allGenres().map((x) => [x.name, x.tracks.filter((t) => ids.has(t.id)).length]);
-              const want = G.filter(([, n]) => n > 0 && n < inP.length).map(([g]) => g).sort().join();
+              // 고른 뒤 넣는 장르 칩: 조건 종류끼리도 「하나라도」라 그 테이프 밖의 곡을 더해 주는 장르만 (F-23.5), 제외 칩: 그 테이프 곡에 있는 장르만
+              const G = allGenres().map((x) => [x.name, x.tracks.filter((t) => ids.has(t.id)).length, x.tracks.some((t) => !ids.has(t.id))]);
+              const want = G.filter(([, , more]) => more).map(([g]) => g).sort().join();
               r.genres = shown(f, "genres").sort().join() === want;
               r.ex = shown(f, "exGenres").sort().join() === G.filter(([, n]) => n > 0).map(([g]) => g).sort().join();
               // 다른 테이프를 더 고를 때: 아직 안 걸린 곡을 더하는 테이프만 보임

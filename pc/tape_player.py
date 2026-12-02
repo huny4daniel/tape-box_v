@@ -1037,8 +1037,48 @@ def icon_path():
     return p if os.path.isfile(p) else None
 
 
+_single = None  # 한 번만 실행 표시(뮤텍스). 프로그램이 끝날 때까지 쥐고 있어야 다른 실행이 알아챈다
+
+
+def claim_single(name=None):
+    """이 프로그램(원래·디버그 따로)이 이미 켜져 있지 않으면 표시를 쥐고 True. 이미 켜져 있으면 False.
+    두 번 켜면 폰 연결·미니 재생바가 두 벌이 되어 소리가 겹치고 서로 소리를 맡으려 다툰다. Windows가 아니면 늘 True"""
+    global _single
+    if os.name != "nt":
+        return True
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.CreateMutexW.restype = ctypes.c_void_p
+    h = k.CreateMutexW(None, False, name or (r"Local\TapeBox.PC" +(".Debug" if DEBUG else "")))
+    if not h:
+        return True  # 표시를 못 만들면 막지 않는다 (켜지지 않는 것보다 낫다)
+    if k.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        k.CloseHandle(ctypes.c_void_p(h))
+        return False
+    _single = h
+    return True
+
+
+def focus_existing():
+    """이미 켜져 있는 본 창을 앞으로 (내려 둔 창이면 펼친다)"""
+    if os.name != "nt":
+        return
+    import ctypes
+    u = ctypes.windll.user32
+    u.FindWindowW.restype = ctypes.c_void_p
+    hwnd = u.FindWindowW(None, APP_TITLE)
+    if not hwnd:
+        return
+    if u.IsIconic(ctypes.c_void_p(hwnd)):
+        u.ShowWindow(ctypes.c_void_p(hwnd), 9)  # SW_RESTORE
+    u.SetForegroundWindow(ctypes.c_void_p(hwnd))
+
+
 def main():
     os.makedirs(DATA_DIR, exist_ok=True)
+    if not claim_single():  # 이미 켜져 있으면 그 창을 앞으로 가져오고 끝낸다
+        focus_existing()
+        return
     if os.name == "nt":
         # 작업 표시줄이 python(w).exe 아이콘으로 묶지 않고 이 프로그램 아이콘을 쓰게 따로 이름을 붙인다
         try:

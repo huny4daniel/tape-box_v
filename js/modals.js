@@ -436,7 +436,7 @@ function ruleFields(r, withSort, radio) {
   const decades = Array.from(new Set(L.tracks.filter((t) => t.year > 0).map((t) => Math.floor(t.year / 10) * 10).concat(decPick))).sort((a, b) => a - b);
   const numIn = (k, ph) => `<input class="field" type="number" inputmode="numeric" min="0" name="${k}" value="${v(k)}" placeholder="${ph}">`;
   return `<label><span>언어</span><span class="select"><select name="lang">${langOpt.map(([k, n]) => `<option value="${k}"${(r.lang || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select></span></label>
-      <div class="rf-checks">${radio ? "" : `<label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label>`}<label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡만</label>${radio ? `<label title="방송 시각의 시간대 컬렉션(홈)에 든 곡"><input type="checkbox" name="often"${r.often ? " checked" : ""}> 그 시간대에 자주 듣는 곡만</label><label title="연주 아티스트·앨범으로 지정한 곡을 빼요"><input type="checkbox" name="noInst"${r.noInst ? " checked" : ""}> 연주곡 제외</label>` : ""}</div>
+      <div class="rf-checks">${radio ? "" : `<label><input type="checkbox" name="ost"${r.ost ? " checked" : ""}> OST만</label>`}<label><input type="checkbox" name="fav"${r.fav ? " checked" : ""}> 아끼는 곡${radio ? "" : "만"}</label>${radio ? `<label title="방송 시각의 시간대 컬렉션(홈)에 든 곡"><input type="checkbox" name="often"${r.often ? " checked" : ""}> 그 시간대에 자주 듣는 곡만</label><label title="연주 아티스트·앨범으로 지정한 곡을 빼요"><input type="checkbox" name="noInst"${r.noInst ? " checked" : ""}> 연주곡 제외</label>` : ""}</div>
       <div class="rf-wide rf-genres"><span>장르 <small>여러 개 고르면 그중 하나라도 맞는 곡</small></span><div class="rf-chips">${genres.map((g) => `<label class="rf-chip"><input type="checkbox" name="genres" value="${esc(g)}"${pick.includes(g) ? " checked" : ""}><span>${esc(g)}</span></label>`).join("")}</div></div>
       ${radio ? tapeChips(r) : ""}
       ${decades.length ? `<div class="rf-wide rf-genres"><span>시대 <small>여러 개 고르면 그중 하나라도 맞는 곡</small></span><div class="rf-chips">${decades.map((d) => `<label class="rf-chip"><input type="checkbox" name="decades" value="${d}"${decPick.includes(d) ? " checked" : ""}><span>${d}년대</span></label>`).join("")}</div></div>` : ""}
@@ -558,14 +558,20 @@ function tapeChips(r) {
   const have = pick.map((id) => T.find((p) => p.id === id)).filter(Boolean).map((p) => [p.id, p.name]);
   return tagField("tapes", "테이프", have, "테이프 이름으로 찾기", true, "여러 개 고르면 그중 하나에라도 든 곡 · 눌러서 고르기");
 }
-// 골라도 곡이 그대로가 아닌 후보만 (F-05.6): fitChips와 같은 규칙을 칩 대신 값 목록에
-function fitAllow(form, name, values, fit, groupOf) {
-  const B = L.tracks.filter(fit).map((t) => t.id);
-  const picks = [...form.querySelectorAll(`input[name="${name}"]`)].map((i) => groupOf(i.value));
-  const covered = picks.length ? new Set(B.filter((id) => picks.some((G) => G.has(id)))) : null;
-  return new Set(values.filter((v) => { const G = groupOf(v);
-    if (covered) return B.some((id) => G.has(id) && !covered.has(id));
-    const n = B.filter((id) => G.has(id)).length; return n > 0 && n < B.length; }));
+// 라디오 채널 창 (F-23.5·F-05.6): 조건 종류끼리도 「그중 하나라도」라서, 고르면 맞는 곡이 새로 늘어나는 값만 보인다.
+//  pool: 빼는 조건까지 적용한 모든 곡 id / S: 지금 맞는 곡 id (이 칸 말고 다른 종류와 이 칸에서 이미 고른 값으로. 아무것도 안 걸었으면 null = pool 전부)
+//  아무것도 안 걸었을 때는 고르면 그 값의 곡만 남으니 일부만 들 때 보인다
+function orAllow(values, groupOf, pool, S) {
+  return new Set(values.filter((v) => { const G = groupOf(v), n = pool.filter((id) => G.has(id));
+    return S ? n.some((id) => !S.has(id)) : n.length > 0 && n.length < pool.length; }));
+}
+function radioFit(rr, part, field, picked, groupOf) {
+  const pool = L.tracks.filter(Radio.matcher({ exGenres: rr.exGenres, noInst: rr.noInst }, part)).map((t) => t.id);
+  const o = Object.assign({}, rr, { [field]: null }, field === "genres" ? { genre: null } : {});
+  const other = Object.keys(Radio.ruleTypes(o)).length ? L.tracks.filter(Radio.matcher(o, part)).map((t) => t.id) : null;
+  let S = other ? new Set(other) : null;
+  if (picked.length) { S = S || new Set(); pool.forEach((id) => { if (picked.some((v) => groupOf(v).has(id))) S.add(id); }); }
+  return (values) => orAllow(values, groupOf, pool, S);
 }
 // 조건 칸에서 고른 값 (비워 둔 칸은 넣지 않는다)
 function readRuleForm(form) {
@@ -657,7 +663,7 @@ function radioModal(id) {
         <div class="rf-checks"><label><input type="checkbox" name="chime"${edit && edit.chime ? " checked" : ""}> 정시 알림</label><button type="button" class="btn ghost sm" data-say="chime">미리 듣기</button></div>
         <div class="rf-checks"><label><input type="checkbox" name="intro"${edit && edit.intro ? " checked" : ""}> 곡 소개</label><button type="button" class="btn ghost sm" data-say="intro">미리 듣기</button></div>
       </div>
-      <div class="rf-sec rf-wide">편성 조건 <small>고르지 않은 칸은 따지지 않아요</small></div>
+      <div class="rf-sec rf-wide">편성 조건 <small>걸어 둔 칸 중 하나라도 맞는 곡이 나오고, 제외 칸에 걸리는 곡은 마지막에 빠져요</small></div>
       <div class="rf-tabs rf-wide" id="rf-tabs" role="tablist" aria-label="시간대"></div>
       <div class="rf-cond" id="rf-cond"></div>
       <div class="rf-foot rf-wide">
@@ -701,10 +707,11 @@ function radioModal(id) {
     if (!ownNow()) { $("#rule-count").innerHTML = `${slot}에는 기본 조건에 맞는 곡이 나와요`; return; }
     const rr = read(), part = slot ? tab : null;
     // 골라도 곡이 하나도 늘거나 줄지 않는 장르·테이프 칩은 감춘다 (F-05.6)
-    const gg = genreGroups();
-    fitChips(form, "genres", Radio.matcher(Object.assign({}, rr, { genres: null }), part), gg);
+    const gg = genreGroups(), gIns = [...form.querySelectorAll('input[name="genres"]')];
+    const gOk = radioFit(rr, part, "genres", gIns.filter((i) => i.checked).map((i) => i.value), gg)(gIns.map((i) => i.value));
+    gIns.forEach((i) => { i.closest(".rf-chip").hidden = !i.checked && !gOk.has(i.value); });
     const tb = $('.rf-tags[data-many="tapes"]', form);
-    if (tb) { tb._allow = fitAllow(form, "tapes", myTapes().map((p) => p.id), Radio.matcher(Object.assign({}, rr, { tapes: null }), part), tapeGroups()); pickRender(tb); }
+    if (tb) { tb._allow = radioFit(rr, part, "tapes", rr.tapes || [], tapeGroups())(myTapes().map((p) => p.id)); pickRender(tb); }
     fitChips(form, "exGenres", Radio.matcher(rr, part), gg, true);
     const T = L.tracks.filter(Radio.matcher(rr, part)), hr = T.reduce((n, t) => n + (t.duration || 0), 0) / 3600e3;
     $("#rule-count").innerHTML = T.length

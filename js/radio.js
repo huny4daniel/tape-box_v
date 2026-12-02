@@ -303,16 +303,34 @@ const Radio = (() => {
   // rule.tapes: 고른 내 테이프에 든 곡만 (F-23.5)
   // rule.often: 「그 시간대에 자주 듣는 곡」 — part 시간대(없으면 지금)의 시간대 컬렉션(홈)에 든 곡만
   const partAt = (t) => Daypart.of(new Date(t).getHours());
+  // 채널 조건의 종류 (F-23.5): 종류마다 rule에서 쓰는 칸. 종류끼리도 「그중 하나라도」(조건 테이프는 모두 만족과 다르다)
+  const RULE_TYPES = {
+    lang: ["lang"], fav: ["fav"], ost: ["ost"], genres: ["genres", "genre"], decades: ["decades"], keywords: ["keywords", "keyword"],
+    artists: ["artists", "artist"], years: ["yearFrom", "yearTo"], added: ["addedDays"], often: ["often"], tapes: ["tapes"],
+  };
+  const filled = (v) => (Array.isArray(v) ? v.length > 0 : v != null && v !== "" && v !== false);
+  // 걸어 둔 종류: { 종류: 그 칸만 든 조건 }
+  function ruleTypes(rule) {
+    const r = rule || {}, out = {};
+    for (const k in RULE_TYPES) { const sub = {}; RULE_TYPES[k].forEach((f) => { if (filled(r[f])) sub[f] = r[f]; }); if (Object.keys(sub).length) out[k] = sub; }
+    return out;
+  }
+  // 걸어 둔 종류 중 하나라도 맞고(아무것도 안 걸었으면 모든 곡), 빼는 조건(제외 장르·연주곡 제외)에는 걸리지 않는 곡 (F-23.5)
   function matcher(rule, part) {
-    const r = rule || {}, ost = ruleOst(), base = ruleMatch(r, ost);
+    const r = rule || {}, ost = ruleOst(), T = ruleTypes(r);
+    const pos = Object.keys(T).map((k) => {
+      if (k === "often") { const s = new Set(partTracks(part || partAt(now())).map((t) => t.id)); return (t) => s.has(t.id); }
+      if (k === "tapes") { // 고른 내 테이프 중 하나에라도 든 곡. 지워진 테이프는 없는 셈 (모두 지워졌으면 테이프 조건 없음)
+        const tps = r.tapes.map((id) => L.playlists.find((p) => p.id === id)).filter(Boolean);
+        if (!tps.length) return null;
+        const s = new Set([].concat(...tps.map((p) => p.items || []))); return (t) => s.has(t.id);
+      }
+      return ruleMatch(T[k], ost);
+    }).filter(Boolean);
     // 「연주곡 제외」(r.noInst)도 화면에 보이는 장르 「연주곡」으로 판단한다 (제외할 장르와 같은 규칙)
     const exG = (Array.isArray(r.exGenres) ? r.exGenres : []).concat(r.noInst ? ["연주곡"] : []);
     const ex = exG.length ? ruleMatch({ genres: exG }, ost) : null;
-    const often = r.often ? new Set(partTracks(part || partAt(now())).map((t) => t.id)) : null;
-    // 테이프 (rule.tapes): 고른 내 테이프 중 하나에라도 든 곡. 지워진 테이프는 없는 셈 (모두 지워졌으면 테이프 조건 없음)
-    const tps = (Array.isArray(r.tapes) ? r.tapes : []).map((id) => L.playlists.find((p) => p.id === id)).filter(Boolean);
-    const inTape = tps.length ? new Set([].concat(...tps.map((p) => p.items || []))) : null;
-    return (t) => base(t) && !(ex && ex(t)) && !(often && !often.has(t.id)) && !(inTape && !inTape.has(t.id));
+    return (t) => (!pos.length || pos.some((p) => p(t))) && !(ex && ex(t));
   }
   // 채널의 조건에 맞는 곡 (시각의 시간대에 따라, F-23.6)
   function candsAt(ch) {
@@ -454,5 +472,5 @@ const Radio = (() => {
 
   const noise = () => noiseOf(typeof Prefs !== "undefined" ? Prefs.get("radioNoise", null) : null);
 
-  return { startHour, NOISES, NOISE_VOL, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
+  return { ruleTypes, startHour, NOISES, NOISE_VOL, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, FADE, fadeGain, restParts, partsOf, speakMs, cues, introText, speakTitle, hourText, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
 })();
