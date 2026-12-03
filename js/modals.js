@@ -266,22 +266,24 @@ const artistIds = (r) => r.tracks.slice().sort(trackCmp(libSort.artistSongs)).ma
 const modal = $("#modal");
 // ───────── 라디오 신청곡 (F-25) ─────────
 // 신청 창: 곡 하나 + 채널 하나 + 사연(비워도 됨, 100자까지). 그 방송 날에 이미 신청한 채널은 「오늘 신청함」으로 고를 수 없다 (F-25.4)
-async function reqModal(id, pre) { // pre: 미리 골라 둘 채널 (채널 카드에서 신청, F-25.3)
+async function reqModal(id, pre) { // pre: 채널 카드에서 신청한 채널 (F-25.3) — 채널 고르기 없이 그 채널로
   const t = L.byId.get(id); if (!t) return;
   const day = Radio.reqDay(Radio.now()), done = new Set();
   try { ((await API.radioReqs(day)) || []).forEach((q) => { if (q.day === day) done.add(q.ch); }); }
   catch (e) { toast("폰에 닿지 않아 신청할 수 없어요"); return; }
   const when = new Date(Radio.now()).getHours() >= Radio.CUTOFF ? "내일 23시" : "오늘 23시";
+  const fixed = pre && Radio.channel(pre);
   openModal(`<h3>라디오에 신청</h3>
     <div class="req-song">${art(t, 100)}<div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
-    <p class="req-label">어느 채널에 신청할까요?</p>
-    <div class="req-chs">${Radio.channels().map((c) => `<button type="button" class="req-ch" data-ch="${esc(c.id)}"${done.has(c.id) ? " disabled" : ""}>${Radio.plate(c)}<b>${esc(c.name)}</b>${done.has(c.id) ? "<small>오늘 신청함</small>" : ""}</button>`).join("")}</div>
+    ${fixed ? `<div class="req-to">${Radio.plate(fixed)}<b>${esc(fixed.name)}</b><small>에 신청해요</small></div>` : `<p class="req-label">어느 채널에 신청할까요?</p>
+    <div class="req-chs">${Radio.channels().map((c) => `<button type="button" class="req-ch" data-ch="${esc(c.id)}"${done.has(c.id) ? " disabled" : ""}>${Radio.plate(c)}<b>${esc(c.name)}</b>${done.has(c.id) ? "<small>오늘 신청함</small>" : ""}</button>`).join("")}</div>`}
     <p class="req-label">사연 <small>비워도 돼요 · 라디오에서 그대로 읽어 드려요</small></p>
     <textarea class="field" id="req-story" data-nofocus maxlength="${Radio.STORY_MAX}" rows="3" placeholder="예: 오늘 생일이에요"></textarea>
     <div class="req-count"><span id="req-n">0</span> / ${Radio.STORY_MAX}</div>
     <div class="row-btns"><button type="button" class="btn ghost" data-close>취소</button><button type="button" class="btn primary" id="req-send" disabled>신청하기</button></div>`, "req-modal");
-  let ch = null;
+  let ch = fixed ? pre : null;
   const send = $("#req-send", modal), story = $("#req-story", modal);
+  if (fixed) send.disabled = false;
   $$(".req-ch", modal).forEach((b) => b.addEventListener("click", () => { ch = b.dataset.ch; $$(".req-ch", modal).forEach((x) => x.classList.toggle("on", x === b)); send.disabled = false; }));
   story.addEventListener("input", () => ($("#req-n", modal).textContent = story.value.length));
   send.addEventListener("click", async () => {
@@ -289,8 +291,6 @@ async function reqModal(id, pre) { // pre: 미리 골라 둘 채널 (채널 카�
     try { await Radio.request(ch, id, story.value); closeModal(); toast(`신청했어요. ${when}에 편성을 알려 드려요`); }
     catch (e) { send.disabled = false; toast(e && e.message === "already" ? "이 채널엔 이미 신청했어요" : "폰에 닿지 않아 신청하지 못했어요"); }
   });
-  const preB = pre && $$(".req-ch", modal).find((b) => b.dataset.ch === pre && !b.disabled);
-  if (preB) preB.click();
 }
 // 채널 카드 「신청하기」 (F-25.3): 곡을 찾아 고르면 그 채널이 골라진 신청 창
 async function reqFindModal(ch) {

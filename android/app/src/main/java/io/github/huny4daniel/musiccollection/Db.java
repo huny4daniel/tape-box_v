@@ -29,7 +29,7 @@ public class Db extends SQLiteOpenHelper {
         public String lang, lyrLang; // 곡 언어: 직접 고른 값 · 가사로 짐작한 값
     }
 
-    public Db(Context c) { super(c, "collection.db", null, 11); }
+    public Db(Context c) { super(c, "collection.db", null, 12); }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.enableWriteAheadLogging(); }
 
@@ -52,6 +52,7 @@ public class Db extends SQLiteOpenHelper {
         createHourPlays(db);
         createRadio(db);
         createRadioReq(db);
+        createDayPlays(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {
@@ -73,6 +74,7 @@ public class Db extends SQLiteOpenHelper {
         }
         if (o < 10) createRadio(db); // 라디오 편성표 (F-23, ADR-0009)
         if (o < 11) createRadioReq(db); // 라디오 신청곡 (F-25)
+        if (o < 12) createDayPlays(db); // 최근 90일 많이 들은 곡 (F-02.5): 오늘부터 날마다 센다. 그 전 기록은 달 기록을 나눠 센다
         if (o < 9) addColumn(db, "playlists", "rule", "TEXT"); // 조건 테이프: 곡을 고르는 조건 (JSON). 곡 목록은 화면이 조건으로 채워 넣는다
         if (o < 8) { // 시간대 컬렉션: 지금까지는 시각을 따로 남기지 않았으니, 달마다 마지막으로 들은 시각(없으면 마지막으로 들은 때)으로 처음 값을 채운다
             createHourPlays(db);
@@ -96,6 +98,60 @@ public class Db extends SQLiteOpenHelper {
     /** 히스토리 상자: 달마다(yyyy-MM) 곡별로 「한 번 들었다」로 센 횟수. 그 달에 가장 많이 들은 30곡을 만든다 */
     private static void createMonthPlays(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS month_plays (month TEXT NOT NULL, key TEXT NOT NULL, plays INTEGER DEFAULT 0, last INTEGER DEFAULT 0, PRIMARY KEY (month, key))");
+    }
+
+    /** 날마다(yyyy-MM-dd) 곡별로 「한 번 들었다」로 센 횟수 (홈 「가장 많이 들은 곡」 최근 90일). 세기 시작한 날을 kv에 남긴다 */
+    private static void createDayPlays(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS day_plays (day TEXT NOT NULL, key TEXT NOT NULL, plays INTEGER DEFAULT 0, PRIMARY KEY (day, key))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)");
+        db.execSQL("INSERT OR IGNORE INTO kv (k, v) VALUES ('dayPlaysFrom', ?)", new Object[]{dayOf(System.currentTimeMillis())});
+    }
+
+    private static String dayOf(long t) {
+        java.util.Calendar c = java.util.Calendar.getInstance(); c.setTimeInMillis(t);
+        return String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH));
+    }
+
+    /** yyyy-MM-dd(또는 yyyy-MM → 1일)의 0시 (이 폰 시간대) */
+    private static long dayStart(String d) {
+        String[] p = d.split("-");
+        java.util.Calendar c = java.util.Calendar.getInstance(); c.clear();
+        c.set(Integer.parseInt(p[0]), Integer.parseInt(p[1]) - 1, p.length > 2 ? Integer.parseInt(p[2]) : 1);
+        return c.getTimeInMillis();
+    }
+
+    /** 오늘을 넣어 최근 days일 동안 곡별로 들은 횟수 {곡 키: 횟수}. 날마다 세기 전(dayPlaysFrom 전)의 날은 달 기록을
+     *  그 달에서 날마다 세기 전 날 수로 고르게 나눠 그중 기간에 든 날만큼 센다 (어림, 기간이 지나면 저절로 정확해짐) */
+    public synchronized JSONObject recentPlays(long now, int days) throws JSONException {
+        java.util.Calendar c = java.util.Calendar.getInstance(); c.setTimeInMillis(now);
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0); c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0);
+        c.add(java.util.Calendar.DAY_OF_MONTH, -(days - 1));
+        long start = c.getTimeInMillis();
+        String startDay = dayOf(start), from = startDay;
+        SQLiteDatabase r = getReadableDatabase();
+        try (Cursor k = r.rawQuery("SELECT v FROM kv WHERE k = 'dayPlaysFrom'", null)) { if (k.moveToFirst() && k.getString(0) != null) from = k.getString(0); }
+        java.util.HashMap<String, Double> sum = new java.util.HashMap<>();
+        try (Cursor q = r.rawQuery("SELECT key, SUM(plays) FROM day_plays WHERE day >= ? GROUP BY key", new String[]{startDay.compareTo(from) > 0 ? startDay : from})) {
+            while (q.moveToNext()) sum.merge(q.getString(0), (double) q.getLong(1), Double::sum);
+        }
+        if (from.compareTo(startDay) > 0) {
+            long fromMs = dayStart(from);
+            try (Cursor q = r.rawQuery("SELECT m.month, m.key, m.plays - IFNULL((SELECT SUM(d.plays) FROM day_plays d WHERE d.key = m.key AND substr(d.day, 1, 7) = m.month), 0)" +
+                    " FROM month_plays m WHERE m.month >= ? AND m.month <= ?", new String[]{startDay.substring(0, 7), from.substring(0, 7)})) {
+                while (q.moveToNext()) {
+                    long ms = dayStart(q.getString(0));
+                    java.util.Calendar e = java.util.Calendar.getInstance(); e.setTimeInMillis(ms); e.add(java.util.Calendar.MONTH, 1);
+                    long end = Math.min(e.getTimeInMillis(), fromMs); // 그 달에서 날마다 세기 전까지
+                    long lo = Math.max(ms, start);
+                    if (end <= ms || end <= lo || q.getLong(2) <= 0) continue;
+                    double part = Math.round((end - lo) / 86_400_000.0) / (double) Math.max(1, Math.round((end - ms) / 86_400_000.0));
+                    sum.merge(q.getString(1), q.getLong(2) * part, Double::sum);
+                }
+            }
+        }
+        JSONObject out = new JSONObject();
+        for (java.util.Map.Entry<String, Double> en : sum.entrySet()) { long n = Math.round(en.getValue()); if (n > 0) out.put(en.getKey(), n); }
+        return out;
     }
 
     /** 라디오 편성표 (F-23, ADR-0009): 채널마다 [시작 시각, 곡 키, 길이]. 짜는 것은 화면(js/radio.js)이 한다 */
@@ -338,6 +394,9 @@ public class Db extends SQLiteOpenHelper {
             String month = monthOf(now);
             db.execSQL("INSERT OR IGNORE INTO month_plays (month, key, plays, last) VALUES (?, ?, 0, ?)", new Object[]{month, key, now});
             db.execSQL("UPDATE month_plays SET plays = plays + 1, last = ? WHERE month = ? AND key = ?", new Object[]{now, month, key});
+            String day = dayOf(now);
+            db.execSQL("INSERT OR IGNORE INTO day_plays (day, key, plays) VALUES (?, ?, 0)", new Object[]{day, key});
+            db.execSQL("UPDATE day_plays SET plays = plays + 1 WHERE day = ? AND key = ?", new Object[]{day, key});
             java.util.Calendar cal = java.util.Calendar.getInstance(); cal.setTimeInMillis(now);
             int hour = cal.get(java.util.Calendar.HOUR_OF_DAY);
             db.execSQL("INSERT OR IGNORE INTO hour_plays (key, hour, plays) VALUES (?, ?, 0)", new Object[]{key, hour});
@@ -354,6 +413,7 @@ public class Db extends SQLiteOpenHelper {
         if (v.size() > 0) getWritableDatabase().update("meta", v, null, null);
         if (plays) getWritableDatabase().delete("month_plays", null, null); // 히스토리 상자도 들은 횟수에서 나온다
         if (plays) getWritableDatabase().delete("hour_plays", null, null); // 시간대 컬렉션도
+        if (plays) getWritableDatabase().delete("day_plays", null, null); // 최근 90일 많이 들은 곡도
         if (history) { try { mergePrefs(new JSONObject().put("tapePlayed", JSONObject.NULL)); } catch (JSONException ignored) {} } // 최근 들은 테이프
     }
 

@@ -93,6 +93,8 @@
     updatePlaylist: (id, patch) => { const p = playlists.find((x) => x.id === id); Object.assign(p, patch, { updated: Date.now() }); savePl(); return ok(p); },
     deletePlaylist: (id) => { playlists = playlists.filter((x) => x.id !== id); savePl(); return ok({ ok: true }); },
     boxes: () => ok(boxes),
+    // 최근 90일 (F-02.5): 누적 순서와 다르게 몇 곡만 (시험이 홈 순서를 본다)
+    recentPlays: () => ok(Object.fromEntries(tracks.slice(100, 112).map((t, i) => [t.id, 30 - i * 2]))),
     history: () => { const d = new Date(), m = (y, mo) => `${y}-${String(mo).padStart(2, "0")}`; return ok([{ month: m(d.getFullYear(), d.getMonth() + 1), items: tracks.slice(0, 30).map((t) => t.id) }, { month: m(d.getFullYear() - 1, 12), items: tracks.slice(30, 50).map((t) => t.id) }]); },
     // 연말 결산: 올해와 지난해
     years: () => { const y = new Date().getFullYear(), yr = (k, list) => ({ year: String(k), items: list.slice(0, 30).map((t) => t.id), plays: list.map((t, i) => [t.id, 40 - i]), months: { "01": 12, "03": 30, "07": 55, "12": 8 } }); return ok([yr(y, tracks.slice(0, 40)), yr(y - 1, tracks.slice(30, 60))]); },

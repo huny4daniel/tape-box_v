@@ -189,6 +189,30 @@ public class DbTest {
         assertEquals(1, db.radioRange("c1", 0, 1000).length());
     }
 
+    // 최근 90일 많이 들은 곡 (F-02.5): 날마다 센 것은 그대로, 날마다 세기 전 달 기록은 날 수로 나눠 기간에 든 만큼
+    @Test public void f02_5_recentPlaysNinetyDays() throws Exception {
+        android.database.sqlite.SQLiteDatabase w = db.getWritableDatabase();
+        java.util.Calendar c = java.util.Calendar.getInstance(); c.clear(); c.set(2026, 11, 4, 12, 0); // 2026-12-04 낮
+        long now = c.getTimeInMillis(); // 90일 = 2026-09-06 ~ 12-04
+        w.execSQL("DELETE FROM day_plays"); w.execSQL("DELETE FROM month_plays");
+        w.execSQL("INSERT OR REPLACE INTO kv (k, v) VALUES ('dayPlaysFrom', '2026-12-01')"); // 12월 1일부터 날마다 셈
+        w.execSQL("INSERT INTO day_plays (day, key, plays) VALUES ('2026-12-02', 'a', 3), ('2026-12-03', 'b', 1)");
+        // 12월 달 기록에는 날마다 센 것도 들어 있다 (a 3번 + 그 전 0번)
+        w.execSQL("INSERT INTO month_plays (month, key, plays, last) VALUES ('2026-12', 'a', 3, 0), ('2026-12', 'b', 1, 0)");
+        w.execSQL("INSERT INTO month_plays (month, key, plays, last) VALUES ('2026-11', 'c', 30, 0)"); // 11월 통째로 기간 안 → 30
+        w.execSQL("INSERT INTO month_plays (month, key, plays, last) VALUES ('2026-09', 'd', 30, 0)"); // 9월 6~30일 = 25일 → 25
+        w.execSQL("INSERT INTO month_plays (month, key, plays, last) VALUES ('2026-08', 'e', 30, 0)"); // 기간 밖
+        JSONObject r = db.recentPlays(now, 90);
+        assertEquals(3, r.getLong("a"));
+        assertEquals(1, r.getLong("b"));
+        assertEquals(30, r.getLong("c"));
+        assertEquals(25, r.getLong("d"));
+        assertFalse(r.has("e"));
+        // 날마다 센 곡은 기록할 때 같이 오른다
+        db.recordPlay("t1", 1000, true);
+        assertTrue(db.recentPlays(System.currentTimeMillis(), 90).optLong("t1") >= 1);
+    }
+
     // 라디오 신청곡 (F-25)
     @Test public void f25_4_oneRequestPerChannelPerDay() throws Exception {
         assertTrue(db.radioReqAdd("c1", "2026-12-05", "t0", "생일") > 0);

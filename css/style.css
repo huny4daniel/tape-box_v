@@ -1459,6 +1459,10 @@ html.mini.radio-paused #fullplayer .np-meta .radio-tag { position: absolute; mar
 .req-song span { font-size: 13px; color: var(--text-2); }
 .req-label { margin: 16px 0 8px; font-size: 13px; font-weight: 700; color: var(--text-2); }
 .req-label small { font-weight: 500; color: var(--text-3); margin-left: 6px; }
+.req-to { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; margin-bottom: 4px; border-radius: 8px; background: var(--surface-3); } /* 채널 카드에서 신청: 고른 채널만 (F-25.3) */
+.req-to .ch-plate { flex: none; transform: scale(.75); margin: -6px; }
+.req-to b { min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.req-to small { flex: none; margin-left: -6px; font-size: 13px; color: var(--text-3); }
 .req-chs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; max-height: 220px; overflow-y: auto; }
 .req-ch { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border-radius: 8px; background: var(--surface-3); text-align: left; border: 1px solid transparent; }
 .req-ch .ch-plate { flex: none; transform: scale(.75); margin: -6px; }

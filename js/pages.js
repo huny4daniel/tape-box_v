@@ -16,8 +16,11 @@ pages.home = () => {
   const rnd = U.seeded(U.dayKey());
   const longAgo = U.pick(T.filter((t) => t.plays >= 3 && t.lastPlayed && U.daysAgo(t.lastPlayed) > 90), 14, rnd);
   const unheard = T.filter((t) => !t.plays);
-  const top = T.filter((t) => t.plays).sort((a, b) => b.plays - a.plays).slice(0, 10);
-  const topArtists = listedArtists().filter((r) => r.plays).sort((a, b) => b.plays - a.plays || b.tracks.length - a.tracks.length).slice(0, 14);
+  // 가장 많이 들은 곡: 최근 90일 (F-02.5). 재생 칸에 그 90일 횟수가 보이게 곡을 감싸 plays만 바꾼다
+  // 폰 앱이 아직 90일 기록을 주지 않으면(예전 버전) 누적으로
+  const rp = L.recentPlays || Object.fromEntries(T.filter((t) => t.plays).map((t) => [t.id, t.plays]));
+  const top = T.filter((t) => rp[t.id] > 0).sort((a, b) => rp[b.id] - rp[a.id] || (b.lastPlayed || 0) - (a.lastPlayed || 0)).slice(0, 10).map((t) => Object.assign(Object.create(t), { plays: rp[t.id] }));
+  const topArtists = listedArtists().map((r) => [r, artistRecent(r)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || b[0].tracks.length - a[0].tracks.length).slice(0, 14);
 
   // 발매 연대
   const dec = {}; T.forEach((t) => { if (t.year > 1900) { const d = Math.floor(t.year / 10) * 10; (dec[d] = dec[d] || []).push(t); } });
@@ -35,8 +38,8 @@ pages.home = () => {
     ${section("새로 들인 곡", "가장 최근에 컬렉션에 들어온 노래들", `<div class="shelf scroll" data-hscroll>${fresh.map((t) => trackCard(t)).join("")}</div>`, "#/fresh")}
     ${longAgo.length ? section("오랜만이에요", "한때 자주 들었지만 한동안 못 만난 곡", `<div class="shelf scroll" data-hscroll>${longAgo.map((t) => trackCard(t, "마지막 " + U.ago(t.lastPlayed))).join("")}</div>`) : ""}
     ${SHOW_UNHEARD && unheard.length ? section("아직 만나지 못한 곡", `소장했지만 한 번도 듣지 않은 곡이 ${U.num(unheard.length)}곡 있어요`, `<div class="shelf scroll" data-hscroll>${U.pick(unheard, 14, rnd).map((t) => trackCard(t, t.artist)).join("")}</div>`, "#/collection/unheard") : ""}
-    ${top.length ? section("가장 많이 들은 곡", null, trackList("home-top", top, "plays"), "#/collection/sort-plays") : ""}
-    ${topArtists.length ? section("많이 들은 아티스트", null, `<div class="shelf scroll artist-row" data-hscroll>${topArtists.map((r) => artistCard(r, U.num(r.plays) + "번 재생")).join("")}</div>`, "#/artists/sort-plays") : ""}
+    ${top.length ? section("최근 많이 들은 곡", null, trackList("home-top", top, "plays"), "#/collection/sort-hot") : ""}
+    ${topArtists.length ? section("최근 많이 들은 아티스트", null, `<div class="shelf scroll artist-row" data-hscroll>${topArtists.map(([r, n]) => artistCard(r, U.num(n) + "번 재생")).join("")}</div>`, "#/artists/sort-recent") : ""}
     ${picks.length ? section("추천 컬렉션", null, `<div class="shelf scroll" data-hscroll>${picks.map((x) => `<a class="card" href="${x.href}">${mosaic(U.pick(x.tracks, 40, U.seeded(U.hash(x.seed))), 300)}<b>${esc(x.name)}</b><span>${U.num(x.tracks.length)}곡</span></a>`).join("")}</div>`) : ""}
     ${decades.length ? section("시대별 컬렉션", null, `<div class="shelf scroll" data-hscroll>${decades.map((d) => `<a class="card" href="#/year/${d}">${mosaic(U.pick(dec[d], 40, U.seeded(d)), 300)}<b>${d}년대</b><span>${U.num(dec[d].length)}곡</span></a>`).join("")}</div>`) : ""}
   </div>`;
@@ -366,7 +369,9 @@ const LIST_FILL = {
     const hit = qTest(listQ.artists); let R = sortedArtists(); if (hit) R = R.filter(hit);
     const box = $("#lib-grid"); if (!box) return;
     if (!R.length) { box.innerHTML = noHit("artists"); return; }
-    const grid = (list) => `<div class="shelf artist-grid">${lazyItems(list, artistCard, 45, 45)}</div>`;
+    // 최근 많이 들은 순이면 카드에 최근 90일 횟수, 누적 순이면 누적 횟수 (F-02.5)
+    const sub = libSort.artists === "recent" ? (r) => `최근 ${U.num(artistRecent(r))}번 재생` : libSort.artists === "plays" ? (r) => `${U.num(r.plays)}번 재생` : null;
+    const grid = (list) => `<div class="shelf artist-grid">${lazyItems(list, sub ? (r) => artistCard(r, sub(r)) : artistCard, 45, 45)}</div>`;
     const F = R.filter((r) => isFollowed(r.name));
     if (!F.length) { box.innerHTML = grid(R); return; } // 팔로우한 아티스트가 없으면 묶지 않는다
     const N = R.filter((r) => !isFollowed(r.name));
@@ -403,7 +408,7 @@ const refillList = U.debounce((k) => {
 }, 140);
 
 const FILTERS = [["all", "전체"], ["fav", "아끼는 곡"], ["unheard", "아직 안 들은 곡"], ["memo", "메모 있는 곡"], ["heavy", "단골 이상"]];
-const SORTS = [["new", "최근 수집순"], ["old", "처음 수집순"], ["recent", "최근 들은 순"], ["title", "제목순"], ["artist", "아티스트순"], ["plays", "많이 들은 순"], ["year", "발매일순"]];
+const SORTS = [["new", "최근 수집순"], ["old", "처음 수집순"], ["recent", "최근 들은 순"], ["title", "제목순"], ["artist", "아티스트순"], ["hot", "최근 많이 들은 순"], ["plays", "많이 들은 순 (누적)"], ["year", "발매일순"]]; // hot: 최근 90일 (F-02.5)
 const ko = new Intl.Collator("ko", { numeric: true }); // 글자순 정렬에서 숫자는 수로 비교 (1, 2, … 10 순)
 function collectionTracks(filter, sort) {
   let T = L.tracks.slice();
@@ -418,7 +423,9 @@ function trackCmp(sort) {
     new: (a, b) => b.n - a.n, old: (a, b) => a.n - b.n,
     recent: (a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0) || b.n - a.n, // 한 번도 안 들은 곡은 뒤로 (그 안에선 최근 수집순)
     title: (a, b) => ko.compare(a.title, b.title), artist: (a, b) => ko.compare(a.artist, b.artist) || ko.compare(a.album, b.album) || (a.track || 0) - (b.track || 0),
-    plays: (a, b) => b.plays - a.plays || (b.lastPlayed || 0) - (a.lastPlayed || 0), year: (a, b) => (b.year || 0) - (a.year || 0) || b.n - a.n,
+    plays: (a, b) => b.plays - a.plays || (b.lastPlayed || 0) - (a.lastPlayed || 0),
+    hot: (a, b) => { const rp = L.recentPlays; return rp ? (rp[b.id] || 0) - (rp[a.id] || 0) || b.plays - a.plays : b.plays - a.plays; }, // 예전 폰 앱이면 누적
+    year: (a, b) => (b.year || 0) - (a.year || 0) || b.n - a.n,
   }[sort] || ((a, b) => b.n - a.n);
 }
 pages.collection = (arg) => {
@@ -571,10 +578,13 @@ function allGenres() {
   const OT = ostTracks(); if (OT.length) m.OST = OT;
   return Object.keys(m).map((name) => ({ name, tracks: m[name] })).sort((a, b) => b.tracks.length - a.tracks.length);
 }
+// 아티스트의 최근 90일 들은 횟수 (F-02.5): 그 아티스트 곡들의 90일 횟수 합
+function artistRecent(r) { const rp = L.recentPlays; return rp ? r.tracks.reduce((n, t) => n + (rp[t.id] || 0), 0) : r.plays; } // 예전 폰 앱이면 누적
 function sortedArtists() {
   const R = listedArtists();
   const s = libSort.artists;
   const byName = (a, b) => ko.compare(a.name, b.name);
+  if (s === "recent") { const m = new Map(R.map((r) => [r, artistRecent(r)])); return R.sort((a, b) => m.get(b) - m.get(a) || b.plays - a.plays || byName(a, b)); }
   return R.sort(s === "name" ? byName : s === "plays" ? (a, b) => b.plays - a.plays : s === "first" ? (a, b) => a.first - b.first
     : s === "countAsc" ? (a, b) => a.tracks.length - b.tracks.length || byName(a, b) // 소장 곡 적은 순
     : (a, b) => b.tracks.length - a.tracks.length || byName(a, b)); // 소장 곡 많은 순 (기본)
@@ -612,13 +622,14 @@ pages.albums = () => {
 };
 pages.albums.after = () => LIST_FILL.albums();
 pages.artists = (arg) => {
-  if (arg === "sort-plays") { libSort.artists = "plays"; saveLibSort(); } // 홈 「많이 들은 아티스트」의 모두 보기
+  if (arg === "sort-plays") { libSort.artists = "plays"; saveLibSort(); } // 예전 주소 (누적 많이 들은 순)
+  if (arg === "sort-recent") { libSort.artists = "recent"; saveLibSort(); } // 홈 「최근 많이 들은 아티스트」의 모두 보기 (F-02.5)
   const R = sortedArtists();
   const s = libSort.artists;
   $("#topbar-title").textContent = "아티스트";
   return `<div class="page">
     <div class="section-head with-tool" style="margin-top:8px"><div><h2 style="font-size:30px">아티스트</h2><p>${U.num(R.length)}명</p></div>
-    <div class="head-tools">${headSearch("artists")}<label class="select"><select data-act="lib-sort" data-k="artists">${[["count", "소장 곡 많은 순"], ["countAsc", "소장 곡 적은 순"], ["name", "이름순"], ["plays", "많이 들은 순"], ["first", "처음 만난 순"]].map(([k, n]) => `<option value="${k}"${k === s ? " selected" : ""}>${n}</option>`).join("")}</select></label></div></div>
+    <div class="head-tools">${headSearch("artists")}<label class="select"><select data-act="lib-sort" data-k="artists">${[["count", "소장 곡 많은 순"], ["countAsc", "소장 곡 적은 순"], ["name", "이름순"], ["recent", "최근 많이 들은 순"], ["plays", "많이 들은 순 (누적)"], ["first", "처음 만난 순"]].map(([k, n]) => `<option value="${k}"${k === s ? " selected" : ""}>${n}</option>`).join("")}</select></label></div></div>
           <div id="lib-grid"></div></div>`;
 };
 pages.artists.after = () => LIST_FILL.artists();

@@ -9,7 +9,9 @@ const loadBoxes = () => API.boxes().then((b) => b || []).catch(() => []);
 function loadHistory(retry = 0) {
   if (!API.history) { L.history = []; return Promise.resolve(); }
   const years = API.years ? API.years().catch(() => L.years || []) : Promise.resolve([]); // 연말 결산 (같은 상자)
-  return Promise.all([API.history(), years]).then(([h, y]) => { L.history = Array.isArray(h) ? h : []; L.years = Array.isArray(y) ? y : []; }).catch(() => {
+  // 홈 「가장 많이 들은 곡」 최근 90일 (F-02.5). 못 읽으면 앞의 값을 그대로 둔다
+  const recent = API.recentPlays ? API.recentPlays().then((r) => (L.recentPlays = r && typeof r === "object" ? r : {}), () => {}) : Promise.resolve();
+  return Promise.all([API.history(), years, recent]).then(([h, y]) => { L.history = Array.isArray(h) ? h : []; L.years = Array.isArray(y) ? y : []; }).catch(() => {
     if (!Array.isArray(L.history)) L.history = [];
     if (!Array.isArray(L.years)) L.years = [];
     if (retry < 3) setTimeout(() => loadHistory(retry + 1).then(redrawHistory), 3000 * (retry + 1));

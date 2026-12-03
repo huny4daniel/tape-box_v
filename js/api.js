@@ -30,6 +30,7 @@
     lyrics: (id) => req("GET", "/api/lyrics/" + encodeURIComponent(id)),
     revertLyrics: (id) => req("DELETE", "/api/lyrics/" + encodeURIComponent(id) + "?reject=1"),
     setTrack: (id, patch) => req("POST", "/api/track/" + encodeURIComponent(id), patch),
+    recentPlays: () => req("GET", "/api/recent-plays"), // 홈 「가장 많이 들은 곡」: 최근 90일 { 곡 id: 횟수 } (F-02.5)
     history: () => req("GET", "/api/history"), // 히스토리 상자: [{ month: "2026-11", items: [곡 id…] }]
     years: () => req("GET", "/api/years"), // 연말 결산: [{ year: "2026", items: [곡 id…], plays: [[곡 id, 횟수]…], months: { "01": 횟수 } }]
     // 라디오 편성표 (F-23): { end, items: [[시작, 곡 id, 길이]], now(폰 시각) }. 이어 붙이기는 저장된 끝이 after와 같을 때만

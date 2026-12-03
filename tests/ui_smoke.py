@@ -171,6 +171,33 @@ def main():
             }""")
             # 곡 언어: 홈 「추천 컬렉션」, 검색어 「케이팝」, 곡 화면에서 언어 고르기
             pg.evaluate("location.hash = '#/'"); pg.wait_for_timeout(300)
+            top = pg.evaluate("""async () => {
+              const rp = await API.recentPlays(), sec = [...document.querySelectorAll('#view .section')].find((s) => s.querySelector('h2') && s.querySelector('h2').textContent === '최근 많이 들은 곡');
+              if (!sec) return { found: false };
+              const rows = [...sec.querySelectorAll('[data-list="home-top"] [data-id]')], ids = rows.map((r) => r.dataset.id);
+              const want = Object.keys(rp).sort((a, b) => rp[b] - rp[a]).slice(0, 10);
+              return { found: true, order: JSON.stringify(ids) === JSON.stringify(want), n: rows[0] && rows[0].querySelector('.dur').textContent.trim(), first: rp[want[0]], cum: L.byId.get(want[0]).plays, ids: ids.slice(0, 3), want: want.slice(0, 3) };
+            }""")
+            check("F-02.5 홈 「최근 많이 들은 곡」은 최근 90일 횟수 순, 재생 칸도 90일 횟수", top["found"] and top["order"] and top["n"] == str(top["first"]), str(top))
+            ar = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+              const sec = [...document.querySelectorAll('#view .section')].find((s) => s.querySelector('h2') && s.querySelector('h2').textContent === '최근 많이 들은 아티스트');
+              if (!sec) return { found: false };
+              const cards = [...sec.querySelectorAll('[data-artist]')], names = cards.map((c) => c.dataset.artist);
+              const want = listedArtists().map((r) => [r.name, artistRecent(r)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+              const firstSub = cards[0].querySelector('span').textContent, firstN = artistRecent(L.artists.get(names[0]));
+              const more = sec.querySelector('a[href^="#/artists/"]').getAttribute('href');
+              const keep = libSort.artists;
+              location.hash = more; await wait(500);
+              const sel = document.querySelector('[data-act="lib-sort"][data-k="artists"]');
+              const opts = [...sel.options].map((o) => o.textContent);
+              const grid = [...document.querySelectorAll('#lib-grid [data-artist]')].slice(0, 3).map((c) => c.dataset.artist);
+              const gridSub = (document.querySelector('#lib-grid [data-artist] span') || {}).textContent;
+              const r = { found: true, sameSet: want.slice(0, names.length).every((n, i) => artistRecent(L.artists.get(n)) === artistRecent(L.artists.get(names[i]))), firstSub, firstN, sort: sel.value, opts, gridTop: grid[0] === want[0], gridSub };
+              libSort.artists = keep; saveLibSort(); location.hash = '#/'; await wait(300);
+              return r;
+            }""")
+            check("F-02.5 홈 「최근 많이 들은 아티스트」는 90일 횟수 순·카드에 그 횟수, 모두 보기는 최근 많이 들은 순(누적 순도 남음)", ar["found"] and ar["sameSet"] and ar["firstSub"] == f"{ar['firstN']}번 재생" and ar["sort"] == "recent" and "많이 들은 순 (누적)" in ar["opts"] and "최근 많이 들은 순" in ar["opts"] and ar["gridTop"] and ar["gridSub"].startswith("최근 "), str(ar))
             check("홈 추천 컬렉션", pg.evaluate("[...document.querySelectorAll('#view .section h2')].some(h => h.textContent === '추천 컬렉션')"), "추천 컬렉션이 없음")
             pg.evaluate("location.hash = '#/search'"); pg.wait_for_timeout(200)
             pg.fill("#q", "케이팝"); pg.wait_for_timeout(400)
@@ -1354,9 +1381,13 @@ def main():
               mb.click(); await wait(300);
               const q = document.querySelector("#req-q"); q.value = L.tracks[1].title; q.dispatchEvent(new Event("input")); await wait(400);
               document.querySelector(`.req-hit[data-id="${L.tracks[1].id}"]`).click(); await wait(400);
+              const to = document.querySelector(".req-to");
+              r.pre = !document.querySelector(".req-chs") && !!to && to.textContent.includes("신청 둘") && !document.querySelector("#req-send").disabled && !!document.querySelector("#req-story");
+              closeModal();
+              // 곡 메뉴에서는 채널을 고르고, 그날 신청한 채널은 「오늘 신청함」 (F-25.4)
+              trackMenu(L.tracks[1].id, 10, 10); document.querySelector('#menu [data-m="radio-req"]').click(); await wait(400);
               const ca = document.querySelector(`.req-ch[data-ch="${a}"]`), cb = document.querySelector(`.req-ch[data-ch="${b}"]`);
               r.blocked = ca.disabled && ca.textContent.includes("오늘 신청함") && !cb.disabled;
-              r.pre = cb.classList.contains("on") && !document.querySelector("#req-send").disabled;
               closeModal();
               chCtx().click(); await wait(300);
               r.already = document.querySelector("#toast").textContent.includes("오늘 이미 신청했어요") && !document.querySelector("#req-q");
@@ -1393,7 +1424,7 @@ def main():
             }""")
             check("F-25.1 신청곡은 기본 꺼짐, 설정에서 켜면 곡 메뉴·채널 카드 메뉴·「신청곡 편성」이 보임 (라디오 탭 「신청하기」 단추는 없음)", rq["offMenu"] and rq["offBtns"] and rq["offCtx"] and rq["on"] and rq["onMenu"] and rq["onBtns"], str(rq))
             check("F-25.2 곡 메뉴에서 채널·사연을 골라 신청 (사연 칸은 저절로 선택되지 않음)", rq["noFocus"] and rq["sent"] and "23시에 편성을 알려 드려요" in rq["toast"], str(rq))
-            check("F-25.3 F-25.4 채널 카드 오른쪽 클릭 「신청하기」로 곡을 찾으면 그 채널이 골라져 있고, 그날 신청한 채널은 고를 수 없음", rq["blocked"] and rq["pre"] and rq["already"], str(rq))
+            check("F-25.3 F-25.4 채널 카드 오른쪽 클릭 「신청하기」로 곡을 찾으면 채널 고르기 없이 그 채널로(사연만), 곡 메뉴에선 그날 신청한 채널을 고를 수 없음", rq["blocked"] and rq["pre"] and rq["already"], str(rq))
             check("F-25.6 발표 전 신청은 공지에 보이지 않음", rq["waiting"] and rq["hidden"], str(rq))
             check("F-25.8 이미 편성에 있던 곡은 그 자리에 한 번만", rq["keep"], str(rq))
             check("F-25.9 채널 성격과 맞지 않는 곡은 편성 불가와 사유", rq["fail"], str(rq))
