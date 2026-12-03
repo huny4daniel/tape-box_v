@@ -820,8 +820,10 @@
     toggle() { if (this.index < 0 && !this.radio) return; if (this.radio && !this.playing) return this.play(); this.eng.toggle(); }
     play() { if (this.radio && !this.native) { this.playRadio(this.radio); return; } if (this.radio && this.eng !== this.local) { this.playRadio(this.radio); return; } this.eng.play(); }
     pause() { this.eng.pause(); }
-    next() { if (this.radio) return this.radioStep(1); this.eng.next(); }
-    prev() { if (this.radio) return this.radioStep(-1); this.eng.prev(); }
+    next() { if (this.radio) return this._radioOn() && this.radioStep(1); this.eng.next(); }
+    prev() { if (this.radio) return this._radioOn() && this.radioStep(-1); this.eng.prev(); }
+    // 라디오가 꺼진 동안은 채널을 넘기지 않는다 (전원만, F-23.15). 넘긴 채널의 편성을 기다리는 중(잠깐 소리가 멎음)은 켜진 것으로 본다
+    _radioOn() { return this.playing || !!this._radioTo; }
     seek(ms) { if (!this.radio) this.eng.seek(ms); }
     jump(i) { if (!this.radio) this.eng.jump(i); }
     cycleRepeat() {

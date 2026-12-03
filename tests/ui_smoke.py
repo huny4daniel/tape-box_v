@@ -83,6 +83,7 @@ def native_radio(browser, base, fails):
       const g = allGenres().map((x) => x.name);
       const a = Radio.create("하나", { genres: [g[0]] }), b = Radio.create("둘", { genres: [g[1] || g[0]] });
       await P.playRadio(a); await wait(200);
+      window.__native({ type: "state", playing: true }); // 실제 재생 서비스처럼 틀었다고 알린다 (꺼진 동안은 넘기지 않으므로, F-23.15)
       r.first = P.radio === a;
       // 편성 읽기·보충이 오래 걸려도 (폰에서 가끔 그랬다) 누르자마자 넘어가고, 재생 서비스에 그 채널을 틀게 한다
       const en = Radio.ensure, lv = Radio.live, slow = (f) => (...x) => wait(3000).then(() => f(...x));
@@ -309,7 +310,9 @@ def main():
               const i0 = P.index; await P.next(); P.seek(0); await wait(100); r.locked = P.index === i0 && P.radio === ch;
               // 멈추면 채널만 (F-23.2), 다시 틀면 그동안 흐른 만큼 건너뛴 지금 방송 지점부터
               P.pause(); await wait(200);
-              r.paused = { cls: document.documentElement.classList.contains("radio-paused"), title: vis("#playerbar .pb-now > div > b"), plate: vis("#playerbar .pb-now > .ch-plate b"), kicker: vis("#playerbar .pb-radio-kicker"), time: vis('#playerbar [data-time="pos"]'), tag: document.querySelector("#playerbar .radio-tag em").textContent };
+              const pvis = (s) => [...document.querySelectorAll(s)].some((e) => getComputedStyle(e).visibility !== "hidden" && e.getClientRects().length > 0);
+              r.paused = { cls: document.documentElement.classList.contains("radio-paused"), title: vis("#playerbar .pb-now > div > b"), plate: vis("#playerbar .pb-now > .ch-plate"),
+                           plateNo: pvis("#playerbar .pb-now > .ch-plate b") || pvis("#playerbar .pb-now > .ch-plate small"), step: pvis('#playerbar [data-act="prev"]') || pvis('#playerbar [data-act="next"]'), power: pvis("#playerbar .pb-play") || pvis("#playerbar .pb-mini-play"), kicker: vis("#playerbar .pb-radio-kicker"), time: vis('#playerbar [data-time="pos"]'), tag: document.querySelector("#playerbar .radio-tag em").textContent };
               const n0 = loads.length; await wait(1200); P.toggle(); await wait(600);
               const l1 = loads[loads.length - 1], live1 = await Radio.live(ch);
               r.rejoin = loads.length > n0 && l1.id === live1.items[0][1] && Math.abs(l1.pos - live1.pos) < 1500 && l1.pos > l0.pos;
@@ -347,6 +350,7 @@ def main():
             check("F-23.3 라디오 모습: 막대·셔플·곡 정보 없이 번호판·채널 이름, 재생 단추·채널 이전·다음", lk["on"] and not lk["seek"] and not lk["shuffle"] and lk["prev"] and lk["next"] and lk["play"] and not lk["title"] and lk["plate"] and lk["tag"] == "시험 채널" and rd["locked"], str(lk))
             pz = rd["paused"]
             check("F-23.2 멈추면 채널만, 다시 틀면 흐른 만큼 건너뛴 지점부터", pz["cls"] and not pz["title"] and pz["plate"] and pz["kicker"] and not pz["time"] and pz["tag"] == "라디오 꺼짐" and rd["rejoin"], str(rd))
+            check("F-23.3 꺼지면 재생바에 전원 단추만, 번호판은 글자 없는 빈 번호판", pz["power"] and not pz["step"] and pz["plate"] and not pz["plateNo"], str(pz))
             check("F-23.7 라디오로 들은 곡은 기록에 넣지 않음", rd["noRecord"], str(rd))
             check("F-23 곡 사이 쉼: 쉬는 동안 듣는 중, 지나면 다음 곡, 멈추면 꺼짐", rd["gapOn"] and rd["gapNext"] and rd["gapPause"], str({k: rd.get(k) for k in ("gapOn", "gapNext", "gapPause")}))
             check("F-23 곡·테이프를 틀면 라디오는 끝", rd["exit"], str(rd))
@@ -457,6 +461,15 @@ def main():
               r.chList = chs.length === Radio.channels().length && !fp.querySelector(".np-side-body .q-row") && chs.some((e) => e.classList.contains("on") && e.dataset.ch === P.radio)
                 && chs.every((e) => { const c = Radio.channel(e.dataset.ch); return e.querySelector(".radio-meta").textContent === Radio.genreText(c) && e.querySelector(".radio-hours").textContent === Radio.hoursText(c.hours) && !!e.querySelector(".radio-live"); }); // 라디오 탭과 같은 줄 (F-23.16)
               fp.classList.remove("q-open");
+              // 꺼진 동안은 전원 단추만, 손잡이·눈금판 번호·이전·다음으로 넘어가지 않는다 (F-23.3·F-23.15)
+              { const shown = (e) => !!e && getComputedStyle(e).visibility !== "hidden" && e.getClientRects().length > 0;
+                r.offCtrl = { step: shown(fp.querySelector('.np-ctrl [data-act="prev"]')) || shown(fp.querySelector('.np-ctrl [data-act="next"]')), power: shown(fp.querySelector(".np-play")) };
+                const was = P.radio;
+                fp.querySelector('.rs-knob[data-act="next"]').click(); await wait(300);
+                fp.querySelector(".rs-mark.prev").click(); await wait(300);
+                await P.next(); await wait(300);
+                r.offStay = P.radio === was && !P.playing; }
+              P.toggle(); await wait(400); // 켜면 듣던 채널, 다시 넘길 수 있다
               fp.querySelector('.rs-knob[data-act="next"]').click(); await wait(500); r.knob = P.radio === c1.id;
               closeFull();
               // 홈 맨 위는 지금 듣는 라디오, 오른쪽 그림도 라디오 (F-23.17)
@@ -533,6 +546,7 @@ def main():
             check("F-23.3 재생바 채널 이름 옆 ON AIR·OFF AIR", rn["noise"]["bar"] == "OFF AIR" and rn["noise"]["barOn"] == "ON AIR", str(rn["noise"]))
             check("F-23.4 라디오 탭 정렬: 기본 채널 번호, 방송 시간을 고르면 방송 중인 것 안에서 시작 순", rn["sortDef"] == "no" and rn["sortNo"] == "1,6,5" and rn["sortHours"] == "6,1,5", str([rn.get("sortNo"), rn.get("sortHours"), rn.get("sortDef")]))
             check("F-23.15·F-23.19 채널 넘기기: 방송 시간이 아닌 채널도 들어가 조용히, 끝에서 처음으로, 기다리는 사이 또 누르면 그다음으로", rn["quiet"] and rn["skip"] and rn["wrap"] and rn["back"] and rn["rapid"] and rn["knob"], str(rn))
+            check("F-23.15 꺼진 동안은 재생 화면에 전원 단추만, 손잡이·눈금판·다음으로 넘어가지 않음", rn["offCtrl"]["power"] and not rn["offCtrl"]["step"] and rn["offStay"], str(rn.get("offCtrl")) + " " + str(rn.get("offStay")))
             check("F-23.16 라디오 재생 화면: 카세트 대신 라디오, 지금 채널 번호", rn["set"]["radio"] and not rn["set"]["tape"] and rn["set"]["no"] == "6" and rn["set"]["cur"] == "6" and rn["set"]["prev"] == "5" and rn["set"]["next"] == "1", str(rn["set"]))
             check("F-23.3 재생 단추는 가운데 (멈춰도)", rn["center"] < 2 and rn["centerPaused"] < 2, str(rn))
             check("F-23.3 라디오의 가운데 단추는 전원 모양 (재생 화면·재생바), 꺼지면 흐림", rn["powerOn"]["np"] and rn["powerOn"]["bar"] and rn["powerOn"]["op"] == 1 and rn["powerOff"]["np"] and rn["powerOff"]["op"] < 1, str((rn["powerOn"], rn["powerOff"])))

@@ -1210,6 +1210,14 @@ html.radio-on :is(.pb-play, .pb-mini-play, .np-play) .ic { --i: url("data:image/
 html.radio-on:not(.radio-paused) :is(.pb-play, .np-play) { box-shadow: 0 0 0 2px rgba(255, 186, 92, .55), 0 0 14px rgba(255, 170, 70, .45); }
 html.radio-on:not(.radio-paused) .pb-mini-play .ic { color: #ffc46b; }
 html.radio-paused :is(.pb-play, .pb-mini-play, .np-play) { opacity: .5; }
+/* 꺼진 동안은 전원 단추만 (F-23.3·F-23.15): 이전·다음은 자리를 남긴 채 감춰 전원 단추가 움직이지 않게. 라디오 그림의 손잡이·눈금판 번호는 그대로 두되 눌러도 넘어가지 않는다 (js/player.js _radioOn) */
+html.radio-paused :is(#playerbar, #fullplayer) :is([data-act="prev"], [data-act="next"]):not(.rs-knob) { visibility: hidden; pointer-events: none; }
+html.radio-paused :is(.rs-knob, .rs-mark) { cursor: default; }
+/* 꺼지면 재생바 번호판은 글자 없는 회색 빈 번호판 */
+html.radio-paused #playerbar .pb-now > .ch-plate { background: linear-gradient(180deg, #8d8a86, #5f5c58); }
+html.radio-paused #playerbar .pb-now > .ch-plate :is(small, b) { visibility: hidden; }
+/* 폰 재생바: 라디오엔 대기열 단추가 없으니 그 자리를 다 비워 두지 않고 이전·전원·다음을 오른쪽으로 조금 옮긴다 */
+html.radio-on #playerbar .pb-mini [data-act="mini-queue"] { width: 14px; }
 /* 재생 화면의 재생목록 자리 = 채널 목록 (편성표는 보이지 않는다, F-23.4) */
 .np-chs { padding: 4px 10px 20px; display: flex; flex-direction: column; gap: 6px; }
 .np-chs-head { display: none; padding: 6px 6px 8px; font-size: 13px; font-weight: 800; color: var(--text-2); } /* PC는 옆 패널 「채널」 탭이 제목 */

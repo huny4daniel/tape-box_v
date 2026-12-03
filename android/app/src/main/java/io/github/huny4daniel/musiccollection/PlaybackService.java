@@ -116,7 +116,8 @@ public class PlaybackService extends MediaSessionService {
             }
             // 이전·다음은 채널 넘기기라 대기열에 다음 곡이 없어도 늘 누를 수 있어야 한다. 그대로 두면 재생기가 「다음 곡 없음」으로 보고
             // 시스템이 단추를 막는다 — 조용한 채널(소리 없는 항목 하나)이나 방송 끝 무렵 마지막 곡에서 다음 채널로 못 넘어갔다 (F-23.15)
-            @NonNull @Override public Player.Commands getAvailableCommands() { return radio() ? withStep(super.getAvailableCommands()) : super.getAvailableCommands(); }
+            // 꺼진 동안은 채널을 넘길 수 없다: 이전·다음을 빼고 재생(켜기)만 (F-23.15·F-23.18)
+            @NonNull @Override public Player.Commands getAvailableCommands() { return radio() ? radioStepCommands(super.getAvailableCommands(), player.getPlayWhenReady()) : super.getAvailableCommands(); }
             @Override public boolean isCommandAvailable(int c) { return getAvailableCommands().contains(c); }
         };
         session = new MediaSession.Builder(this, forSession)
@@ -177,6 +178,7 @@ public class PlaybackService extends MediaSessionService {
         // PC·폰 재생 동기화: 폰에서 재생을 누르면(화면·알림·위젯) 폰이 소리를 맡고, 바뀐 상태를 알린다
         player.addListener(new Player.Listener() {
             @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
+                if (radio()) h.post(PlaybackService.this::radioCommands); // 켜지고 꺼질 때 잠금 화면의 이전·다음을 보이고 감춘다 (F-23.18)
                 if (play) { App.get().now.claim(NowSync.PHONE, null); if (radio()) h.post(() -> radioSync(false)); }
                 else { dropTail(); if (tts != null) tts.stop(); } // 멈추면 겹치던 앞 곡과 읽던 안내도 멈춘다
             }
@@ -201,6 +203,12 @@ public class PlaybackService extends MediaSessionService {
                 Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build();
     }
 
+    /** 라디오의 이전·다음: 켜져 있으면 늘 넣고, 꺼져 있으면 뺀다 (꺼진 동안은 전원만, F-23.15) */
+    static Player.Commands radioStepCommands(Player.Commands c, boolean on) {
+        return on ? withStep(c) : c.buildUpon().removeAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build();
+    }
+
     /**
      * 대기열이 넉넉한가: 남은 곡이 셋 이상이거나, 아직 넣어 둔 몇 시간치 안이면 넉넉하다.
      * 방송 시간이 곧 끝나 편성에 뒤 곡이 없는데 「남은 곡 둘 이하 = 바닥남」으로만 보면, 다시 넣을 때마다 곡 바뀜 알림이 또 다시 넣기를 불러
@@ -222,7 +230,7 @@ public class PlaybackService extends MediaSessionService {
 
     private Player.Commands panelCommands() {
         Player.Commands all = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS;
-        return radio() ? all.buildUpon().remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM).build() : all;
+        return radio() ? radioStepCommands(all.buildUpon().remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM).build(), player != null && player.getPlayWhenReady()) : all;
     }
 
     private String radioTitle = "", radioGenre = ""; // 시스템 재생 패널에 보일 채널 이름 (라디오가 켜지고 꺼질 때·채널을 넘길 때 다시 읽는다)
@@ -308,6 +316,7 @@ public class PlaybackService extends MediaSessionService {
 
     /** 다음(1)·이전(-1) 채널로. 끝에서는 처음으로 돌고, 방송 시간이 아니거나 곡이 없는 채널도 건너뛰지 않는다 (들어가면 조용할 뿐, F-23.15·F-23.19) */
     void radioStep(int dir) {
+        if (!player.getPlayWhenReady()) return; // 꺼진 동안은 넘기지 않는다 (위젯 손잡이 포함, F-23.15). 켜면 듣던 채널
         String cur = prefs.getString(K_RADIO, "");
         List<String[]> L = radioOrder(App.get().db.prefs().optJSONObject("radioCh"));
         int n = L.size(), i = -1;

@@ -109,6 +109,18 @@ public class RadioOrderTest {
         assertFalse(PlaybackService.stocked(2, loaded + 6 * 3600_000L - 30 * 60_000L, loaded)); // 넣어 둔 몇 시간치가 바닥나 감 → 다시 채움
     }
 
+    @Test public void f23_15_noStepWhileOff() {
+        // 꺼진 동안 잠금 화면·위젯에는 이전·다음 없이 재생(켜기)만 (F-23.15·F-23.18). 켜져 있으면 늘 넘길 수 있다
+        androidx.media3.common.Player.Commands base = new androidx.media3.common.Player.Commands.Builder()
+                .addAll(androidx.media3.common.Player.COMMAND_PLAY_PAUSE, androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT).build();
+        androidx.media3.common.Player.Commands off = PlaybackService.radioStepCommands(base, false), on = PlaybackService.radioStepCommands(base, true);
+        assertTrue(off.contains(androidx.media3.common.Player.COMMAND_PLAY_PAUSE));
+        assertFalse(off.contains(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT));
+        assertFalse(off.contains(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS));
+        assertTrue(on.contains(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS));
+        assertTrue(on.contains(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM));
+    }
+
     @Test public void f23_2_resyncWhenSoundResumes() {
         // 다른 앱 소리·버퍼링으로 저절로 멈췄다 이어지면 바로 편성 위치를 맞춘다 (#3). 방금 대기열을 넣느라 멈춘 것이면 다시 넣지 않는다
         long loaded = at(20, 0);
