@@ -109,6 +109,15 @@ public class RadioOrderTest {
         assertFalse(PlaybackService.stocked(2, loaded + 6 * 3600_000L - 30 * 60_000L, loaded)); // 넣어 둔 몇 시간치가 바닥나 감 → 다시 채움
     }
 
+    @Test public void f23_2_resyncWhenSoundResumes() {
+        // 다른 앱 소리·버퍼링으로 저절로 멈췄다 이어지면 바로 편성 위치를 맞춘다 (#3). 방금 대기열을 넣느라 멈춘 것이면 다시 넣지 않는다
+        long loaded = at(20, 0);
+        assertTrue(PlaybackService.resyncOnResume(loaded + 60_000, loaded));
+        assertTrue(PlaybackService.resyncOnResume(loaded + 3000, loaded));
+        assertFalse(PlaybackService.resyncOnResume(loaded + 500, loaded));
+        assertTrue(PlaybackService.resyncOnResume(loaded, 0)); // 아직 넣은 적 없음
+    }
+
     @Test public void f23_22_noiseKeySameAsScreen() {
         // js/radio.js noiseOf와 같음: 없으면 지지직 끊김(c), off면 끔
         assertEquals("c", PlaybackService.noiseOf(null));

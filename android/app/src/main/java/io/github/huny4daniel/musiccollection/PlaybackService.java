@@ -144,6 +144,9 @@ public class PlaybackService extends MediaSessionService {
             @Override public void onIsPlayingChanged(boolean playing) {
                 noiseSync();
                 if (playing) { lisSince = SystemClock.elapsedRealtime(); h.removeCallbacks(xfTick); h.post(xfTick); }
+                // 다른 앱 소리(오디오 포커스)·버퍼링으로 저절로 멈췄다 이어질 때는 playWhenReady가 그대로라 아래 알림이 오지 않는다.
+                // 5초 tick까지 기다리면 멈춘 지점부터 잠깐 나오다 튀므로 소리가 다시 나는 이때 바로 맞춘다 (F-23.2)
+                if (playing && radio() && resyncOnResume(System.currentTimeMillis(), radioLoadedAt)) h.post(() -> radioSync(false));
                 else { flushSegment(); checkCount(); saveQueue(); }
                 TapeWidget.push(PlaybackService.this, player);
             }
@@ -205,6 +208,16 @@ public class PlaybackService extends MediaSessionService {
      */
     static boolean stocked(int left, long now, long loadedAt) {
         return left > 2 || now < loadedAt + RADIO_LOAD - RADIO_REFILL;
+    }
+
+    private static final long RADIO_RESUME_QUIET = 3000;
+
+    /**
+     * 소리가 다시 나기 시작할 때 편성 위치를 맞춰 볼까: 방금 대기열을 넣은 뒤라면(그 읽기로 잠깐 멈췄다 이어진 것) 보지 않는다.
+     * 파일 읽기가 느려 그 사이 1.5초 넘게 밀려도 다시 넣기 → 또 밀림 … 으로 되풀이하지 않게 (어긋남은 5초 tick이 맞춘다)
+     */
+    static boolean resyncOnResume(long now, long loadedAt) {
+        return now - loadedAt >= RADIO_RESUME_QUIET;
     }
 
     private Player.Commands panelCommands() {
