@@ -243,7 +243,7 @@ public class WebServer extends NanoHTTPD {
                 if (arg == null) app.now.publish(dev, b);
                 else if (arg.equals("claim")) app.now.claim(dev, b);
                 else if (arg.equals("cmd")) app.now.command(dev, b);
-                else if (arg.equals("sleep")) app.now.sleep(b.optLong("ms", 0)); // 수면 타이머 (F-24)
+                else if (arg.equals("sleep")) app.now.sleep(b.optLong("ms", 0), "song".equals(b.optString("mode"))); // 수면 타이머 (F-24)
                 else break;
                 return json(Response.Status.OK, app.now.snapshot().toString());
             }

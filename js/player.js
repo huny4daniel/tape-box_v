@@ -136,6 +136,7 @@
       on("durationchange", () => { if (isFinite(a.duration)) this.dur = a.duration * 1000; this._state(); });
       on("ended", () => {
         this._tickListen();
+        if (this._stopAtEnd) { this._stopAtEnd = false; this.pause(); this.emit("sleepdone"); return; } // 수면 타이머 「곡 끝까지」 (F-24.5): 다음 곡·라디오 안내 없이 멈춤
         if (!this.radio) return this.next(true);
         // 정시 알림은 곡이 끝나자마자, 곡 소개는 다음 곡 시작 조금 전에 (F-23.13·14). 다음 곡은 편성 시각 그대로
         const q = this.radioCue ? this.radioCue() : null, t = Radio.now(), says = [];
@@ -149,7 +150,7 @@
     }
     // 곡 끝이 가까우면 다음 곡을 새 <audio>로 틀고, 지금 곡은 그대로 두었다가 다음 곡이 소리를 내기 시작하면 서로 엇갈려 줄이고 키운다
     _maybeXfade() {
-      const ms = this.radio ? 0 : xfadeMs(); if (!ms || this._tail || !this.playing || !this._want) return;
+      const ms = this.radio || this._stopAtEnd ? 0 : xfadeMs(); if (!ms || this._tail || !this.playing || !this._want) return; // 수면 타이머로 곡 끝에 멈출 때는 다음 곡을 겹쳐 틀지 않는다
       const left = this.dur - this.pos;
       if (!(this.dur > ms * 2) || left > ms || left < 400 || this.repeat === "one") return;
       let i = this.index + 1;
@@ -459,22 +460,27 @@
       this.local.on("error", (p) => this.emit("error", p));
       this.linkOk = true; // 폰에 닿는지 (F-14.4). 폰 화면은 늘 true
       this.local.on("native", (p) => this.emit("native", p));
+      this.local.on("sleepdone", () => this._sleepOff());
       this.on("queue", () => this._pub());
       // PC가 소리를 낼 때: 재생 중이면 가끔 위치를 다시 알린다 (창을 닫으면 폰이 멈춘 것으로 본다)
       setInterval(() => { if (!this.native && this.owner === this.dev && this.local.playing) this._pub(true); }, 5000);
       setInterval(() => this._radioCheck(), 5000);
       // 수면 타이머 (F-24): 끝나는 때는 폰이 갖고, 소리를 내는 기기가 멈춘다. 폰 소리는 폰 재생 서비스가 멈추고, PC 소리는 여기서
       this.sleepEnd = 0; // 이 기기 시계로 끝나는 때 (0이면 꺼짐)
+      this.sleepMode = "time"; // "time" 시간 맞춰 끊기 | "song" 듣던 곡은 끝까지
       setInterval(() => this._sleepTick(), 200);
       this._restore();
     }
     // ───── 수면 타이머 (F-24) ─────
     get sleepLeft() { return this.sleepEnd ? Math.max(0, this.sleepEnd - Date.now()) : 0; }
-    // min분 뒤에 멈춘다 (0이면 끈다). 폰이 끝나는 때를 갖고 모든 화면에 알린다
-    setSleep(min) {
+    // 시간이 지나 곡 끝을 기다리는 중인지 (「곡 끝까지」)
+    get sleepWaitSong() { return !!this.sleepEnd && this.sleepMode === "song" && this.sleepEnd <= Date.now(); }
+    // min분 뒤에 멈춘다 (0이면 끈다). mode: "time" | "song". 폰이 끝나는 때를 갖고 모든 화면에 알린다
+    setSleep(min, mode) {
       const ms = Math.max(0, Math.round(min * 60000));
+      this.sleepMode = mode === "song" ? "song" : "time";
       this._sleepFrom(ms > 0 ? ms : -1);
-      return API.nowSleep({ dev: this.dev, ms }).then((s) => this._onNow(s));
+      return API.nowSleep({ dev: this.dev, ms, mode: this.sleepMode }).then((s) => this._onNow(s));
     }
     // 폰이 알려 준 남은 시간 (-1이면 꺼짐). 기기마다 시계가 달라 남은 시간으로 받아 이 기기 시계로 바꾼다
     _sleepFrom(left) {
@@ -483,22 +489,27 @@
       if (end && this.sleepEnd && Math.abs(end - this.sleepEnd) < 1500) return; // 요청이 오가는 동안의 차이는 무시 (남은 시간이 튀지 않게)
       this.sleepEnd = end;
       if (!end && this.local.sleepK != null) this.local.sleepK = 1;
+      if (!end) this.local._stopAtEnd = false;
       this.emit("sleep");
     }
-    // PC가 소리를 낼 때: 끝 10초 동안 줄이다가 멈추고 타이머를 끈다
+    // PC가 소리를 낼 때: 「시간 맞춰」는 끝 10초 동안 줄이다가 멈추고, 「곡 끝까지」는 듣던 곡이 끝나면 멈춘다(local _stopAtEnd). 멈추면 타이머를 끈다
     _sleepTick() {
       if (this.native || !this.sleepEnd) return;
-      const left = this.sleepEnd - Date.now(), mine = this.eng === this.local;
-      this.local.sleepK = mine && left < 10000 ? Math.max(0, left / 10000) : 1;
+      const left = this.sleepEnd - Date.now(), mine = this.eng === this.local, song = this.sleepMode === "song";
+      this.local.sleepK = mine && !song && left < 10000 ? Math.max(0, left / 10000) : 1;
       if (left > 0) return;
       if (mine) {
+        if (song && this.local._want && this.current) { this.local._stopAtEnd = true; return; } // 곡 끝을 기다린다
         if (this.local.playing || this.local._want) this.local.pause();
-        this.local.sleepK = 1;
-        this.sleepEnd = 0; this.emit("sleep");
-        API.nowSleep({ dev: this.dev, ms: 0 }).then((s) => this._onNow(s)).catch(() => {});
+        this._sleepOff();
         return;
       }
-      if (left < -5000) { this.sleepEnd = 0; this.emit("sleep"); } // 폰이 멈추고 끈다. 소식이 늦으면 화면만 먼저 끈다
+      if (!song && left < -5000) { this.sleepEnd = 0; this.emit("sleep"); } // 폰이 멈추고 끈다. 소식이 늦으면 화면만 먼저 끈다
+    }
+    _sleepOff() {
+      this.local.sleepK = 1; this.local._stopAtEnd = false;
+      this.sleepEnd = 0; this.emit("sleep");
+      API.nowSleep({ dev: this.dev, ms: 0 }).then((s) => this._onNow(s)).catch(() => {});
     }
     // 소리를 내는 기기면 이 기기의 엔진, 다른 기기면 그 상태를 비추는 엔진
     get eng() { return this.owner && this.owner !== this.dev ? this.remote : this.local; }
@@ -548,6 +559,7 @@
       if (!s || s.ver == null || s.ver < this._ver) return;
       const first = this._ver < 0;
       this._ver = s.ver;
+      if (s.sleepMode) this.sleepMode = s.sleepMode;
       if (s.sleepLeft != null) this._sleepFrom(s.sleepLeft);
       // 폰에 곡이 새로 들어오거나 빠졌다: PC 화면도 라이브러리를 다시 읽는다 (폰 화면은 폰 앱이 직접 알려 준다)
       if (!this.native && s.libVer != null) {

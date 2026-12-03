@@ -1296,8 +1296,8 @@ pages.radio = () => {
   // 방송 중인 채널이 위, 방송 시간이 아닌 채널이 아래. 그 안에서는 고른 정렬(채널 번호·방송 시간) 순. 곡이 없어 못 트는 채널은 편성을 읽은 뒤(after) 아래로 옮긴다
   const t = Radio.now(), off = (c) => Radio.onAirFrom(c.hours)(t) > t, how = radioSort();
   const S = C.slice().sort((a, b) => off(a) - off(b) || radioCmp(how, { no: a.no, st: Radio.startHour(a.hours) }, { no: b.no, st: Radio.startHour(b.hours) }));
-  return `<div class="page"><div class="section-head radio-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2><span class="radio-count">채널 ${C.length}개 · 방송 중 <span data-air-count>${S.filter((c) => !off(c) && !radioOffNow(c)).length}</span>개</span>
-    ${reqOn() ? `<span class="radio-req-btns"><button class="btn ghost" data-act="radio-req-new"><i class="ic ic-plus"></i>신청하기</button><button class="btn ghost" data-act="radio-req-notice"><i class="ic ic-notice"></i>신청곡 편성</button></span>` : ""}
+  return `<div class="page"><div class="section-head radio-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2><span class="radio-count"><span class="rc-ch">채널 </span>${C.length}개 · 방송 중 <span data-air-count>${S.filter((c) => !off(c) && !radioOffNow(c)).length}</span>개</span>
+    ${reqOn() ? `<span class="radio-req-btns"><button class="btn ghost" data-act="radio-req-notice" title="신청곡 편성" aria-label="신청곡 편성"><i class="ic ic-notice"></i><span class="rq-t">신청곡 편성</span></button></span>` : ""}
     <label class="select radio-sort"><select data-act="radio-sort" aria-label="채널 정렬">${[["no", "채널 번호"], ["hours", "방송 시간"]].map(([k, n]) => `<option value="${k}"${k === how ? " selected" : ""}>${n}</option>`).join("")}</select></label></div>
     <div class="radio-list">${S.map((c) => `<button class="radio-ch${P.radio === c.id ? " on" : ""}${off(c) || radioOffNow(c) ? " off" : ""}" data-act="radio-play" data-ch="${esc(c.id)}" data-no="${c.no}" data-st="${Radio.startHour(c.hours)}">
       ${radioCardInner(c)}</button>`).join("")}</div></div>`;

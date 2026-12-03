@@ -52,6 +52,8 @@ menu.addEventListener("click", (e) => {
     case "pl-queue": { const p = curPlaylist(); if (p) { P.addToQueue(p.items.filter((i) => L.byId.has(i))); toast("대기열에 추가했어요"); } break; }
     case "tape-open": location.hash = tapeHref({ id: b.dataset.pl }); break;
     case "tape-delete": { const p = L.playlists.find((x) => x.id === b.dataset.pl); if (p) deletePlaylist(p, true); break; }
+    case "ch-play": { const c = b.dataset.ch; if (c) { P.playRadio(c); openFull(); } break; }
+    case "ch-req": reqFindModal(b.dataset.ch); break; // F-25.3
     case "box-open": location.hash = "#/box/" + encodeURIComponent(b.dataset.bx); break;
     case "box-play": { const bx = allBoxes().find((x) => x.id === b.dataset.bx), ids = bx ? boxTrackIds(bx) : []; if (ids.length) P.playList(ids, 0, boxCtx(bx), { resume: true }); else toast("빈 상자예요"); break; }
     case "box-del": { const bx = L.boxes.find((x) => x.id === b.dataset.bx); if (bx) deleteBox(bx, true); break; }
@@ -110,6 +112,14 @@ function boxMenu(bxId, x, y) {
     <hr>
     <button data-m="box-play" data-bx="${esc(b.id)}"><i class="ic ic-play"></i>통째로 재생하기</button>
     ${b.system ? "" : `<hr><button class="danger" data-m="box-del" data-bx="${esc(b.id)}"><i class="ic ic-trash"></i>삭제하기</button>`}`);
+}
+
+// 라디오 탭 채널 카드 메뉴 (F-25.3): 듣기 | 신청하기
+function radioChMenu(chId, x, y) {
+  const c = Radio.channel(chId); if (!c) return;
+  openMenu(x, y, `<div class="mh"><div><b>${esc(c.name)}</b><span>CH ${esc(String(c.no))}</span></div></div>
+    <button data-m="ch-play" data-ch="${esc(c.id)}"><i class="ic ic-radio"></i>듣기</button>
+    <button data-m="ch-req" data-ch="${esc(c.id)}"><i class="ic ic-plus"></i>신청하기…</button>`);
 }
 
 // 시스템 테이프 키(album:… · artist:… · box:… · year-… · genre-… · collection) → 상세 화면 주소
@@ -256,7 +266,7 @@ const artistIds = (r) => r.tracks.slice().sort(trackCmp(libSort.artistSongs)).ma
 const modal = $("#modal");
 // ───────── 라디오 신청곡 (F-25) ─────────
 // 신청 창: 곡 하나 + 채널 하나 + 사연(비워도 됨, 100자까지). 그 방송 날에 이미 신청한 채널은 「오늘 신청함」으로 고를 수 없다 (F-25.4)
-async function reqModal(id) {
+async function reqModal(id, pre) { // pre: 미리 골라 둘 채널 (채널 카드에서 신청, F-25.3)
   const t = L.byId.get(id); if (!t) return;
   const day = Radio.reqDay(Radio.now()), done = new Set();
   try { ((await API.radioReqs(day)) || []).forEach((q) => { if (q.day === day) done.add(q.ch); }); }
@@ -267,7 +277,7 @@ async function reqModal(id) {
     <p class="req-label">어느 채널에 신청할까요?</p>
     <div class="req-chs">${Radio.channels().map((c) => `<button type="button" class="req-ch" data-ch="${esc(c.id)}"${done.has(c.id) ? " disabled" : ""}>${Radio.plate(c)}<b>${esc(c.name)}</b>${done.has(c.id) ? "<small>오늘 신청함</small>" : ""}</button>`).join("")}</div>
     <p class="req-label">사연 <small>비워도 돼요 · 라디오에서 그대로 읽어 드려요</small></p>
-    <textarea class="field" id="req-story" maxlength="${Radio.STORY_MAX}" rows="3" placeholder="예: 오늘 생일이에요"></textarea>
+    <textarea class="field" id="req-story" data-nofocus maxlength="${Radio.STORY_MAX}" rows="3" placeholder="예: 오늘 생일이에요"></textarea>
     <div class="req-count"><span id="req-n">0</span> / ${Radio.STORY_MAX}</div>
     <div class="row-btns"><button type="button" class="btn ghost" data-close>취소</button><button type="button" class="btn primary" id="req-send" disabled>신청하기</button></div>`, "req-modal");
   let ch = null;
@@ -279,9 +289,14 @@ async function reqModal(id) {
     try { await Radio.request(ch, id, story.value); closeModal(); toast(`신청했어요. ${when}에 편성을 알려 드려요`); }
     catch (e) { send.disabled = false; toast(e && e.message === "already" ? "이 채널엔 이미 신청했어요" : "폰에 닿지 않아 신청하지 못했어요"); }
   });
+  const preB = pre && $$(".req-ch", modal).find((b) => b.dataset.ch === pre && !b.disabled);
+  if (preB) preB.click();
 }
-// 라디오 탭 「신청하기」 (F-25.3): 곡을 찾아 고르면 신청 창
-function reqFindModal() {
+// 채널 카드 「신청하기」 (F-25.3): 곡을 찾아 고르면 그 채널이 골라진 신청 창
+async function reqFindModal(ch) {
+  const day = Radio.reqDay(Radio.now());
+  try { if (((await API.radioReqs(day)) || []).some((q) => q.day === day && q.ch === ch)) { toast("이 채널엔 오늘 이미 신청했어요"); return; } }
+  catch (e) { toast("폰에 닿지 않아 신청할 수 없어요"); return; }
   openModal(`<h3>신청할 곡 찾기</h3>
     <div class="search-box"><i class="ic ic-search"></i><input type="search" id="req-q" placeholder="제목·아티스트로 찾기 (초성도)" autocomplete="off" spellcheck="false"></div>
     <div class="req-found" id="req-found"></div>
@@ -297,7 +312,7 @@ function reqFindModal() {
   };
   inp.addEventListener("input", U.debounce(draw, 120));
   draw();
-  box.addEventListener("click", (e) => { const b = e.target.closest("[data-id]"); if (b) reqModal(b.dataset.id); });
+  box.addEventListener("click", (e) => { const b = e.target.closest("[data-id]"); if (b) reqModal(b.dataset.id, ch); });
 }
 // 신청곡 편성 공지 (F-25.5·6): 발표된(전날 23시가 지난) 방송 날마다 한 장, 라디오 채널 홈페이지 공지사항처럼.
 // i: 최근 것부터 몇 번째 공지. 아래에서 이전·다음 공지로 넘긴다. 발표 전 신청(대기 중)은 보이지 않는다
@@ -340,7 +355,7 @@ async function reqNoticeModal(i) {
 function openModal(html, cls) {
   modalOnClose = null; // 앞 창의 닫힘 처리가 새 창에 남지 않게
   modal.innerHTML = `<div class="modal-box${cls ? " " + cls : ""}">${html}</div>`; modal.hidden = false;
-  const f = $("input,textarea", modal);
+  const f = $("input:not([data-nofocus]),textarea:not([data-nofocus])", modal); // data-nofocus: 눌러야 적게 (폰 키보드가 바로 올라오지 않게)
   if (f) setTimeout(() => { f.focus(); if (f.setSelectionRange && /^(text|search|url|tel|password|)$/.test(f.type || "")) f.setSelectionRange(f.value.length, f.value.length); }, 30); // 체크상자 등은 글자 선택이 없다
 }
 // 설정 → OST 모드 → 「OST 앨범 고르기」: 체크하면 OST에 넣고 끄면 뺀다 (제목 규칙으로 잡힌 앨범도 뺄 수 있다)

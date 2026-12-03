@@ -107,7 +107,7 @@
     radioReqClaim: (rid) => { const q = reqs.find((x) => x.rid === rid); const can = !!q && q.state === "wait"; if (can) q.state = "doing"; return ok({ ok: can }); },
     radioReqDone: (b) => { const q = reqs.find((x) => x.rid === b.rid); if (q && q.state === "doing") { q.state = b.state; if (b.start != null) q.start = b.start; else delete q.start; if (b.reason) q.reason = b.reason; } return ok({}); },
     // 수면 타이머 (F-24): 남은 시간만 알려 준다
-    nowSleep: (b) => { window.__sleep = b; return ok({ ver: -1 }); },
+    nowSleep: (b) => { window.__sleep = b; return ok({ ver: -1 }); }, // 시험이 화면이 보낸 값(ms·mode)을 본다
     radioExtend: (ch, after, items) => { const A = air[ch] || (air[ch] = []), end = A.length ? A[A.length - 1][0] + A[A.length - 1][2] : 0; if (end !== after) return ok({ ok: false, end }); A.push(...items); return ok({ ok: true }); },
     radioCut: (ch, from) => { air[ch] = (air[ch] || []).filter(([s]) => s < from); return ok({ ok: true }); },
     radioEdited: (ch) => { (window.__radioEdited = window.__radioEdited || []).push(ch); return ok({ ok: true }); },

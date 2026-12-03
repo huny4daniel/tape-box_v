@@ -112,4 +112,17 @@ public class NowSyncTest {
         n.sleep(60_000); n.sleep(0); // 끄기
         assertEquals(-1, n.snapshot().getLong("sleepLeft"));
     }
+
+    // 「곡 끝까지」 (F-24.5): 방식도 모든 화면에 알린다. 끄면 원래대로
+    @Test public void f24_5_sleepModeShared() throws Exception {
+        NowSync n = new NowSync();
+        assertEquals("time", n.snapshot().getString("sleepMode"));
+        n.sleep(60_000, true);
+        assertTrue(n.sleepSong());
+        assertEquals("song", n.snapshot().getString("sleepMode"));
+        n.sleep(0, true);
+        assertFalse(n.sleepSong());
+        n.sleep(60_000);
+        assertEquals("time", n.snapshot().getString("sleepMode"));
+    }
 }

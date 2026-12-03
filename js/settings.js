@@ -66,7 +66,7 @@ function noiseCard() {
 // 라디오 신청곡 (F-25.1): 켜야 곡 메뉴·라디오 탭에서 신청할 수 있다 (기본 꺼짐). 꺼도 이미 편성된 신청곡은 그대로 나온다
 const reqOn = () => !!Prefs.get("radioReq", false);
 function reqCard() {
-  return `<div class="set-card"><div class="set-row"><div><h3>신청곡</h3><p>${reqOn() ? "곡 메뉴와 라디오 탭에서 채널에 곡을 사연과 함께 신청해요. 매일 23시에 다음 날 편성을 알려 드려요" : "꺼져 있어요. 켜면 라디오 채널에 곡을 사연과 함께 신청할 수 있어요"}</p></div><button class="switch${reqOn() ? " on" : ""}" data-act="radio-req-on" aria-label="신청곡"></button></div></div>`;
+  return `<div class="set-card"><div class="set-row"><div><h3>신청곡</h3><p>${reqOn() ? "곡 메뉴나 라디오 탭 채널 카드(오른쪽 클릭·꾹 누르기)에서 채널에 곡을 사연과 함께 신청해요. 매일 23시에 다음 날 편성을 알려 드려요" : "꺼져 있어요. 켜면 라디오 채널에 곡을 사연과 함께 신청할 수 있어요"}</p></div><button class="switch${reqOn() ? " on" : ""}" data-act="radio-req-on" aria-label="신청곡"></button></div></div>`;
 }
 
 function radioCard() {

@@ -591,32 +591,49 @@ public class PlaybackService extends MediaSessionService {
     }
 
     /** 다른 기기(PC)의 조작을 재생기에 반영한다. 서버 스레드에서 불려도 재생기 스레드에서 처리한다 */
-    // 수면 타이머 (F-24): 폰이 소리를 낼 때 끝나는 때가 되면 멈춘다. 마지막 SLEEP_FADE 동안 sleepK로 소리를 줄인다
+    // 수면 타이머 (F-24): 폰이 소리를 낼 때 끝나는 때가 되면 멈춘다. 「시간 맞춰」는 마지막 SLEEP_FADE 동안 sleepK로 소리를 줄이고,
+    // 「곡 끝까지」(F-24.5)는 그때 듣던 곡(sleepItem)이 끝나면 멈춘다: 라디오는 곡 길이(뒤 쉼·안내 전)에서, 그 밖엔 다음 곡으로 넘어가기 직전에
     private static final long SLEEP_FADE = 10_000;
     private float sleepK = 1f;
+    private String sleepItem = null;
     private final Runnable sleepTick = new Runnable() {
         @Override public void run() {
             NowSync ns = App.get().now;
             long at = ns.sleepAt();
-            if (at <= 0) { setSleepK(1f); return; }
+            if (at <= 0) { setSleepK(1f); sleepItem = null; return; }
             long left = at - System.currentTimeMillis();
-            boolean mine = ns.isOwner(NowSync.PHONE);
+            boolean mine = ns.isOwner(NowSync.PHONE), song = ns.sleepSong();
             if (left <= 0) {
                 if (mine) {
+                    if (song && player != null && player.getPlayWhenReady() && !songOver()) { h.postDelayed(this, 100); return; } // 곡 끝을 기다린다
                     if (player != null) player.pause();
                     setSleepK(1f);
+                    sleepItem = null;
                     ns.sleepDone(at);
                     return;
                 }
-                // PC가 소리를 내면 PC가 멈추고 끈다. PC 창이 닫혀 아무도 끄지 않으면 조금 뒤 여기서 끈다
-                if (left < -5000) { ns.sleepDone(at); return; }
+                // PC가 소리를 내면 PC가 멈추고 끈다. PC 창이 닫혀 아무도 끄지 않으면 조금 뒤 여기서 끈다 (곡 끝을 기다리는 동안은 그대로)
+                if (!song && left < -5000) { ns.sleepDone(at); return; }
                 h.postDelayed(this, 1000);
                 return;
             }
-            setSleepK(mine && left < SLEEP_FADE ? left / (float) SLEEP_FADE : 1f);
+            sleepItem = null;
+            setSleepK(mine && !song && left < SLEEP_FADE ? left / (float) SLEEP_FADE : 1f);
             h.postDelayed(this, left < SLEEP_FADE + 1500 ? 100 : 1000);
         }
     };
+
+    /** 「곡 끝까지」: 시간이 됐을 때 듣던 곡이 끝났는지. 처음 부를 때 그 곡을 기억한다 */
+    private boolean songOver() {
+        MediaItem it = player.getCurrentMediaItem();
+        String id = it == null ? null : it.mediaId;
+        if (sleepItem == null) { sleepItem = id == null ? "" : id; return id == null; }
+        if (id == null || !id.equals(sleepItem)) return true; // 다음 곡으로 넘어갔다
+        long pos = player.getCurrentPosition(), dur = player.getDuration();
+        int i = player.getCurrentMediaItemIndex();
+        if (radio() && i >= 0 && i < air.size() && air.get(i).length > 2) dur = air.get(i)[2]; // 라디오: 뒤 쉼·안내 전 곡 길이
+        return dur > 0 && pos >= dur - 150;
+    }
 
     private void setSleepK(float k) {
         if (Math.abs(k - sleepK) < 0.001f) return;

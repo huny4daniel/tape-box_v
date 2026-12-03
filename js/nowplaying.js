@@ -577,31 +577,50 @@ function setMemo(on) {
 // 수면 타이머 (F-24): 도는 동안 시계 단추를 강조 색으로, 옆에 남은 시간
 function sleepLook() {
   if (!P) return; // PC 미니 창: 재생기가 없다
-  const left = P.sleepLeft, s = Math.ceil(left / 1000);
+  const left = P.sleepLeft, s = Math.ceil(left / 1000), wait = P.sleepWaitSong, on = left > 0 || wait, p2 = (n) => String(n).padStart(2, "0");
+  const txt = wait ? "곡 끝" : left > 0 ? (s >= 3600 ? `${Math.floor(s / 3600)}:${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}` : `${Math.floor(s / 60)}:${p2(s % 60)}`) : "";
   $$(".np-sleep").forEach((b) => {
-    b.classList.toggle("on", left > 0);
-    const n = b.querySelector("[data-sleep-left]"); if (n) n.textContent = left > 0 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
-    b.title = left > 0 ? "수면 타이머 · 남은 시간" : "수면 타이머";
+    b.classList.toggle("on", on);
+    const n = b.querySelector("[data-sleep-left]"); if (n) n.textContent = txt;
+    b.title = wait ? "수면 타이머 · 곡이 끝나면 멈춰요" : left > 0 ? "수면 타이머 · 남은 시간" : "수면 타이머";
   });
 }
 setInterval(() => { if (!fp.hidden) sleepLook(); }, 1000);
-// 시계 단추를 누르면: 막대로 0~120분(5분 단위)을 고르고 「맞추기」. 도는 중이면 「타이머 끄기」도
+// 시계 단추를 누르면: 시간·분을 −/+로 고르고(분은 5분 단위, 55분에서 올리면 시간이 넘어감), 멈추는 방식을 골라 「맞추기」. 도는 중이면 「타이머 끄기」도
+const SLEEP_MAX = 12 * 60;
 function sleepModal() {
-  const left = P.sleepLeft, start = left > 0 ? Math.min(120, Math.max(5, Math.round(left / 300000) * 5)) : 30;
-  const label = (m) => (m ? `${m}분 뒤 멈춤` : "끄기");
+  const left = P.sleepLeft, on = left > 0 || P.sleepWaitSong;
+  let min = left > 0 ? Math.min(SLEEP_MAX, Math.max(5, Math.round(left / 300000) * 5)) : 30;
+  let mode = on ? P.sleepMode : localStorage.getItem("mc.sleepMode") === "song" ? "song" : "time";
+  const step = (k, d) => `<button type="button" class="icon-btn" data-sl="${k}" data-d="${d}" aria-label="${k === "h" ? "시간" : "분"} ${d > 0 ? "늘리기" : "줄이기"}"><i class="ic ic-${d > 0 ? "plus" : "minus"}"></i></button>`;
   openModal(`<h3>수면 타이머</h3>
-    <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">정한 시간이 지나면 마지막 10초 동안 소리를 줄이다가 멈춰요.</p>
-    <div class="sleep-pick"><b id="sleep-min">${label(start)}</b><input type="range" min="0" max="120" step="5" value="${start}" id="sleep-range" aria-label="멈출 때까지(분)">
-      <div class="sleep-scale"><span>0분</span><span>120분</span></div></div>
-    <div class="row-btns">${left > 0 ? `<button class="btn ghost" data-sleep-off>타이머 끄기</button>` : `<button class="btn ghost" data-close>취소</button>`}<button class="btn primary" data-sleep-set>맞추기</button></div>`, "sleep-modal");
-  const r = $("#sleep-range", modal), lab = $("#sleep-min", modal);
-  r.addEventListener("input", () => (lab.textContent = label(+r.value)));
-  const go = (min) => {
+    <div class="sleep-pick">
+      <div class="sleep-unit">${step("h", -1)}<b><span id="sleep-h"></span><small>시간</small></b>${step("h", 1)}</div>
+      <div class="sleep-unit">${step("m", -5)}<b><span id="sleep-m"></span><small>분</small></b>${step("m", 5)}</div>
+    </div>
+    <div class="seg sleep-mode" role="radiogroup" aria-label="멈추는 방식">
+      <button type="button" data-mode="song" role="radio">곡 끝까지</button><button type="button" data-mode="time" role="radio">시간 맞춰</button>
+    </div>
+    <p class="dimmer sleep-hint" id="sleep-hint"></p>
+    <div class="row-btns">${on ? `<button class="btn ghost" data-sleep-off>타이머 끄기</button>` : `<button class="btn ghost" data-close>취소</button>`}<button class="btn primary" data-sleep-set>맞추기</button></div>`, "sleep-modal");
+  const draw = () => {
+    $("#sleep-h", modal).textContent = Math.floor(min / 60);
+    $("#sleep-m", modal).textContent = String(min % 60).padStart(2, "0");
+    $$("[data-sl]", modal).forEach((b) => { const d = +b.dataset.d * (b.dataset.sl === "h" ? 60 : 1); b.disabled = min + d < 0 || min + d > SLEEP_MAX; });
+    $$("[data-mode]", modal).forEach((b) => { b.classList.toggle("on", b.dataset.mode === mode); b.setAttribute("aria-checked", b.dataset.mode === mode); });
+    $("#sleep-hint", modal).textContent = mode === "song" ? "시간이 되어도 듣던 곡은 끝까지 듣고 멈춰요." : "시간이 되면 마지막 10초 동안 소리를 줄이다가 멈춰요.";
+  };
+  $$("[data-sl]", modal).forEach((b) => b.addEventListener("click", () => { min = Math.max(0, Math.min(SLEEP_MAX, min + +b.dataset.d * (b.dataset.sl === "h" ? 60 : 1))); draw(); }));
+  $$("[data-mode]", modal).forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; draw(); }));
+  draw();
+  const span = (m) => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}` : `${m}분`);
+  const go = (m) => {
     closeModal();
-    P.setSleep(min).then(() => toast(min ? `${min}분 뒤에 멈춰요` : "수면 타이머를 껐어요")).catch(() => { toast("폰에 닿지 않아 타이머를 맞추지 못했어요"); P._sleepFrom(-1); });
+    if (m) localStorage.setItem("mc.sleepMode", mode);
+    P.setSleep(m, mode).then(() => toast(m ? `${span(m)} 뒤에 ${mode === "song" ? "듣던 곡이 끝나면 " : ""}멈춰요` : "수면 타이머를 껐어요")).catch(() => { toast("폰에 닿지 않아 타이머를 맞추지 못했어요"); P._sleepFrom(-1); });
     sleepLook();
   };
-  $("[data-sleep-set]", modal).addEventListener("click", () => go(+r.value));
+  $("[data-sleep-set]", modal).addEventListener("click", () => go(min));
   const off = $("[data-sleep-off]", modal); if (off) off.addEventListener("click", () => go(0));
 }
 function syncFullControls() {
