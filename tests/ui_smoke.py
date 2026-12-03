@@ -1312,7 +1312,7 @@ def main():
               r.songMode = window.__sleep.mode === "song" && localStorage.getItem("mc.sleepMode") === "song";
               const id0 = P.currentId;
               P._sleepFrom(5000); await wait(300); r.noFade = P.local.sleepK === 1;
-              P._sleepFrom(100); await wait(700);
+              P._sleepFrom(100); await wait(450); // 「곡 끝」은 1초마다 다시 그리기를 기다리지 않고 바로 (CI에서 늦게 바뀌어 실패한 적 있음)
               r.waiting = P.local._want && P.local._stopAtEnd && btn().classList.contains("on") && btn().querySelector("[data-sleep-left]").textContent === "곡 끝";
               P.local.audio.dispatchEvent(new Event("ended")); await wait(500);
               r.songStop = !P.local._want && P.currentId === id0 && P.sleepEnd === 0 && window.__sleep.ms === 0 && !btn().classList.contains("on");

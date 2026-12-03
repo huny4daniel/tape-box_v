@@ -93,6 +93,7 @@
 - SQLite `rawQuery`에 숫자를 문자열 인자로 넘겨 `start + dur > ?`처럼 계산식과 비교 → 늘 거짓(숫자 < 글자)이라 빈 결과. `CAST(? AS INTEGER)`로 감싼다 (`Db.radioRange`)
 - 화면 시험의 실패는 끝에 모아 찍힌다 → 중간에 다른 시험이 터지면 앞의 실패가 안 보인다. 터진 경우 그 앞 check도 의심한다
 - 모달의 `input`에 `U.debounce`로 거는 계산이 모달 요소를 고침 → 적자마자 저장(시험의 `requestSubmit`)하면 닫힌 뒤에 돌아 null 오류. 계산 첫 줄에서 `form.isConnected`를 본다 (`radioModal` count)
+- 화면 표시를 `setInterval`(1초마다 다시 그리기)에만 맡기고 시험은 몇백 ms 뒤에 읽음 → 이 PC에선 통과하고 느린 CI에서만 실패해 릴리즈가 막힌다. 상태가 바뀌면 이벤트(`P.emit`)로 바로 다시 그린다 (수면 타이머 「곡 끝」, v1.11.0)
 - Windows에서 Python `open(p, "w")`로 저장소 파일을 고쳐 씀 → 줄바꿈이 모두 CRLF로 바뀌어 diff가 파일 전체가 된다. `open(p, "w", encoding="utf-8", newline="")`로 읽고 쓴다
 - PC 화면 기능을 PC 미니 창에도 넣고 시험(새로 띄운 미니)만 봄 → 실제 미니 창은 PC 프로그램을 켤 때 한 번 열려 폰 앱을 업데이트해도 예전 화면 코드로 남을 수 있었다 (`js/mini.js` 버전 비교로 고침). 미니에 새 모습을 넣으면 오래 켜 둔 미니에서도 보이는지 생각한다
 - Python 스크립트의 문자열로 Java·JS 정규식(`\\s` 등)을 끼워 넣음 → 역슬래시가 한 번 풀려 Java가 "illegal escape character"로 컴파일 실패. 역슬래시가 든 줄은 Edit 도구로 고치고 빌드로 확인한다

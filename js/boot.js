@@ -130,6 +130,7 @@ async function boot() {
   P.on("state", onState);
   P.on("state", radioLook); P.on("queue", radioLook); // 라디오 모습 (F-23.3)
   P.on("relink", checkPhoneVer);
+  P.on("sleep", sleepLook); // 수면 타이머를 맞추고 끄거나 곡 끝을 기다리기 시작하면 바로 (1초마다 다시 그리기를 기다리지 않게)
   P.on("state", () => { if (verReload && !(P.playing && P.owner === P.dev)) location.reload(); }); // 미뤄 둔 새로 고침
   // 테이프를 '들었다'고 치는 기준: 한 곡을 실제로 10초 들으면 (곡 재생 횟수 기준과는 따로).
   // 재생 시간 알림(time)은 PC·폰 모두 오므로 여기서 직접 센다. 화면이 잠들어 못 센 경우를 위해 곡 재생 횟수 기록 때도 한 번 더

@@ -499,7 +499,7 @@
       this.local.sleepK = mine && !song && left < 10000 ? Math.max(0, left / 10000) : 1;
       if (left > 0) return;
       if (mine) {
-        if (song && this.local._want && this.current) { this.local._stopAtEnd = true; return; } // 곡 끝을 기다린다
+        if (song && this.local._want && this.current) { if (!this.local._stopAtEnd) { this.local._stopAtEnd = true; this.emit("sleep"); } return; } // 곡 끝을 기다린다 (「곡 끝」으로 바로 바꾸게 알림)
         if (this.local.playing || this.local._want) this.local.pause();
         this._sleepOff();
         return;
