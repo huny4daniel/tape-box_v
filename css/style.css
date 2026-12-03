@@ -1329,6 +1329,7 @@ html.mini #fullplayer .np-radio-wrap .rs-antenna { height: 15cqw; }
 html.mini #fullplayer .np-radio-wrap .rs-knob { pointer-events: none; }
 html.mini.radio-on #fullplayer .np-meta .radio-tag { position: static; margin-bottom: 3px; font-size: 12px; } /* 채널 줄은 제목 위 칸 안에 (위로 띄우면 창 밖) */
 html.mini.radio-on #fullplayer .np-meta .radio-hrs, html.mini.radio-on #fullplayer .np-seek { display: none; } /* 라디오는 위치를 옮길 수 없어 막대 대신 자리를 줄임 */
+html.mini.radio-paused #fullplayer .np-meta > div:first-child { padding-top: 22px; } /* 꺼져도 채널 줄(높이+아래 여백) 자리를 남겨 음량 막대·전원 단추가 켤 때 자리 그대로 */
 html.mini.radio-paused #fullplayer .np-meta .radio-tag { position: absolute; margin: 0; transform: translateY(calc(-50% + 6px)); } /* PC 미니도 꺼지면 「라디오 꺼짐」은 음량 막대와 같은 높이, 왼쪽 (비운 곡 제목 자리) */
 @media (prefers-reduced-motion: reduce) { .rs-needle { transition: none; } }
 @media (max-width: 820px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {

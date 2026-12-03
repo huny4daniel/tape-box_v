@@ -414,6 +414,13 @@ def main():
               { const lv0 = Radio.live; Radio.live = (ch) => wait(400).then(() => lv0(ch));
                 const a1 = P.next(); await wait(50); const a2 = P.next(); await Promise.all([a1, a2]); await wait(100);
                 Radio.live = lv0; r.rapid = P.radio === c5.id; }
+              // 방송 시간이 아닌 채널끼리 넘겨도 재생 화면의 라디오 번호판·채널 이름이 바뀐다 (둘 다 곡이 없어 다시 그리지 않았다)
+              { const q2 = Radio.create("조용 둘", {}, { from: (h + 3) % 24, to: (h + 4) % 24 }, 5.5);
+                await P.playRadio(c5.id); await wait(300); openFull(); await wait(300);
+                await P.next(); await wait(400);
+                const fq = document.querySelector("#fullplayer");
+                r.quietSet = { radio: P.radio === q2, no: (fq.querySelector(".rs-plate b") || {}).textContent, name: (fq.querySelector(".rs-name i") || {}).textContent };
+                closeFull(); await Radio.remove(q2); }
               await P.playRadio(c6.id); await wait(300);
               // 재생 화면: 카세트 대신 라디오, 바늘과 번호 (F-23.16). 멈춰도 재생 단추는 가운데 (F-23.3)
               openFull(); await wait(400);
@@ -546,6 +553,7 @@ def main():
             check("F-23.3 재생바 채널 이름 옆 ON AIR·OFF AIR", rn["noise"]["bar"] == "OFF AIR" and rn["noise"]["barOn"] == "ON AIR", str(rn["noise"]))
             check("F-23.4 라디오 탭 정렬: 기본 채널 번호, 방송 시간을 고르면 방송 중인 것 안에서 시작 순", rn["sortDef"] == "no" and rn["sortNo"] == "1,6,5" and rn["sortHours"] == "6,1,5", str([rn.get("sortNo"), rn.get("sortHours"), rn.get("sortDef")]))
             check("F-23.15·F-23.19 채널 넘기기: 방송 시간이 아닌 채널도 들어가 조용히, 끝에서 처음으로, 기다리는 사이 또 누르면 그다음으로", rn["quiet"] and rn["skip"] and rn["wrap"] and rn["back"] and rn["rapid"] and rn["knob"], str(rn))
+            check("F-23.15·F-23.16 방송 시간이 아닌 채널끼리 넘겨도 재생 화면 라디오의 번호·이름이 바뀜", rn["quietSet"] == {"radio": True, "no": "5.5", "name": "조용 둘"}, str(rn.get("quietSet")))
             check("F-23.15 꺼진 동안은 재생 화면에 전원 단추만, 손잡이·눈금판·다음으로 넘어가지 않음", rn["offCtrl"]["power"] and not rn["offCtrl"]["step"] and rn["offStay"], str(rn.get("offCtrl")) + " " + str(rn.get("offStay")))
             check("F-23.16 라디오 재생 화면: 카세트 대신 라디오, 지금 채널 번호", rn["set"]["radio"] and not rn["set"]["tape"] and rn["set"]["no"] == "6" and rn["set"]["cur"] == "6" and rn["set"]["prev"] == "5" and rn["set"]["next"] == "1", str(rn["set"]))
             check("F-23.3 재생 단추는 가운데 (멈춰도)", rn["center"] < 2 and rn["centerPaused"] < 2, str(rn))
@@ -1166,6 +1174,12 @@ def main():
                   const r = w && w.getBoundingClientRect(), tr = t && t.getBoundingClientRect();
                   return { radio: !!r && r.width > 100 && r.height > 50 && r.bottom <= innerHeight, tag: !!tr && tr.top >= 0 && tr.height > 0, tape: !document.querySelector('#fullplayer .np-tape-wrap') }; }""")
                 check("F-23.16 미니 창: 라디오 그림", all(mr.values()), str(mr))
+                # 라디오를 꺼도 음량 막대·전원 단추는 켤 때 자리 그대로 (채널 줄이 빠져 위로 밀리던 것)
+                at = """() => ['.np-vol', '.np-ctrl .np-play'].map((s) => Math.round(document.querySelector('#fullplayer ' + s).getBoundingClientRect().top)).join(',')"""
+                on_at = mv.evaluate(at)
+                mv.evaluate("s => { const o = JSON.parse(s); o.playing = false; Mini.apply(o); }", rsnap); mv.wait_for_timeout(300)
+                off_at = mv.evaluate(at)
+                check("F-23.16 미니 창: 라디오를 꺼도 음량 막대·전원 단추 자리 그대로", on_at == off_at and mv.evaluate("document.documentElement.classList.contains('radio-paused')"), f"켬 {on_at} / 끔 {off_at}")
                 mv.evaluate("s => Mini.apply(JSON.parse(s))", snap); mv.wait_for_timeout(300)
                 # F-20.1 글꼴·배율 때문에 내용이 창보다 커져도 (노트북에서 위아래가 잘림): 창을 키우고 내용을 줄여 다 보이게
                 n0 = mv.evaluate("Mini.need()")

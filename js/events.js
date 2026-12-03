@@ -612,7 +612,9 @@ function syncWidgetName() {
 }
 function onState() {
   const id = P.currentId;
-  const changed = id !== lastId; lastId = id;
+  // 라디오는 채널이 바뀌어도 다시 그린다: 방송 시간이 아닌 채널끼리는 둘 다 곡이 없어(id 없음) 재생 화면 라디오의 번호·이름이 그대로 남았다
+  const key = id + "|" + (P.radio || "");
+  const changed = key !== lastId; lastId = key;
   renderBar(); refreshHomeNow();
   $$(".q-row.now").forEach((r) => r.classList.toggle("paused", !P.playing)); // 대기열의 지금 곡 표시 (멈추면 막대도 멈춘다)
   if (changed) syncWidgetName(); // 상자 통째 재생에서 다음 테이프로 넘어가면 위젯 테이프 이름도
