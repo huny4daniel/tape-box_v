@@ -83,6 +83,7 @@
 - pywebview 창을 작업 표시줄에서 빼려고 WinForms `ShowInTaskbar`를 바꿈 → 창 핸들이 새로 만들어져 WebView2 화면이 그려지지 않는다. 띄우기 전에 창 속성 `WS_EX_TOOLWINDOW`만 바꾼다 (`pc/tape_player.py` `_tool_window`)
 - playwright `pg.evaluate("A; B = () => …")`처럼 문자열의 마지막 값이 함수 → playwright가 그 함수를 바로 실행한다. 여러 문장은 `"() => { …; }"`로 감싼다
 - 시험(ui_smoke·sync_test)의 가짜 음원은 blob 주소라 다시 열 때(`?r=` 붙임) 소리가 나지 않는다 → 끊김·재연결 시험은 소리(`audio.paused`)만 보지 말고 `P.local._want`처럼 재생할 생각인지도 본다. 고치기 전 코드로 시험이 실패하는지 꼭 확인한다
+- 에이전트가 `pc/devserver.py`(dev.bat)를 바로 띄움 → 폰의 디버그 앱이 다른 PC에서 빌드한 것이면 서명이 달라 묻지 않고 지우고 다시 깔아 디버그 앱 데이터가 사라진다. 띄우기 전에 `adb shell dumpsys package <PKG>`의 서명·설치 PC를 확인하거나 사람에게 먼저 묻는다
 - 무선 디버깅 폰이 `adb devices`에 두 줄(IP:포트, adb-…_tcp)로 잡혀 "more than one device" → `adb -s <IP:포트> install …`
 - 무선 디버깅 폰을 `IP:포트` 모양으로만 찾음 → 이름(`adb-…_adb-tls-connect._tcp`) 한 줄로만 잡힐 때도 있다. `adb devices`에서 상태가 `device`인 첫 칸을 그대로 `-s`에 넘긴다
 - 연결·동기화 기능의 spec·계획을 정상 경로만 씀 → 끊김·다시 연결 동안 무엇을 보여 주고 막는지도 시나리오로 함께 정한다 (F-14.4·F-15.4가 하루에 세 번 바뀜)

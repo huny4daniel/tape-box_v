@@ -63,7 +63,6 @@ public class PlaybackService extends MediaSessionService {
     // 재생·곡 바뀜·5초마다 편성과 비교해 어긋나면 지금 방송 중인 지점으로 다시 맞춘다 (멈췄다 다시 틀면 그동안 흐른 만큼 건너뛴다)
     static final String K_RADIO = "radio"; // 듣는 채널 id (""면 라디오가 아님)
     private final List<long[]> air = new ArrayList<>(); // 대기열 곡마다 [편성 시작, 길이(쉼 포함), 곡 길이] (조용한 항목은 앞의 둘만)
-    private static final long RADIO_FADE = 10000; // 라디오 곡 앞뒤로 소리를 서서히 키우고 줄이는 길이 (js/radio.js FADE와 같음, F-23.20)
     private static final long RADIO_SLACK = 1500, RADIO_LOAD = 6 * 3600_000L;
     private static final long RADIO_REFILL = 30 * 60_000L; // 넣어 둔 몇 시간치가 이만큼 남으면 편성에서 다시 채운다
     private long radioLoadedAt; // 편성에서 대기열을 넣은 때 (그때부터 RADIO_LOAD 동안의 곡은 다 들어 있다)
@@ -73,6 +72,31 @@ public class PlaybackService extends MediaSessionService {
     private static final long RADIO_CHIME = 5500, RADIO_PAD = 2000, RADIO_MID = 1000, RADIO_SLACK_GAP = 500, RADIO_INTRO_MIN = 1500, RADIO_INTRO_MAX = 12000;
     private static final long RADIO_CHIME_REST = RADIO_PAD + RADIO_CHIME + RADIO_PAD + 4; // 끝자리 4 = 시각만, 5 = 시각과 소개, 1 = 소개만 (js/radio.js partsOf)
     private static final long RADIO_REST_MAX = RADIO_PAD + RADIO_CHIME + RADIO_MID + RADIO_INTRO_MAX + RADIO_PAD + 10, RADIO_MAX_GAP = RADIO_REST_MAX + RADIO_SLACK_GAP;
+    // 신청곡 안내 (F-25, js/radio.js REQ_MAX와 같음): 쉼 끝자리 7(안내만)·9(시각 알림과 함께, 2·3은 예전 규칙 표시라 쓰지 않음), 사연이 길어 곡 소개보다 길 수 있다
+    private static final long RADIO_REQ_MAX = 40000, RADIO_REQ_GAP = RADIO_PAD + RADIO_CHIME + RADIO_MID + RADIO_REQ_MAX + RADIO_PAD + 10 + RADIO_SLACK_GAP;
+    static final String REQ_LEAD = "청취자 분께서 신청하신 곡입니다.";
+
+    /** 신청곡 안내 쉼인지 (끝자리 7·9, 길이가 맞는지) */
+    static boolean reqGap(long gap) {
+        int f = (int) (gap % 10);
+        if (gap <= 0 || gap > RADIO_REQ_GAP || (f != 7 && f != 9)) return false;
+        long ms = gap - f - 2 * RADIO_PAD - (f == 9 ? RADIO_CHIME + RADIO_MID : 0);
+        return ms >= RADIO_INTRO_MIN && ms <= RADIO_REQ_MAX + 10;
+    }
+
+    /** 신청곡 안내 문장 (js/radio.js reqText와 같음): 안내 → 사연 → 「아티스트의 ‧ 곡명」 또는 「아티스트가 부릅니다. ‧ 곡명」 */
+    static String reqText(long start, String title, String artist, String story) {
+        StringBuilder sb = new StringBuilder(REQ_LEAD);
+        String st = story == null ? "" : story.replace('|', ' ').replaceAll("\\s+", " ").trim();
+        if (!st.isEmpty()) sb.append('|').append(st);
+        if (title != null && !title.isEmpty()) {
+            String a = artist == null ? "" : artist.split(",")[0].trim(); // 대표 아티스트 (introText와 같음)
+            if (!a.isEmpty()) a = speakTitle(a);
+            String t = speakTitle(title);
+            sb.append('|').append(a.isEmpty() ? t : ((start / 1000) % 2 == 1 ? a + josaIga(a) + " 부릅니다.|" + t : a + "의|" + t));
+        }
+        return sb.toString();
+    }
     private static final long RADIO_SAY_OVER = 3000; // 소개가 어림보다 길면 다음 곡이 시작한 뒤에도 이만큼까지는 끝까지 읽는다 (곡은 서서히 커지는 중)
     private static final long RADIO_QUIET = 60_000; // 조용한 채널: 이만큼마다 편성을 다시 본다 (F-23.19)
     static final String RADIO_QUIET_ID = "radio:quiet"; // 조용한 채널의 소리 없는 항목 (화면은 곡이 없는 것으로 본다)
@@ -189,6 +213,7 @@ public class PlaybackService extends MediaSessionService {
         h.post(this::radioCommands); // 라디오를 듣던 채로 서비스가 다시 떴을 때
         self = this;
         h.postDelayed(tick, 5000);
+        h.post(sleepTick); // 서비스가 다시 떴을 때 돌던 수면 타이머 (F-24)
         restoreQueue();
     }
 
@@ -393,7 +418,7 @@ public class PlaybackService extends MediaSessionService {
         for (int k = 0; k < n0; k++) {
             // 곡 뒤 쉼: 다음 곡 시작까지 비는 시간이 쉼 길이쯤이면 그만큼 (방송 시간이 끝나 길게 비는 것·쉼 없이 짠 예전 편성은 0)
             long gap = k + 1 < n0 ? st[k + 1] - (st[k] + du[k]) : 0;
-            if (gap <= 0 || gap > RADIO_MAX_GAP) gap = 0;
+            if (gap <= 0 || (gap > RADIO_MAX_GAP && !reqGap(gap))) gap = 0;
             if (st[k] + du[k] + gap <= now) continue; // 이미 지나간 곡
             JSONArray it = r.optJSONArray(k);
             MediaItem m = it == null ? null : App.get().library.toMediaItem(it.optString(1));
@@ -421,7 +446,7 @@ public class PlaybackService extends MediaSessionService {
         }
         player.setRepeatMode(Player.REPEAT_MODE_OFF);
         long from = Math.max(0, now - air.get(0)[0]);
-        player.setVolume(fadeGain(from, air.get(0)[2])); // 곡 처음부터면 소리 0부터 (틀자마자 크게 나지 않게)
+        player.setVolume(fadeGain(from, air.get(0)[2]) * sleepK); // 곡 뒤 쉼에서 틀면 소리 0 (F-23.20), 수면 타이머 끝이면 줄인 채 (F-24)
         radioLoadedAt = now;
         player.setMediaSources(list, 0, from);
         player.prepare();
@@ -471,8 +496,20 @@ public class PlaybackService extends MediaSessionService {
     static final class Cue { String chime, intro; long chimeAt, introAt; }
 
     /** 쉼 길이 gap(ms)의 끝자리로 읽을 안내와 때를 정한다 (js/radio.js partsOf·cues와 같음). 지금 규칙의 쉼이 아니면 빈 것. end: 앞 곡이 끝나는 시각 */
-    static Cue cue(long end, long gap, String nextTitle, String nextArtist) {
+    static Cue cue(long end, long gap, String nextTitle, String nextArtist) { return cue(end, gap, nextTitle, nextArtist, null); }
+
+    /** story: 다음 곡이 신청곡이면 사연 (F-25.10, 비었으면 "") */
+    static Cue cue(long end, long gap, String nextTitle, String nextArtist, String story) {
         Cue out = new Cue();
+        if (reqGap(gap)) {
+            boolean chime = gap % 10 == 9;
+            if (chime) {
+                Calendar c = Calendar.getInstance(); c.setTimeInMillis(end + RADIO_PAD);
+                out.chime = hourText(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), end); out.chimeAt = end + RADIO_PAD;
+            }
+            out.intro = reqText(end, nextTitle, nextArtist, story); out.introAt = end + RADIO_PAD + (chime ? RADIO_CHIME + RADIO_MID : 0);
+            return out;
+        }
         if (gap <= 0 || gap > RADIO_MAX_GAP) return out;
         int f = (int) (gap % 10);
         boolean chime, intro;
@@ -500,7 +537,7 @@ public class PlaybackService extends MediaSessionService {
             if (ns < now) continue; // 이미 지나간 쉼
             if (end > now + RADIO_LOAD) break;
             Track t = App.get().library.get(n.optString(1));
-            Cue c = cue(end, ns - end, t == null ? null : t.title, t == null ? null : t.artist);
+            Cue c = cue(end, ns - end, t == null ? null : t.title, t == null ? null : t.artist, n.length() > 3 ? n.optString(3, "") : null);
             if (c.chime != null && c.chimeAt >= now) cueAt(gen, ch, c.chimeAt, c.chime, ns + RADIO_SAY_OVER);
             if (c.intro != null && c.introAt >= now) cueAt(gen, ch, c.introAt, c.intro, ns + RADIO_SAY_OVER);
         }
@@ -554,6 +591,45 @@ public class PlaybackService extends MediaSessionService {
     }
 
     /** 다른 기기(PC)의 조작을 재생기에 반영한다. 서버 스레드에서 불려도 재생기 스레드에서 처리한다 */
+    // 수면 타이머 (F-24): 폰이 소리를 낼 때 끝나는 때가 되면 멈춘다. 마지막 SLEEP_FADE 동안 sleepK로 소리를 줄인다
+    private static final long SLEEP_FADE = 10_000;
+    private float sleepK = 1f;
+    private final Runnable sleepTick = new Runnable() {
+        @Override public void run() {
+            NowSync ns = App.get().now;
+            long at = ns.sleepAt();
+            if (at <= 0) { setSleepK(1f); return; }
+            long left = at - System.currentTimeMillis();
+            boolean mine = ns.isOwner(NowSync.PHONE);
+            if (left <= 0) {
+                if (mine) {
+                    if (player != null) player.pause();
+                    setSleepK(1f);
+                    ns.sleepDone(at);
+                    return;
+                }
+                // PC가 소리를 내면 PC가 멈추고 끈다. PC 창이 닫혀 아무도 끄지 않으면 조금 뒤 여기서 끈다
+                if (left < -5000) { ns.sleepDone(at); return; }
+                h.postDelayed(this, 1000);
+                return;
+            }
+            setSleepK(mine && left < SLEEP_FADE ? left / (float) SLEEP_FADE : 1f);
+            h.postDelayed(this, left < SLEEP_FADE + 1500 ? 100 : 1000);
+        }
+    };
+
+    private void setSleepK(float k) {
+        if (Math.abs(k - sleepK) < 0.001f) return;
+        sleepK = k;
+        if (player != null && fadeStart < 0) radioFade();
+    }
+
+    /** 타이머를 맞추거나 껐다 (NowSync.sleep) */
+    static void sleepChanged() {
+        PlaybackService s = self;
+        if (s != null) s.h.post(() -> { s.h.removeCallbacks(s.sleepTick); s.sleepTick.run(); });
+    }
+
     static void remote(JSONObject c) {
         PlaybackService s = self;
         if (s != null) s.h.post(() -> s.applyRemote(c));
@@ -744,19 +820,19 @@ public class PlaybackService extends MediaSessionService {
         fadeStart = SystemClock.elapsedRealtime();
     }
 
-    /** 곡의 pos 지점에서 낼 음량 비율 (js/radio.js fadeGain과 같음): 처음 RADIO_FADE 동안 커지고 마지막 RADIO_FADE 동안 작아진다 */
+    /** 곡의 pos 지점에서 낼 음량 비율 (js/radio.js fadeGain과 같음): 곡 안은 원래 음량, 곡 뒤 쉼은 0. 앞뒤 페이드는 하지 않는다 (F-23.20) */
     static float fadeGain(long pos, long dur) {
         if (dur <= 0) return 1f;
-        float g = Math.min(1f, Math.min(pos / (float) RADIO_FADE, (dur - pos) / (float) RADIO_FADE));
-        return Math.max(0f, g);
+        return pos < dur ? 1f : 0f;
     }
 
-    /** 라디오 곡 앞뒤 페이드 (F-23.20). 곡 뒤 쉼(붙여 둔 무음)은 곡 길이를 넘으니 0. 라디오가 아니면 원래 음량으로 */
+    /** 라디오 곡 뒤 쉼(붙여 둔 무음)은 곡 길이를 넘으니 0, 그 밖엔 원래 음량 (F-23.20). 수면 타이머 끝 10초는 줄인다 (F-24) */
     private void radioFade() {
         if (fadeStart >= 0) return; // 크로스페이드 중 (라디오에선 하지 않는다)
         int i = player.getCurrentMediaItemIndex();
         float g = 1f;
         if (radio() && i >= 0 && i < air.size() && air.get(i).length > 2) g = fadeGain(player.getCurrentPosition(), air.get(i)[2]);
+        g *= sleepK;
         if (Math.abs(player.getVolume() - g) > 0.001f) player.setVolume(g);
     }
 
@@ -866,6 +942,7 @@ public class PlaybackService extends MediaSessionService {
 
     @Override public void onDestroy() {
         self = null;
+        h.removeCallbacks(sleepTick);
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(radioPrefs);
         h.removeCallbacks(tick);
         h.removeCallbacks(xfTick);

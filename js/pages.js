@@ -1296,9 +1296,10 @@ pages.radio = () => {
   // 방송 중인 채널이 위, 방송 시간이 아닌 채널이 아래. 그 안에서는 고른 정렬(채널 번호·방송 시간) 순. 곡이 없어 못 트는 채널은 편성을 읽은 뒤(after) 아래로 옮긴다
   const t = Radio.now(), off = (c) => Radio.onAirFrom(c.hours)(t) > t, how = radioSort();
   const S = C.slice().sort((a, b) => off(a) - off(b) || radioCmp(how, { no: a.no, st: Radio.startHour(a.hours) }, { no: b.no, st: Radio.startHour(b.hours) }));
-  return `<div class="page"><div class="section-head radio-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2><span class="radio-count">채널 ${C.length}개</span>
+  return `<div class="page"><div class="section-head radio-head" style="margin-top:4px"><h2 style="font-size:26px">라디오</h2><span class="radio-count">채널 ${C.length}개 · 방송 중 <span data-air-count>${S.filter((c) => !off(c) && !radioOffNow(c)).length}</span>개</span>
+    ${reqOn() ? `<span class="radio-req-btns"><button class="btn ghost" data-act="radio-req-new"><i class="ic ic-plus"></i>신청하기</button><button class="btn ghost" data-act="radio-req-notice"><i class="ic ic-notice"></i>신청곡 편성</button></span>` : ""}
     <label class="select radio-sort"><select data-act="radio-sort" aria-label="채널 정렬">${[["no", "채널 번호"], ["hours", "방송 시간"]].map(([k, n]) => `<option value="${k}"${k === how ? " selected" : ""}>${n}</option>`).join("")}</select></label></div>
-    <div class="radio-list">${S.map((c) => `<button class="radio-ch${P.radio === c.id ? " on" : ""}${off(c) ? " off" : ""}" data-act="radio-play" data-ch="${esc(c.id)}" data-no="${c.no}" data-st="${Radio.startHour(c.hours)}">
+    <div class="radio-list">${S.map((c) => `<button class="radio-ch${P.radio === c.id ? " on" : ""}${off(c) || radioOffNow(c) ? " off" : ""}" data-act="radio-play" data-ch="${esc(c.id)}" data-no="${c.no}" data-st="${Radio.startHour(c.hours)}">
       ${radioCardInner(c)}</button>`).join("")}</div></div>`;
 };
 // 라디오 탭 정렬 (F-23.4): 채널 번호(기본) 또는 방송 시간(하루 종일 → 방송 시작이 이른 순). 같으면 번호 순. 모든 기기에 같이
@@ -1307,14 +1308,18 @@ const radioCmp = (how, a, b) => (how === "hours" ? a.st - b.st : 0) || a.no - b.
 // 채널 한 줄의 속: 번호판 · 이름 · 장르 · 방송 시간 · 방송 상태. 라디오 탭과 재생 화면 채널 목록이 같이 쓴다
 const radioCardInner = (c) => `${Radio.plate(c)}
       <span class="radio-txt"><b>${esc(c.name)}</b><span class="radio-meta">${esc(Radio.genreText(c))}</span></span>
-      <span class="radio-side"><span class="radio-hours">${Radio.hoursText(c.hours)}</span><span class="radio-live" data-ch-live="${esc(c.id)}">${P.radio === c.id ? "듣는 중" : "ON AIR"}</span></span>`;
+      <span class="radio-side"><span class="radio-hours">${Radio.hoursText(c.hours)}</span><span class="radio-live" data-ch-live="${esc(c.id)}"${radioLiveLast.has(c.id) ? ` title="${esc(radioLiveLast.get(c.id).title)}"` : ""}>${P.radio === c.id ? "듣는 중" : radioLiveLast.has(c.id) ? radioLiveLast.get(c.id).label : "ON AIR"}</span></span>`;
+// 마지막으로 읽은 방송 상태 (방송 중이 아닌 채널만). 목록을 다시 그릴 때(채널을 넘길 때 등) 이것으로 먼저 그려, 편성을 다시 읽는 동안 어두운 채널이 밝아졌다 어두워지며 깜빡이지 않게
+const radioLiveLast = new Map();
+const radioOffNow = (c) => radioLiveLast.has(c.id);
 // 방송 상태 채우기: 편성을 읽어 방송 중이 아니면 「OFF AIR」(방송 시간이 아님)·「곡 없음」(F-23.11). 다 읽으면 done
 function radioLiveFill(done) {
   const each = (id, f) => document.querySelectorAll(`[data-ch-live="${CSS.escape(id)}"]`).forEach(f);
   Radio.channels().forEach((c) => {
     Radio.onAir(c.id).then((id) => {
-      if (id && L.byId.has(id)) return each(c.id, (n) => { n.closest("[data-ch]").classList.remove("off"); n.textContent = P.radio === c.id ? "듣는 중" : "ON AIR"; n.title = ""; });
+      if (id && L.byId.has(id)) return radioLiveLast.delete(c.id), each(c.id, (n) => { n.closest("[data-ch]").classList.remove("off"); n.textContent = P.radio === c.id ? "듣는 중" : "ON AIR"; n.title = ""; });
       const next = Radio.onAirFrom(c.hours)(Radio.now()), wait = next > Radio.now();
+      radioLiveLast.set(c.id, { label: wait ? "OFF AIR" : "곡 없음", title: wait ? `방송 시간이 아니에요 · ${new Date(next).getHours()}시 시작` : "편성할 곡이 없어요" });
       each(c.id, (n) => {
         n.closest("[data-ch]").classList.add("off");
         n.textContent = P.radio === c.id ? "듣는 중" : wait ? "OFF AIR" : "곡 없음"; // 조용한 채널도 들을 수 있다 (F-23.19)
@@ -1333,6 +1338,7 @@ pages.radio.after = () => {
     const how = radioSort(), k = (el) => ({ no: +el.dataset.no, st: +el.dataset.st });
     const cards = [...box.children], want = cards.slice().sort((a, b) => a.classList.contains("off") - b.classList.contains("off") || radioCmp(how, k(a), k(b)));
     if (want.some((c, i) => c !== cards[i])) want.forEach((c) => box.appendChild(c));
+    const n = $("[data-air-count]"); if (n) n.textContent = cards.filter((c) => !c.classList.contains("off")).length; // 편성을 읽어 곡 없는 채널까지 뺀 수
   };
   fill();
   clearInterval(pages.radio._t);

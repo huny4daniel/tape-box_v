@@ -179,6 +179,9 @@ async function boot() {
   P.resume();
   rewindIfStale(); // 지난날 멈춰 둔 테이프면 첫 곡으로
   P.startSync(); // 다른 기기(PC·폰)에서 듣던 곡을 이어 보여 준다
+  // 라디오 신청곡 발표 (F-25.5): 23시가 지나면 다음 날 신청을 편성에 넣는다. 화면이 떠 있는 동안 1분마다 본다 (폰이 신청마다 한 화면에만 맡김)
+  const ann = () => { if (Radio.channels().length) Radio.announce().catch((e) => console.warn("신청곡 발표", e)); };
+  setTimeout(ann, 5000); setInterval(ann, 60000);
   render();
   onState();
   renderPanel();

@@ -36,6 +36,11 @@
     radio: (ch, from, to) => req("GET", `/api/radio?ch=${encodeURIComponent(ch)}&from=${from}&to=${to}`),
     radioExtend: (ch, after, items) => req("POST", "/api/radio/extend", { ch, after, items }),
     radioCut: (ch, from) => req("POST", "/api/radio/cut", { ch, from }),
+    // 신청곡 (F-25): since(YYYY-MM-DD) 이후 방송 날의 신청들, 신청하기, 발표 맡기(claim)·결과
+    radioReqs: (since) => req("GET", `/api/radio/req?since=${encodeURIComponent(since)}`),
+    radioReq: (b) => req("POST", "/api/radio/req", b),
+    radioReqClaim: (rid) => req("POST", "/api/radioreq/claim", { rid }),
+    radioReqDone: (b) => req("POST", "/api/radioreq/done", b),
     radioEdited: (ch) => req("POST", "/api/radio/edited", { ch }), // 채널 설정을 고쳐 지금 곡 뒤 편성을 다시 짰다 (재생 서비스가 다음 곡부터 갈아 넣음)
     hours: () => req("GET", "/api/hours"), // 시간대 컬렉션: { 곡 id: [0시…23시에 들은 횟수] }
     syncFiles: () => req("POST", "/api/sync-files"), // 테이프 저장 폴더에서 밖에서 고친 파일을 반영 → { changed }
@@ -48,6 +53,7 @@
     nowPublish: (b) => req("POST", "/api/now", b),
     nowClaim: (b) => req("POST", "/api/now/claim", b),
     nowCmd: (b) => req("POST", "/api/now/cmd", b),
+    nowSleep: (b) => req("POST", "/api/now/sleep", b), // 수면 타이머 (F-24)
     reportPlay: (id, listenedMs, counted) => req("POST", "/api/plays", { id, listenedMs: Math.round(listenedMs), counted: !!counted }),
     playlists: () => req("GET", "/api/playlists"),
     createPlaylist: (name, items, rule) => req("POST", "/api/playlists", rule ? { name, items: items || [], rule } : { name, items: items || [] }), // rule: 조건 테이프

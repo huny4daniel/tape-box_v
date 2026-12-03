@@ -24,6 +24,7 @@ function trackMenu(id, x, y, ctx) {
     <button data-m="queue" data-id="${esc(id)}"><i class="ic ic-plus"></i>대기열 맨 뒤에 추가</button>
     <button data-m="addpl" data-id="${esc(id)}"><i class="ic ic-stack"></i>테이프에 담기…</button>
     <button data-m="fav" data-id="${esc(id)}"><i class="ic ${t.fav ? "ic-heart-fill" : "ic-heart"}"></i>${t.fav ? "아끼는 곡에서 빼기" : "아끼는 곡으로"}</button>
+    ${reqOn() && Radio.channels().length ? `<button data-m="radio-req" data-id="${esc(id)}"><i class="ic ic-radio"></i>라디오에 신청…</button>` : ""}
     ${ctx && ctx.np && P.queue.length ? `<button data-m="queue-save"><i class="ic ic-stack"></i>지금 재생목록을 테이프로 만들기</button>` : ""}
     ${inPl ? `<button data-m="plremove" data-id="${esc(id)}" data-i="${ctx.i}" class="danger"><i class="ic ic-x"></i>이 테이프에서 빼기</button>` : ""}
     ${ctx && ctx.q != null && ctx.q !== P.index ? `<button data-m="qremove" data-i="${ctx.q}" class="danger"><i class="ic ic-x"></i>대기열에서 빼기</button>` : ""}
@@ -39,6 +40,7 @@ menu.addEventListener("click", (e) => {
     case "next": P.playNext([id]); toast("다음에 재생해요"); break;
     case "queue": P.addToQueue([id]); toast("대기열에 추가했어요"); break;
     case "addpl": addToPlaylistModal([id]); break;
+    case "radio-req": reqModal(id); break; // F-25.2
     case "fav": toggleFav(id); break;
     case "qremove": P.removeAt(+b.dataset.i); break;
     case "plremove": { const p = curPlaylist(); if (p) { const items = p.items.slice(); items.splice(+b.dataset.i, 1); savePlaylist(p, { items }); } break; }
@@ -252,6 +254,89 @@ function artistMenu(name, x, y) {
 const artistIds = (r) => r.tracks.slice().sort(trackCmp(libSort.artistSongs)).map((t) => t.id);
 
 const modal = $("#modal");
+// ───────── 라디오 신청곡 (F-25) ─────────
+// 신청 창: 곡 하나 + 채널 하나 + 사연(비워도 됨, 100자까지). 그 방송 날에 이미 신청한 채널은 「오늘 신청함」으로 고를 수 없다 (F-25.4)
+async function reqModal(id) {
+  const t = L.byId.get(id); if (!t) return;
+  const day = Radio.reqDay(Radio.now()), done = new Set();
+  try { ((await API.radioReqs(day)) || []).forEach((q) => { if (q.day === day) done.add(q.ch); }); }
+  catch (e) { toast("폰에 닿지 않아 신청할 수 없어요"); return; }
+  const when = new Date(Radio.now()).getHours() >= Radio.CUTOFF ? "내일 23시" : "오늘 23시";
+  openModal(`<h3>라디오에 신청</h3>
+    <div class="req-song">${art(t, 100)}<div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
+    <p class="req-label">어느 채널에 신청할까요?</p>
+    <div class="req-chs">${Radio.channels().map((c) => `<button type="button" class="req-ch" data-ch="${esc(c.id)}"${done.has(c.id) ? " disabled" : ""}>${Radio.plate(c)}<b>${esc(c.name)}</b>${done.has(c.id) ? "<small>오늘 신청함</small>" : ""}</button>`).join("")}</div>
+    <p class="req-label">사연 <small>비워도 돼요 · 라디오에서 그대로 읽어 드려요</small></p>
+    <textarea class="field" id="req-story" maxlength="${Radio.STORY_MAX}" rows="3" placeholder="예: 오늘 생일이에요"></textarea>
+    <div class="req-count"><span id="req-n">0</span> / ${Radio.STORY_MAX}</div>
+    <div class="row-btns"><button type="button" class="btn ghost" data-close>취소</button><button type="button" class="btn primary" id="req-send" disabled>신청하기</button></div>`, "req-modal");
+  let ch = null;
+  const send = $("#req-send", modal), story = $("#req-story", modal);
+  $$(".req-ch", modal).forEach((b) => b.addEventListener("click", () => { ch = b.dataset.ch; $$(".req-ch", modal).forEach((x) => x.classList.toggle("on", x === b)); send.disabled = false; }));
+  story.addEventListener("input", () => ($("#req-n", modal).textContent = story.value.length));
+  send.addEventListener("click", async () => {
+    send.disabled = true;
+    try { await Radio.request(ch, id, story.value); closeModal(); toast(`신청했어요. ${when}에 편성을 알려 드려요`); }
+    catch (e) { send.disabled = false; toast(e && e.message === "already" ? "이 채널엔 이미 신청했어요" : "폰에 닿지 않아 신청하지 못했어요"); }
+  });
+}
+// 라디오 탭 「신청하기」 (F-25.3): 곡을 찾아 고르면 신청 창
+function reqFindModal() {
+  openModal(`<h3>신청할 곡 찾기</h3>
+    <div class="search-box"><i class="ic ic-search"></i><input type="search" id="req-q" placeholder="제목·아티스트로 찾기 (초성도)" autocomplete="off" spellcheck="false"></div>
+    <div class="req-found" id="req-found"></div>
+    <div class="row-btns"><button type="button" class="btn ghost" data-close>닫기</button></div>`, "req-modal");
+  const inp = $("#req-q", modal), box = $("#req-found", modal);
+  const draw = () => {
+    if (!box.isConnected) return; // 적자마자 닫았으면
+    const raw = inp.value.trim(), q = U.norm(raw), cho = q && U.isChoQuery(raw);
+    if (!q) { box.innerHTML = `<p class="dimmer req-empty">신청할 곡을 찾아 골라 주세요</p>`; return; }
+    const hit = (t) => { const n = U.norm(t.title + " " + t.artist); return (cho ? U.chosung(n) : n).includes(q); };
+    const T = L.tracks.filter(hit).slice(0, 50);
+    box.innerHTML = T.length ? T.map((t) => `<button type="button" class="req-hit" data-id="${esc(t.id)}">${art(t, 64)}<span><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span></button>`).join("") : `<p class="dimmer req-empty">찾는 곡이 없어요</p>`;
+  };
+  inp.addEventListener("input", U.debounce(draw, 120));
+  draw();
+  box.addEventListener("click", (e) => { const b = e.target.closest("[data-id]"); if (b) reqModal(b.dataset.id); });
+}
+// 신청곡 편성 공지 (F-25.5·6): 발표된(전날 23시가 지난) 방송 날마다 한 장, 라디오 채널 홈페이지 공지사항처럼.
+// i: 최근 것부터 몇 번째 공지. 아래에서 이전·다음 공지로 넘긴다. 발표 전 신청(대기 중)은 보이지 않는다
+async function reqNoticeModal(i) {
+  let Q;
+  try { await Radio.announce(); Q = (await API.radioReqs(Radio.dayKey(Radio.now() - 31 * Radio.DAY))) || []; }
+  catch (e) { toast("폰에 닿지 않아 열 수 없어요"); return; }
+  const t = Radio.now(), A = Q.filter((q) => (q.state === "ok" || q.state === "fail") && Radio.announceAt(q.day) <= t);
+  const days = [...new Set(A.map((q) => q.day))].sort().reverse();
+  if (!days.length) {
+    openModal(`<div class="notice"><div class="notice-head"><h3>신청곡 편성</h3></div>
+      <div class="notice-body"><p>아직 발표된 공지가 없어요.</p><p class="dimmer">신청한 곡은 신청한 날 23시에 다음 날 편성을 알려 드려요.</p></div>
+      <div class="row-btns"><button type="button" class="btn primary" data-close>닫기</button></div></div>`, "req-notice");
+    return;
+  }
+  const k = Math.max(0, Math.min(days.length - 1, i || 0)), day = days[k], D = A.filter((q) => q.day === day);
+  const p2 = (n) => String(n).padStart(2, "0"), md = (key) => { const [, m, d] = key.split("-").map(Number); return `${m}월 ${d}일`; };
+  const at = new Date(Radio.announceAt(day)), posted = `${at.getFullYear()}.${p2(at.getMonth() + 1)}.${p2(at.getDate())} 23:00`;
+  const hm = (ms) => { const d = new Date(ms); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+  const song = (q) => { const tr = L.byId.get(q.song); return tr ? `${esc(tr.title)} - ${esc(tr.artist)}` : "지워진 곡"; };
+  const chOf = (id) => Radio.channel(id), chName = (id) => { const c = chOf(id); return c ? `CH ${c.no} ${esc(c.name)}` : "지워진 채널"; };
+  const noOf = (id) => { const c = chOf(id); return c ? c.no : 1e9; };
+  const ok = D.filter((q) => q.state === "ok").sort((a, b) => noOf(a.ch) - noOf(b.ch) || a.start - b.start), fail = D.filter((q) => q.state === "fail");
+  const chs = [...new Set(ok.map((q) => q.ch))];
+  openModal(`<div class="notice">
+    <div class="notice-head"><span class="notice-tag">공지</span><h3>${md(day)} 신청곡 편성 안내</h3><small>라디오 편성팀 · ${posted}</small></div>
+    <div class="notice-body">
+      <p>신청해 주신 곡의 편성을 알려 드립니다.</p>
+      ${chs.map((c) => `<div class="notice-ch"><b>■ ${chName(c)}</b>${ok.filter((q) => q.ch === c).map((q) => `<p><span class="notice-time">${hm(q.start)}</span>${song(q)}</p>`).join("")}</div>`).join("")}
+      ${fail.length ? `<div class="notice-ch notice-fail"><b>※ 편성되지 못한 곡</b>${fail.map((q) => `<p>${song(q)} (${chName(q.ch)})<br><span>→ ${esc(q.reason || "")}</span></p>`).join("")}</div>` : ""}
+    </div>
+    <div class="notice-foot">
+      ${k + 1 < days.length ? `<button type="button" class="notice-nav" data-notice="${k + 1}">◂ ${md(days[k + 1])} 공지</button>` : "<span></span>"}
+      ${k > 0 ? `<button type="button" class="notice-nav" data-notice="${k - 1}">${md(days[k - 1])} 공지 ▸</button>` : "<span></span>"}
+    </div>
+    <div class="row-btns"><button type="button" class="btn primary" data-close>닫기</button></div></div>`, "req-notice");
+  $$("[data-notice]", modal).forEach((b) => b.addEventListener("click", () => reqNoticeModal(+b.dataset.notice)));
+}
+
 function openModal(html, cls) {
   modalOnClose = null; // 앞 창의 닫힘 처리가 새 창에 남지 않게
   modal.innerHTML = `<div class="modal-box${cls ? " " + cls : ""}">${html}</div>`; modal.hidden = false;

@@ -93,4 +93,23 @@ public class NowSyncTest {
         assertEquals("최근 것만 남긴다", 30, s.getJSONArray("dataLog").length());
         assertEquals(41, s.getJSONArray("dataLog").getJSONArray(29).getLong(0));
     }
+
+    // 수면 타이머 (F-24.4): 어느 화면에서 맞추든 폰이 끝나는 때를 갖고, 모든 화면에 남은 시간으로 알린다 (시계가 다른 PC도 맞게)
+    @Test public void f24_4_sleepSharedAsTimeLeft() throws Exception {
+        NowSync n = new NowSync();
+        assertEquals(-1, n.snapshot().getLong("sleepLeft"));
+        long v0 = n.snapshot().getLong("ver");
+        n.sleep(30 * 60_000);
+        JSONObject s = n.snapshot();
+        assertTrue("기다리던 화면이 바로 알게 ver가 오름", s.getLong("ver") > v0);
+        long left = s.getLong("sleepLeft");
+        assertTrue(left > 30 * 60_000 - 2000 && left <= 30 * 60_000);
+        long at = n.sleepAt();
+        n.sleepDone(at - 1); // 그사이 새로 맞춘 것이면 끄지 않는다
+        assertTrue(n.snapshot().getLong("sleepLeft") > 0);
+        n.sleepDone(at);
+        assertEquals(-1, n.snapshot().getLong("sleepLeft"));
+        n.sleep(60_000); n.sleep(0); // 끄기
+        assertEquals(-1, n.snapshot().getLong("sleepLeft"));
+    }
 }

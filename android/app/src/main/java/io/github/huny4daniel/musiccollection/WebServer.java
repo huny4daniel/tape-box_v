@@ -243,10 +243,12 @@ public class WebServer extends NanoHTTPD {
                 if (arg == null) app.now.publish(dev, b);
                 else if (arg.equals("claim")) app.now.claim(dev, b);
                 else if (arg.equals("cmd")) app.now.command(dev, b);
+                else if (arg.equals("sleep")) app.now.sleep(b.optLong("ms", 0)); // 수면 타이머 (F-24)
                 else break;
                 return json(Response.Status.OK, app.now.snapshot().toString());
             }
             case "radio": { // 라디오 편성표 (F-23, ADR-0009). 짜는 것은 화면이 하고 여기서는 저장·읽기만
+                if ("req".equals(arg) && m == Method.GET) return json(Response.Status.OK, app.db.radioReqs(first(s, "since")).toString()); // 신청곡 (F-25)
                 if (arg == null && m == Method.GET) {
                     String ch = first(s, "ch");
                     if (ch == null) return json(Response.Status.BAD_REQUEST, "{\"error\":\"no ch\"}");
@@ -265,6 +267,22 @@ public class WebServer extends NanoHTTPD {
                 }
                 if (arg.equals("cut")) { app.db.radioCut(ch, b.getLong("from")); return ok(); }
                 if (arg.equals("edited")) { PlaybackService.radioEdited(ch); return ok(); } // 채널 설정을 고쳐 다시 짰다 (F-23.5)
+                if (arg.equals("req")) { // 신청하기 (F-25.2·3). 같은 채널·방송 날에 이미 있으면 받지 않는다 (F-25.4)
+                    long rid = app.db.radioReqAdd(ch, b.getString("day"), b.getString("song"), b.optString("story", ""));
+                    if (rid < 0) return json(Response.Status.CONFLICT, "{\"error\":\"already\"}");
+                    return json(Response.Status.OK, new JSONObject().put("ok", true).put("rid", rid).toString());
+                }
+                break;
+            }
+            case "radioreq": { // 신청곡 발표 맡기·결과 (F-25). 채널 없이 rid로
+                if (m != Method.POST) break;
+                JSONObject b = body(s);
+                long rid = b.getLong("rid");
+                if ("claim".equals(arg)) return json(Response.Status.OK, new JSONObject().put("ok", app.db.radioReqClaim(rid)).toString());
+                if ("done".equals(arg)) {
+                    app.db.radioReqDone(rid, b.getString("state"), b.has("start") ? b.getLong("start") : null, b.optString("reason", null));
+                    return ok();
+                }
                 break;
             }
             case "history": // 히스토리 상자: 달마다 가장 많이 들은 30곡

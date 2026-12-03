@@ -16,6 +16,8 @@
   const tracks = [];
   const prefs = {}; // 폰 DB의 화면 상태 (/api/prefs)
   const air = {}; // 라디오 편성표 (/api/radio)
+  const reqs = []; let reqSeq = 0; // 라디오 신청곡 (/api/radio/req, F-25)
+  window.__reqs = reqs;
   const now = Date.now();
   const start = new Date(2015, 2, 3).getTime();
   let albumNo = 0;
@@ -97,7 +99,15 @@
     // 시간대 컬렉션: 앞쪽 40곡을 시각마다 고루 (곡마다 다른 시각에 몰리게)
     hours: () => ok(Object.fromEntries(tracks.slice(0, 40).map((t, i) => [t.id, Array.from({ length: 24 }, (_, h) => ((h + i) % 6 === 0 ? 1 + (i % 3) : 0))]))),
     // 라디오 편성표 (폰 DB radio_air와 같은 규칙: 내가 본 끝에서만 이어 붙는다)
-    radio: (ch, from, to) => { const A = air[ch] || []; return ok({ end: A.length ? A[A.length - 1][0] + A[A.length - 1][2] : 0, items: A.filter(([s, , d]) => s + d > from && s < to), now: Date.now() }); },
+    // 신청곡 자리에는 사연을 네 번째 칸으로 (폰 Db.radioRange와 같게, F-25)
+    radio: (ch, from, to) => { const A = air[ch] || [], rq = (x) => reqs.find((q) => q.ch === ch && q.state === "ok" && q.start === x[0] && q.song === x[1]); return ok({ end: A.length ? A[A.length - 1][0] + A[A.length - 1][2] : 0, items: A.filter(([s, , d]) => s + d > from && s < to).map((x) => (rq(x) ? x.slice(0, 3).concat([rq(x).story || ""]) : x)), now: Date.now() }); },
+    // 라디오 신청곡 (F-25): 채널·방송 날마다 하나, 발표는 한 화면만 맡는다 (폰 Db.radioReq*와 같게)
+    radioReqs: (since) => ok(reqs.filter((q) => q.day >= since).map((q) => Object.assign({}, q))),
+    radioReq: (b) => { if (reqs.some((q) => q.ch === b.ch && q.day === b.day)) return Promise.reject(new Error("already")); reqs.push({ rid: ++reqSeq, ch: b.ch, day: b.day, song: b.song, story: String(b.story || "").slice(0, 100), at: Date.now(), state: "wait" }); return ok({ ok: true, rid: reqSeq }); },
+    radioReqClaim: (rid) => { const q = reqs.find((x) => x.rid === rid); const can = !!q && q.state === "wait"; if (can) q.state = "doing"; return ok({ ok: can }); },
+    radioReqDone: (b) => { const q = reqs.find((x) => x.rid === b.rid); if (q && q.state === "doing") { q.state = b.state; if (b.start != null) q.start = b.start; else delete q.start; if (b.reason) q.reason = b.reason; } return ok({}); },
+    // 수면 타이머 (F-24): 남은 시간만 알려 준다
+    nowSleep: (b) => { window.__sleep = b; return ok({ ver: -1 }); },
     radioExtend: (ch, after, items) => { const A = air[ch] || (air[ch] = []), end = A.length ? A[A.length - 1][0] + A[A.length - 1][2] : 0; if (end !== after) return ok({ ok: false, end }); A.push(...items); return ok({ ok: true }); },
     radioCut: (ch, from) => { air[ch] = (air[ch] || []).filter(([s]) => s < from); return ok({ ok: true }); },
     radioEdited: (ch) => { (window.__radioEdited = window.__radioEdited || []).push(ch); return ok({ ok: true }); },

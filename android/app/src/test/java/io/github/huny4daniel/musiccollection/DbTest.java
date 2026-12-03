@@ -188,4 +188,44 @@ public class DbTest {
         assertEquals(100, db.radioEnd("c1"));
         assertEquals(1, db.radioRange("c1", 0, 1000).length());
     }
+
+    // 라디오 신청곡 (F-25)
+    @Test public void f25_4_oneRequestPerChannelPerDay() throws Exception {
+        assertTrue(db.radioReqAdd("c1", "2026-12-05", "t0", "생일") > 0);
+        assertTrue("같은 채널·같은 방송 날에 또 받음", db.radioReqAdd("c1", "2026-12-05", "t1", "") < 0);
+        assertTrue("다른 채널은 받아야 함", db.radioReqAdd("c2", "2026-12-05", "t1", "") > 0);
+        assertTrue("다른 방송 날은 받아야 함", db.radioReqAdd("c1", "2026-12-06", "t1", "") > 0);
+        JSONArray q = db.radioReqs("2026-12-05");
+        assertEquals(3, q.length());
+        assertEquals("wait", q.getJSONObject(0).getString("state"));
+        assertEquals("생일", q.getJSONObject(0).getString("story"));
+        assertEquals(1, db.radioReqs("2026-12-06").length());
+    }
+
+    @Test public void f25_5_claimOnceThenDone() throws Exception {
+        long rid = db.radioReqAdd("c1", "2026-12-05", "t1", "가".repeat(150));
+        assertEquals("사연은 100자까지", 100, db.radioReqs("").getJSONObject(0).getString("story").length());
+        assertTrue(db.radioReqClaim(rid));
+        assertFalse("두 화면이 같은 신청을 맡음", db.radioReqClaim(rid));
+        db.radioExtend("c1", 0, air(1000, 180_000, 200_000, 180_000));
+        db.radioReqDone(rid, "ok", 200_000L, null);
+        JSONObject o = db.radioReqs("").getJSONObject(0);
+        assertEquals("ok", o.getString("state"));
+        assertEquals(200_000, o.getLong("start"));
+        // 편성을 읽으면 신청곡 자리에 사연이 함께 온다 (폰·PC가 같은 안내를 읽게)
+        JSONArray r = db.radioRange("c1", 0, 1_000_000);
+        assertEquals(3, r.getJSONArray(0).length());
+        assertEquals(4, r.getJSONArray(1).length());
+        assertEquals("가".repeat(100), r.getJSONArray(1).getString(3));
+    }
+
+    @Test public void f25_9_failKeepsReason() throws Exception {
+        long rid = db.radioReqAdd("c1", "2026-12-05", "t1", "");
+        db.radioReqClaim(rid);
+        db.radioReqDone(rid, "fail", null, "채널 성격과 맞지 않는 곡이에요");
+        JSONObject o = db.radioReqs("").getJSONObject(0);
+        assertEquals("fail", o.getString("state"));
+        assertEquals("채널 성격과 맞지 않는 곡이에요", o.getString("reason"));
+        assertFalse(o.has("start"));
+    }
 }

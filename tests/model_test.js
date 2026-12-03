@@ -754,13 +754,12 @@ test("F-23.14 곡 소개: 곡 -2초- 소개(읽는 시간만큼) -2초- 곡, 둘
   assert.equal(more[0][0], items[1][0]);
 });
 
-test("F-23.20 라디오 곡 앞뒤 10초 페이드: 처음엔 0에서 커지고 끝 10초는 작아진다", () => {
+test("F-23.20 라디오 곡 앞뒤 페이드 없음: 곡 안은 원래 음량, 곡 뒤 쉼은 0", () => {
   const R = radioOf(), d = 200000;
-  assert.equal(R.fadeGain(0, d), 0);
-  assert.equal(R.fadeGain(5000, d), 0.5);
-  assert.equal(R.fadeGain(10000, d), 1);
+  assert.equal(R.fadeGain(0, d), 1);
+  assert.equal(R.fadeGain(5000, d), 1);
   assert.equal(R.fadeGain(100000, d), 1);
-  assert.equal(R.fadeGain(d - 5000, d), 0.5);
+  assert.equal(R.fadeGain(d - 1000, d), 1);
   assert.equal(R.fadeGain(d, d), 0);
   assert.equal(R.fadeGain(d + 1000, d), 0); // 곡 뒤 쉼
   assert.equal(R.fadeGain(1000, 0), 1); // 길이를 모르면 그대로
@@ -841,4 +840,77 @@ test("F-23.4 방송 시간 순 정렬의 열쇠: 하루 종일이 먼저, 그다
   assert.equal(R.startHour({ from: 21, to: 2 }), 21); // 자정을 넘는 방송
   assert.equal(R.startHour({ parts: ["dawn", "night"] }), 21); // 밤(21~23)과 새벽(0~5)이 이어져 21시에 시작
   assert.equal(R.startHour({ from: 9, to: 9 }), -1); // 잘못 적힌 것은 하루 종일로
+});
+
+// ───── 라디오 신청곡 (F-25) ─────
+test("F-25.5 F-25.7 신청한 때로 방송 날을 정한다: 23시 전이면 다음 날, 23시부터는 모레. 발표는 방송 전날 23시", () => {
+  const R = radioOf();
+  assert.equal(R.reqDay(+new Date(2026, 11, 4, 15, 0)), "2026-12-05");
+  assert.equal(R.reqDay(+new Date(2026, 11, 4, 22, 59)), "2026-12-05");
+  assert.equal(R.reqDay(+new Date(2026, 11, 4, 23, 30)), "2026-12-06");
+  assert.equal(R.reqDay(+new Date(2026, 11, 31, 10, 0)), "2027-01-01"); // 해 넘김
+  assert.equal(R.announceAt("2026-12-05"), +new Date(2026, 11, 4, 23, 0));
+  assert.equal(R.dayStart("2026-12-05"), +new Date(2026, 11, 5));
+  assert.equal(R.dayStart("2026-12-05", 1), +new Date(2026, 11, 6));
+});
+
+// 하루치 편성 흉내: 3분 곡을 2초 쉼으로 잇는다 (첫 곡은 방송 시작이라 앞 쉼이 없다)
+const reqDayItems = (from, n, ids) => { const out = []; let t = from; for (let k = 0; k < n; k++) { out.push([t, ids ? ids[k % ids.length] : "s" + k, 180000]); t += 180000 + 2000; } return out; };
+
+test("F-25.8 신청곡이 이미 그날 편성에 있으면 새로 넣지 않고 그 자리를 쓴다", () => {
+  const R = radioOf(), d0 = +new Date(2026, 11, 5), I = reqDayItems(d0, 30);
+  const C = () => I.map((x) => ({ id: x[1], d: x[2], a: [] }));
+  eq(R.placeReq(I, "s12", C, d0, d0 + DAY, () => 0.1), { k: 12, keep: true });
+  // 그날 밖(전날)에 있는 것은 셈하지 않는다
+  const J = [[d0 - 600000, "x", 180000]].concat(I);
+  const p = JSON.parse(JSON.stringify(R.placeReq(J, "x", () => [{ id: "x", d: 1, a: [] }], d0, d0 + DAY, () => 0)));
+  assert.ok(!p.keep && p.k > 1);
+});
+
+test("F-25.9 채널 조건에 맞지 않는 곡은 편성하지 않고 사유를 남긴다", () => {
+  const R = radioOf(), d0 = +new Date(2026, 11, 5), I = reqDayItems(d0, 30);
+  eq(R.placeReq(I, "new", () => [{ id: "s1", d: 1, a: [] }], d0, d0 + DAY, () => 0.5), { reason: "cond" });
+  assert.equal(R.REQ_REASON.cond, "채널 성격과 맞지 않는 곡이에요");
+  eq(R.placeReq([], "new", () => [{ id: "new", d: 1, a: [] }], d0, d0 + DAY, () => 0.5), { reason: "late" }); // 그날 편성할 자리가 없다
+});
+
+test("F-25.5 신청곡 자리는 그날 방송 안, 조건에 맞는 시각의 곡 중 무작위 (방송 첫 곡 자리는 안내 자리가 없어 빼고)", () => {
+  const R = radioOf(), d0 = +new Date(2026, 11, 5), I = reqDayItems(d0, 30);
+  const C = () => [{ id: "new", d: 1, a: [] }];
+  const seen = new Set();
+  for (let i = 0; i < 30; i++) { const p = R.placeReq(I, "new", C, d0, d0 + DAY, () => i / 30); assert.ok(p.k >= 1 && p.k < 30 && !p.keep); seen.add(p.k); }
+  assert.ok(!seen.has(0));
+  assert.ok(seen.size > 20);
+  // 조건이 시각마다 다르면(시간대별 조건) 맞는 시각만
+  const half = I[15][0], Ch = (t) => (t >= half ? [{ id: "new", d: 1, a: [] }] : []);
+  for (let i = 0; i < 10; i++) assert.ok(R.placeReq(I, "new", Ch, d0, d0 + DAY, () => i / 10).k >= 15);
+});
+
+test("F-25.10 신청곡 안내: 「청취자 분께서 신청하신 곡입니다.」 → 사연 → 「가수의 ‧ 곡」 또는 「가수가 부릅니다. ‧ 곡」", () => {
+  const R = radioOf(), x = { title: "스물셋 (Live)", artist: "아이유 (IU)" };
+  assert.equal(R.reqText(2000, x, "오늘 생일이에요"), "청취자 분께서 신청하신 곡입니다.|오늘 생일이에요|아이유의|스물셋");
+  assert.equal(R.reqText(1000, x, "오늘 생일이에요"), "청취자 분께서 신청하신 곡입니다.|오늘 생일이에요|아이유가 부릅니다.|스물셋");
+  assert.equal(R.reqText(2000, x, ""), "청취자 분께서 신청하신 곡입니다.|아이유의|스물셋"); // 사연 없음
+  assert.equal(R.reqText(2000, { title: "널", artist: "" }, "a|b"), "청취자 분께서 신청하신 곡입니다.|a b|널"); // 사연의 「|」는 쉼 표시와 겹치지 않게
+});
+
+test("F-25.10 신청곡 안내 쉼: 곡 소개를 꺼 둔 채널이어도 안내 자리가 있고, 사연이 길어도 쉼으로 읽힌다", () => {
+  const R = radioOf(), t0 = +new Date(2026, 11, 5, 10, 10), d = 180000;
+  const say = R.reqText(t0 + d, { title: "스물셋", artist: "아이유" }, "가".repeat(100));
+  const rp = R.restParts(t0, d, { intro: false, chime: false }, t0, say, true);
+  assert.equal(rp.rest % 10, 7);
+  assert.ok(rp.rest > R.REST_MAX); // 곡 소개 쉼보다 길다
+  const P = R.partsOf(rp.rest);
+  assert.ok(P && P.req && P.introAt === R.PAD && !P.chimeAt);
+  const items = [[t0, "a", d], [t0 + d + rp.rest, "b", d, "가".repeat(100)]];
+  assert.equal(R.gapAfter(items, 0), rp.rest);
+  const q = R.cues(items, 0, () => ({ title: "스물셋", artist: "아이유" }));
+  assert.equal(q.intro.length, 1);
+  assert.ok(q.intro[0].startsWith("청취자 분께서 신청하신 곡입니다.|" + "가".repeat(100)));
+  assert.equal(R.at(items, t0 + d + rp.rest - 1), 0); // 긴 쉼 동안도 앞 곡 자리
+  // 시각 알림과 함께면 끝자리 9. 예전 규칙의 표시(2·3)는 신청곡으로 읽지 않는다
+  assert.equal(R.partsOf(2000 + 20000 + 2000 + 3), null);
+  const rc = R.restParts(+new Date(2026, 11, 5, 10, 57), d, { chime: true }, +new Date(2026, 11, 5, 10, 57), say, true);
+  assert.equal(rc.rest % 10, 9);
+  assert.ok(R.partsOf(rc.rest).chimeAt === R.PAD);
 });

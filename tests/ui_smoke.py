@@ -547,7 +547,7 @@ def main():
               return r;
             }""")
             check("F-23.5 채널 번호: 비우면 다음 번호, 겹치면 막기, 탭에 번호", rn["nos"] == ["1:하나", "5:다섯", "6:여섯"] and rn["dupBlocked"] and rn["tabNo"] == ["CH 1", "CH 6", "CH 5"], str(rn))
-            check("F-23.4 라디오 탭: 앨범아트 대신 번호판, 장르·방송 시간", rn["tabArt"] == 0 and len(rn["tabMeta"]) == 3 and all(":00 ~ " in m and " · " in m for m in rn["tabMeta"]) and rn["tabMeta"][0].endswith("00:00 ~ 24:00") and not rn["tabMeta"][2].endswith("00:00 ~ 24:00") and rn["tabOff"] == "OFF AIR" and rn["tabCount"] == "채널 3개" and rn["tabOrder"] == "1,6,5", str([rn.get("tabMeta"), rn.get("tabOff")]))
+            check("F-23.4 라디오 탭: 앨범아트 대신 번호판, 장르·방송 시간, 채널 수·방송 중 채널 수", rn["tabArt"] == 0 and len(rn["tabMeta"]) == 3 and all(":00 ~ " in m and " · " in m for m in rn["tabMeta"]) and rn["tabMeta"][0].endswith("00:00 ~ 24:00") and not rn["tabMeta"][2].endswith("00:00 ~ 24:00") and rn["tabOff"] == "OFF AIR" and rn["tabCount"] == "채널 3개 · 방송 중 2개" and rn["tabOrder"] == "1,6,5", str([rn.get("tabMeta"), rn.get("tabOff"), rn.get("tabCount"), rn.get("tabOrder")]))
             check("F-23.22 조용한 채널의 잡음: 기본 지지직 끊김 되풀이, 끄면 그침, 고르면 바뀜, 방송 중인 채널로 가면 그침", rn["noise"]["on"] and rn["noise"]["off"] and rn["noise"]["a"] and rn["noise"]["stop"], str(rn["noise"]))
             check("F-23.22 조용한 채널로 넘기면 잡음이 잠깐 끊겼다가 다시 들린다", rn["noise"].get("hop"), str(rn["noise"]))
             check("F-23.3 재생바 채널 이름 옆 ON AIR·OFF AIR", rn["noise"]["bar"] == "OFF AIR" and rn["noise"]["barOn"] == "ON AIR", str(rn["noise"]))
@@ -1273,6 +1273,103 @@ def main():
             }""")
             check("F-14.4 끊기면 5초 안에 멈추고 덮개로 막음 (재생·미니 조작도 막힘)", link["was"] and link["lostMs"] < 5500 and link["stopped"] and link["covered"] and link["blocked"] and link["miniOff"], str(link))
             check("F-14.5 다시 닿으면 5초 안에 덮개를 거두고 끊긴 자리부터 이어 재생", link["gone"] and link["backMs"] < 5000 and link["back"] and link["resumed"] and link["same"] and link["posKept"], str(link))
+            # F-24 수면 타이머: 재생 화면 시계 단추 → 막대로 고르고 맞추기 → 남은 시간, 끄기, 시간이 되면 멈춤
+            sl = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {}, fp = document.querySelector("#fullplayer");
+              P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); await wait(400); openFull(); await wait(400);
+              const btn = () => fp.querySelector(".np-sleep"), more = fp.querySelector('.np-top [data-act="more"]');
+              r.place = !!btn() && !!more && btn().getBoundingClientRect().right <= more.getBoundingClientRect().left + 1;
+              btn().click(); await wait(200);
+              const rg = document.querySelector("#sleep-range"); rg.value = "30"; rg.dispatchEvent(new Event("input"));
+              r.label = document.querySelector("#sleep-min").textContent;
+              document.querySelector("[data-sleep-set]").click(); await wait(1300);
+              r.sent = window.__sleep && window.__sleep.ms;
+              r.on = btn().classList.contains("on");
+              r.left = btn().querySelector("[data-sleep-left]").textContent;
+              btn().click(); await wait(200);
+              r.offBtn = !!document.querySelector("[data-sleep-off]");
+              document.querySelector("[data-sleep-off]").click(); await wait(1200);
+              r.offSent = window.__sleep && window.__sleep.ms;
+              r.offed = !btn().classList.contains("on") && !btn().querySelector("[data-sleep-left]").textContent;
+              // 시간이 되면: 끝 10초는 소리를 줄이고, 0이 되면 멈춘 뒤 음량은 원래대로
+              P._sleepFrom(9000); await wait(400);
+              r.fading = P.local.sleepK < 1 && P.local.sleepK > 0.8;
+              P._sleepFrom(300); await wait(800);
+              r.stopped = !P.local._want && P.sleepLeft === 0 && P.local.sleepK === 1 && window.__sleep.ms === 0;
+              closeFull();
+              return r;
+            }""")
+            check("F-24.1 시계 단추(더 보기 왼쪽)로 30분 맞추면 강조 색과 남은 시간", sl["place"] and sl["label"] == "30분 뒤 멈춤" and sl["sent"] == 1800000 and sl["on"] and sl["left"] in ("30:00", "29:59", "29:58"), str(sl))
+            check("F-24.3 「타이머 끄기」로 끄면 원래 모습, 곡은 계속", sl["offBtn"] and sl["offSent"] == 0 and sl["offed"], str(sl))
+            check("F-24.2 끝 10초는 소리를 줄이다 0이 되면 멈추고 타이머를 끔 (음량은 원래대로)", sl["fading"] and sl["stopped"], str(sl))
+            # F-25 라디오 신청곡
+            rq = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
+              const menuHas = () => { trackMenu(L.tracks[0].id, 10, 10); const h = !!document.querySelector('#menu [data-m="radio-req"]'); closeMenu(); return h; };
+              const g = [...new Set(L.tracks.map((t) => t.genre).filter(Boolean))];
+              const a = Radio.create("신청 하나", {}, null), b = Radio.create("신청 둘", { genres: [g[0]] }, null);
+              location.hash = "#/radio"; await wait(500);
+              r.offMenu = !menuHas(); r.offBtns = !document.querySelector('[data-act="radio-req-new"]') && !document.querySelector('[data-act="radio-req-notice"]');
+              location.hash = "#/settings"; await wait(400);
+              document.querySelector('[data-act="radio-req-on"]').click(); await wait(300);
+              r.on = Prefs.get("radioReq") === true;
+              location.hash = "#/radio"; await wait(500);
+              r.onMenu = menuHas(); r.onBtns = !!document.querySelector('[data-act="radio-req-new"]') && !!document.querySelector('[data-act="radio-req-notice"]');
+              // 곡 메뉴에서 신청 (F-25.2): 채널 고르기 + 사연
+              const s1 = L.tracks[0].id;
+              trackMenu(s1, 10, 10); document.querySelector('#menu [data-m="radio-req"]').click(); await wait(300);
+              document.querySelector(`.req-ch[data-ch="${a}"]`).click();
+              const ta = document.querySelector("#req-story"); ta.value = "오늘 생일이에요"; ta.dispatchEvent(new Event("input"));
+              document.querySelector("#req-send").click(); await wait(400);
+              const day = Radio.reqDay(Radio.now());
+              r.sent = window.__reqs.some((q) => q.ch === a && q.song === s1 && q.day === day && q.story === "오늘 생일이에요" && q.state === "wait");
+              r.toast = document.querySelector("#toast").textContent;
+              // 라디오 탭 「신청하기」 → 곡 찾기 → 같은 채널은 「오늘 신청함」 (F-25.3·4)
+              document.querySelector('[data-act="radio-req-new"]').click(); await wait(200);
+              const q = document.querySelector("#req-q"); q.value = L.tracks[1].title; q.dispatchEvent(new Event("input")); await wait(400);
+              document.querySelector(`.req-hit[data-id="${L.tracks[1].id}"]`).click(); await wait(400);
+              const ca = document.querySelector(`.req-ch[data-ch="${a}"]`), cb = document.querySelector(`.req-ch[data-ch="${b}"]`);
+              r.blocked = ca.disabled && ca.textContent.includes("오늘 신청함") && !cb.disabled;
+              closeModal();
+              // 발표 전에는 공지에 보이지 않는다 (F-25.6)
+              await Radio.announce();
+              r.waiting = window.__reqs.find((x) => x.ch === a).state === "wait" || new Date(Radio.now()).getHours() >= Radio.CUTOFF;
+              document.querySelector('[data-act="radio-req-notice"]').click(); await wait(500);
+              r.hidden = !document.querySelector(".req-notice .notice-ch");
+              closeModal();
+              // 발표: 오늘 방송 날로 들어온 신청을 흉내 내어 편성에 넣는다 (F-25.5·8·9·10)
+              const today = Radio.dayKey(Radio.now());
+              await Radio.ensure(a);
+              const t = Radio.now(), air0 = (await API.radio(a, t, t + Radio.DAY)).items;
+              const end = Radio.dayStart(today, 1), later = air0.filter((x) => x[0] > t + 10 * 60000 && x[0] < end);
+              const keepId = later.length > 3 ? later[3][1] : null; // 오늘 편성에 이미 있는 곡 (F-25.8)
+              const other = L.tracks.find((x) => x.genre !== g[0] && !air0.some((y) => y[1] === x.id)); // 「신청 둘」 조건(장르)에 맞지 않는 곡 (F-25.9)
+              window.__reqs.length = 0;
+              if (keepId) window.__reqs.push({ rid: 101, ch: a, day: today, song: keepId, story: "그대로", at: Date.now(), state: "wait" });
+              window.__reqs.push({ rid: 102, ch: b, day: today, song: other.id, story: "", at: Date.now(), state: "wait" });
+              await Radio.announce();
+              const air1 = (await API.radio(a, t, t + Radio.DAY)).items;
+              const R1 = window.__reqs.find((x) => x.rid === 101), R2 = window.__reqs.find((x) => x.rid === 102);
+              r.keep = !keepId || (R1.state === "ok" && air1.filter((x) => x[1] === keepId && x[0] > t + 5 * 60000 && x[0] < end).length === 1 && air1.some((x) => x[0] === R1.start && x[1] === keepId && x[3] === "그대로"));
+              r.fail = R2.state === "fail" && R2.reason === "채널 성격과 맞지 않는 곡이에요" && !("start" in R2);
+              // 신청곡 앞 쉼에서 읽을 안내 (곡 소개를 꺼 둔 채널이어도)
+              if (keepId) { const k = air1.findIndex((x) => x[0] === R1.start); const c = Radio.cues(air1, k - 1, Radio.info); r.say = c.intro[0] || ""; }
+              // 공지 한 장 (F-25.5)
+              document.querySelector('[data-act="radio-req-notice"]').click(); await wait(600);
+              const nb = document.querySelector(".req-notice");
+              r.notice = !!nb && nb.textContent.includes("신청곡 편성 안내") && nb.textContent.includes("라디오 편성팀") && nb.textContent.includes("편성되지 못한 곡") && nb.textContent.includes("채널 성격과 맞지 않는 곡이에요") && (!keepId || nb.textContent.includes("신청 하나"));
+              closeModal();
+              Prefs.set({ radioCh: null, radioReq: null }); location.hash = "#/"; await wait(200);
+              return r;
+            }""")
+            check("F-25.1 신청곡은 기본 꺼짐, 설정에서 켜면 곡 메뉴·라디오 탭에 보임", rq["offMenu"] and rq["offBtns"] and rq["on"] and rq["onMenu"] and rq["onBtns"], str(rq))
+            check("F-25.2 곡 메뉴에서 채널·사연을 골라 신청", rq["sent"] and "23시에 편성을 알려 드려요" in rq["toast"], str(rq))
+            check("F-25.3 F-25.4 라디오 탭 「신청하기」로 곡을 찾아 신청, 그날 신청한 채널은 고를 수 없음", rq["blocked"], str(rq))
+            check("F-25.6 발표 전 신청은 공지에 보이지 않음", rq["waiting"] and rq["hidden"], str(rq))
+            check("F-25.8 이미 편성에 있던 곡은 그 자리에 한 번만", rq["keep"], str(rq))
+            check("F-25.9 채널 성격과 맞지 않는 곡은 편성 불가와 사유", rq["fail"], str(rq))
+            check("F-25.10 신청곡 앞에 「청취자 분께서 신청하신 곡입니다.」와 사연 안내", rq.get("say", "청취자 분께서 신청하신 곡입니다.|그대로").startswith("청취자 분께서 신청하신 곡입니다.|그대로"), str(rq))
+            check("F-25.5 「신청곡 편성」은 날짜별 공지 한 장 (편성팀·채널별·편성 불가 사유)", rq["notice"], str(rq))
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
             pg.close()

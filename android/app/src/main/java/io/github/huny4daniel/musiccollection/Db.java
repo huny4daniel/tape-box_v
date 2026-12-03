@@ -29,7 +29,7 @@ public class Db extends SQLiteOpenHelper {
         public String lang, lyrLang; // 곡 언어: 직접 고른 값 · 가사로 짐작한 값
     }
 
-    public Db(Context c) { super(c, "collection.db", null, 10); }
+    public Db(Context c) { super(c, "collection.db", null, 11); }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.enableWriteAheadLogging(); }
 
@@ -51,6 +51,7 @@ public class Db extends SQLiteOpenHelper {
         createMonthPlays(db);
         createHourPlays(db);
         createRadio(db);
+        createRadioReq(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {
@@ -71,6 +72,7 @@ public class Db extends SQLiteOpenHelper {
             }
         }
         if (o < 10) createRadio(db); // 라디오 편성표 (F-23, ADR-0009)
+        if (o < 11) createRadioReq(db); // 라디오 신청곡 (F-25)
         if (o < 9) addColumn(db, "playlists", "rule", "TEXT"); // 조건 테이프: 곡을 고르는 조건 (JSON). 곡 목록은 화면이 조건으로 채워 넣는다
         if (o < 8) { // 시간대 컬렉션: 지금까지는 시각을 따로 남기지 않았으니, 달마다 마지막으로 들은 시각(없으면 마지막으로 들은 때)으로 처음 값을 채운다
             createHourPlays(db);
@@ -108,14 +110,73 @@ public class Db extends SQLiteOpenHelper {
         }
     }
 
-    /** [from, to)에 걸친 편성. [[시작, 곡 키, 길이], …] 시작 순 */
+    /** [from, to)에 걸친 편성. [[시작, 곡 키, 길이(, 신청곡이면 사연)], …] 시작 순 (F-25: 신청곡 안내를 폰·PC가 같이 읽는다) */
     public synchronized JSONArray radioRange(String ch, long from, long to) {
         JSONArray out = new JSONArray();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT start, id, dur FROM radio_air WHERE ch = ? AND start + dur > CAST(? AS INTEGER) AND start < CAST(? AS INTEGER) ORDER BY start", // 글자로 넘긴 값을 숫자로 (안 바꾸면 늘 숫자 < 글자)
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT a.start, a.id, a.dur, r.rid, r.story FROM radio_air a LEFT JOIN radio_req r ON r.ch = a.ch AND r.start = a.start AND r.song = a.id AND r.state = 'ok'" +
+                " WHERE a.ch = ? AND a.start + a.dur > CAST(? AS INTEGER) AND a.start < CAST(? AS INTEGER) ORDER BY a.start", // 글자로 넘긴 값을 숫자로 (안 바꾸면 늘 숫자 < 글자)
                 new String[]{ch, String.valueOf(from), String.valueOf(to)})) {
-            while (c.moveToNext()) out.put(new JSONArray().put(c.getLong(0)).put(c.getString(1)).put(c.getLong(2)));
+            while (c.moveToNext()) {
+                JSONArray it = new JSONArray().put(c.getLong(0)).put(c.getString(1)).put(c.getLong(2));
+                if (!c.isNull(3)) it.put(c.isNull(4) ? "" : c.getString(4));
+                out.put(it);
+            }
         }
         return out;
+    }
+
+    /** 라디오 신청곡 (F-25): 채널·방송 날(yyyy-MM-dd)마다 하나. state: wait(발표 전) → doing(화면이 편성 중) → ok(start에 편성) / fail(reason) */
+    private static void createRadioReq(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS radio_req (rid INTEGER PRIMARY KEY AUTOINCREMENT, ch TEXT NOT NULL, day TEXT NOT NULL, song TEXT NOT NULL, story TEXT," +
+                " at INTEGER, state TEXT NOT NULL DEFAULT 'wait', claimed INTEGER DEFAULT 0, start INTEGER, reason TEXT, UNIQUE (ch, day))");
+    }
+
+    public static final int STORY_MAX = 100;
+
+    /** 신청하기. 같은 채널·같은 방송 날에 이미 있으면 -1 (F-25.4). 한 달 넘게 지난 것은 이때 지운다 (지난 공지는 30일치) */
+    public synchronized long radioReqAdd(String ch, String day, String song, String story) {
+        SQLiteDatabase w = getWritableDatabase();
+        long now = System.currentTimeMillis();
+        w.execSQL("DELETE FROM radio_req WHERE at < ?", new Object[]{now - 31 * 86_400_000L});
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put("ch", ch); v.put("day", day); v.put("song", song);
+        String st = story == null ? "" : story.trim();
+        v.put("story", st.length() > STORY_MAX ? st.substring(0, STORY_MAX) : st);
+        v.put("at", now); v.put("state", "wait");
+        return w.insertWithOnConflict("radio_req", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
+    /** since(yyyy-MM-dd) 이후 방송 날의 신청들 (방송 날·채널 순) */
+    public synchronized JSONArray radioReqs(String since) throws JSONException {
+        JSONArray out = new JSONArray();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT rid, ch, day, song, story, at, state, start, reason FROM radio_req WHERE day >= ? ORDER BY day, at", new String[]{since == null ? "" : since})) {
+            while (c.moveToNext()) {
+                JSONObject o = new JSONObject().put("rid", c.getLong(0)).put("ch", c.getString(1)).put("day", c.getString(2)).put("song", c.getString(3))
+                        .put("story", c.isNull(4) ? "" : c.getString(4)).put("at", c.getLong(5)).put("state", c.getString(6));
+                if (!c.isNull(7)) o.put("start", c.getLong(7));
+                if (!c.isNull(8)) o.put("reason", c.getString(8));
+                out.put(o);
+            }
+        }
+        return out;
+    }
+
+    /** 이 신청의 발표(편성 넣기)를 부른 화면이 맡는다. 대기 중이거나, 맡은 화면이 5분 넘게 끝내지 못했을 때만 (화면이 꺼진 경우) */
+    public synchronized boolean radioReqClaim(long rid) {
+        long now = System.currentTimeMillis();
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put("state", "doing"); v.put("claimed", now);
+        return getWritableDatabase().update("radio_req", v, "rid = ? AND (state = 'wait' OR (state = 'doing' AND claimed < ?))",
+                new String[]{String.valueOf(rid), String.valueOf(now - 300_000)}) > 0;
+    }
+
+    /** 발표 결과. state가 wait이면 다음에 다시 맡는다 */
+    public synchronized void radioReqDone(long rid, String state, Long start, String reason) {
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put("state", state);
+        if (start == null) v.putNull("start"); else v.put("start", start);
+        if (reason == null) v.putNull("reason"); else v.put("reason", reason);
+        getWritableDatabase().update("radio_req", v, "rid = ? AND state = 'doing'", new String[]{String.valueOf(rid)});
     }
 
     /** 저장된 끝이 seenEnd와 같을 때만 items를 이어 붙인다. 다르면 다른 화면이 먼저 붙인 것이므로 붙이지 않는다 (false).

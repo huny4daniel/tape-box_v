@@ -27,6 +27,11 @@ document.addEventListener("click", (e) => {
     const id = a.dataset.id || (a.closest("[data-id]") && a.closest("[data-id]").dataset.id);
     switch (act) {
       case "back": goBack(); return;
+      case "mute": P.toggleMute(); syncVol(); return;
+      case "sleep": sleepModal(); return; // 수면 타이머 (F-24)
+      case "radio-req-on": Prefs.set({ radioReq: reqOn() ? null : true }); rerender(); return; // 신청곡 켜고 끄기 (F-25.1, 모든 기기에 같이)
+      case "radio-req-new": reqFindModal(); return; // 라디오 탭 「신청하기」 (F-25.3)
+      case "radio-req-notice": reqNoticeModal(0); return; // 라디오 탭 「신청곡 편성」 (F-25.5)
       case "toggle":
         if (a.closest(".np-tape-wrap") && isMobile()) { setMemo(true); return; } // 폰: 카세트를 누르면 가사 메모지 (PC는 옆 패널의 가사 탭)
         P.toggle(); return;
@@ -294,8 +299,13 @@ function playTape(plId) {
 }
 // 테이프는 어느 화면에서든 같은 메뉴 (재생 화면의 선반·팝업 안 테이프는 제외: 거기선 누르기가 꽂기·고르기)
 U.onContext(document, ".tape[data-pl], .tape[data-plid]", (el, x, y) => {
-  if (TD || el.closest("#fullplayer, #modal")) return;
+  if (TD || el.closest("#fullplayer, #modal, .side-tape")) return; // 사이드바 줄은 아래에서 줄 전체로
   const id = el.dataset.pl || el.dataset.plid; if (tempTape(id)) sysTapeMenu(id, x, y); else if (tapeById(id)) tapeMenu(id, x, y);
+});
+// 사이드바 테이프: 작은 카세트뿐 아니라 이름 칸을 눌러도 같은 메뉴
+U.onContext(document, "#side-playlists .side-tape", (el, x, y) => {
+  const t = el.querySelector("[data-plid]"), id = t && t.dataset.plid;
+  if (!TD && id && tapeById(id)) tapeMenu(id, x, y);
 });
 U.onContext(document, "#view [data-sys]", (el, x, y) => sysTapeMenu(el.dataset.sys, x, y));
 U.onContext(document, ".tbox[data-box], .side-box[data-bx]", (el, x, y) => { if (!TD && !el.closest("#fullplayer, #modal, .editing")) boxMenu(el.dataset.box || el.dataset.bx, x, y); });

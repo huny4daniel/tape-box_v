@@ -25,7 +25,7 @@ function renderBar() {
       <div class="pb-seek"><span data-time="pos">${U.fmtDur(P.pos)}</span><div class="range" data-range="seek"><div class="track"><div class="fill"></div></div><div class="knob"></div></div><span data-time="dur">${U.fmtDur(P.dur)}</span></div>
     </div>
     <div class="pb-right">
-      ${P.native ? "" : `<i class="ic ic-volume dim"></i><div class="range pb-vol" data-range="vol"><div class="track"><div class="fill"></div></div><div class="knob"></div></div>`}
+      ${P.native ? "" : `<button class="vol-mute" data-act="mute" title="음소거"><i class="ic ic-volume dim"></i></button><div class="range pb-vol" data-range="vol"><div class="track"><div class="fill"></div></div><div class="knob"></div></div>`}
       <button class="icon-btn pb-full" data-act="open-full" title="재생 화면"><i class="ic ic-expand"></i></button>
     </div>
     <div class="pb-mini">
@@ -38,7 +38,7 @@ function renderBar() {
   if (isMobile()) marquee($(".pb-now b", bar));
   bindRange($('[data-range="seek"]', bar), () => (P.dur ? P.pos / P.dur : 0), (f) => P.seek(f * P.dur), (f) => ($('[data-time="pos"]', bar).textContent = U.fmtDur(f * P.dur)));
   const vol = $('[data-range="vol"]', bar);
-  if (vol) bindRange(vol, () => P.volume, (f) => (P.volume = f), (f) => (P.volume = f));
+  if (vol) bindRange(vol, () => P.volume, (f) => { P.volume = f; volIcons(f); }, (f) => { P.volume = f; volIcons(f); });
   updateTime();
   radioLook();
   const barTint = (c) => { const [h, s] = c.split(" "); bar.style.setProperty("--mini", `${h} ${s} 20%`); };
@@ -107,12 +107,18 @@ document.addEventListener("wheel", (e) => {
   if (window.Mini && Mini.view) return Mini.wheelVol(d); // 미니 창: 재생기가 없어 본 창으로 보낸다
   if (!P) return;
   P.volume = Math.max(0, Math.min(1, Math.round((P.volume + d) * 100) / 100));
-  $$('[data-range="vol"]').forEach((x) => { if (!x.classList.contains("drag")) setRange(x, P.volume); });
+  syncVol();
 }, { passive: false });
+// 음량 막대 왼쪽 스피커: 소리가 0이면 음소거 모양. 누르면 음소거 켜고 끄기 (재생바·재생 화면·PC 미니)
+function volIcons(v) { $$(".vol-mute").forEach((b) => { b.firstElementChild.className = "ic dim " + (v > 0 ? "ic-volume" : "ic-mute"); b.title = v > 0 ? "음소거" : "음소거 해제"; }); }
+function syncVol() {
+  $$('[data-range="vol"]').forEach((x) => { if (!x.classList.contains("drag")) setRange(x, P.volume); });
+  volIcons(P.volume);
+}
 function updateTime() {
   const f = P.dur ? Math.min(1, P.pos / P.dur) : 0;
   $$('[data-range="seek"]').forEach((r) => { if (!r.classList.contains("drag")) setRange(r, f); });
-  $$('[data-range="vol"]').forEach((r) => { if (!r.classList.contains("drag")) setRange(r, P.volume); });
+  syncVol();
   $$('[data-time="pos"]').forEach((e) => { if (!e.closest(".drag-host")) e.textContent = U.fmtDur(P.pos); });
   $$('[data-time="dur"]').forEach((e) => (e.textContent = U.fmtDur(P.dur)));
   const mp = $(".pb-mini-prog i"); if (mp) mp.style.width = f * 100 + "%";
@@ -298,7 +304,7 @@ function dialMarks(cur) {
 let npNeedle = null; // 마지막으로 그린 바늘 자리 (채널을 넘기면 거기서 새 자리로 움직인다)
 function channelListHtml() {
   // 한 줄의 속은 라디오 탭 채널 목록과 같다 (고른 채널 표시만 대기열처럼 밝은 상자)
-  return `<div class="np-chs"><div class="np-chs-head">채널</div>${Radio.channels().map((c) => `<button class="np-ch${c.id === P.radio ? " on" : ""}" data-act="radio-play" data-ch="${esc(c.id)}">
+  return `<div class="np-chs"><div class="np-chs-head">채널</div>${Radio.channels().map((c) => `<button class="np-ch${c.id === P.radio ? " on" : ""}${radioOffNow(c) ? " off" : ""}" data-act="radio-play" data-ch="${esc(c.id)}">
       ${radioCardInner(c)}</button>`).join("")}</div>`;
 }
 // mini: 홈 맨 위 그림 (손잡이는 단추가 아니라 그림만, F-23.17)
@@ -326,7 +332,7 @@ const npDeckHtml = (t) => `
         <div class="np-gap"></div>
         <div class="np-meta">
           <div><span class="radio-tag"><i class="ic ic-radio"></i><em></em><small class="radio-air"></small><small class="radio-hrs"></small></span><b><span>${esc(t.title)}</span></b><span>${artistLinks(t)}</span></div>
-          ${P.native ? "" : `<div class="np-vol" title="음량"><i class="ic ic-volume dim"></i><div class="range" data-range="vol"><div class="track"><div class="fill"></div></div><div class="knob"></div></div></div>`}
+          ${P.native ? "" : `<div class="np-vol" title="음량"><button class="vol-mute" data-act="mute" title="음소거"><i class="ic ic-volume dim"></i></button><div class="range" data-range="vol"><div class="track"><div class="fill"></div></div><div class="knob"></div></div></div>`}
           <button class="icon-btn np-q-btn" data-act="mini-queue" title="${P.radio ? "채널 목록" : "대기열"}"><i class="ic ic-queue"></i></button>
         </div>
         <div class="np-seek"><div class="range" data-range="seek"><div class="track"><div class="fill"></div></div><div class="knob"></div></div>
@@ -352,7 +358,7 @@ function renderFull() {
     <div class="np-top">
       <button class="icon-btn" data-act="close-full" title="닫기"><i class="ic ic-down"></i></button>
       <div class="ctx"></div>
-      <button class="icon-btn" data-act="more" data-id="${esc(t.id)}" title="더 보기"><i class="ic ic-more"></i></button>
+      <div class="np-top-r"><button class="icon-btn np-sleep" data-act="sleep" title="수면 타이머"><i class="ic ic-timer"></i><span data-sleep-left></span></button><button class="icon-btn" data-act="more" data-id="${esc(t.id)}" title="더 보기"><i class="ic ic-more"></i></button></div>
     </div>
     <div class="np-main">
       <section class="np-deck">${npDeckHtml(t)}</section>
@@ -368,7 +374,7 @@ function renderFull() {
   rsMarquee(fp);
   bindRange($('[data-range="seek"]', fp), () => (P.dur ? P.pos / P.dur : 0), (f) => P.seek(f * P.dur), (f) => ($('[data-time="pos"]', fp).textContent = U.fmtDur(f * P.dur)));
   const vol = $('[data-range="vol"]', fp);
-  if (vol) bindRange(vol, () => P.volume, (f) => (P.volume = f), (f) => (P.volume = f));
+  if (vol) bindRange(vol, () => P.volume, (f) => { P.volume = f; volIcons(f); }, (f) => { P.volume = f; volIcons(f); });
   syncFullControls();
   renderNpSide(qTop);
   if (npInsert) {
@@ -568,8 +574,39 @@ function setMemo(on) {
   w.classList.toggle("memo", on);
   if (on) mountLyrics($(".np-memo [data-lyr]", w));
 }
+// 수면 타이머 (F-24): 도는 동안 시계 단추를 강조 색으로, 옆에 남은 시간
+function sleepLook() {
+  if (!P) return; // PC 미니 창: 재생기가 없다
+  const left = P.sleepLeft, s = Math.ceil(left / 1000);
+  $$(".np-sleep").forEach((b) => {
+    b.classList.toggle("on", left > 0);
+    const n = b.querySelector("[data-sleep-left]"); if (n) n.textContent = left > 0 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+    b.title = left > 0 ? "수면 타이머 · 남은 시간" : "수면 타이머";
+  });
+}
+setInterval(() => { if (!fp.hidden) sleepLook(); }, 1000);
+// 시계 단추를 누르면: 막대로 0~120분(5분 단위)을 고르고 「맞추기」. 도는 중이면 「타이머 끄기」도
+function sleepModal() {
+  const left = P.sleepLeft, start = left > 0 ? Math.min(120, Math.max(5, Math.round(left / 300000) * 5)) : 30;
+  const label = (m) => (m ? `${m}분 뒤 멈춤` : "끄기");
+  openModal(`<h3>수면 타이머</h3>
+    <p class="dimmer" style="margin:-8px 0 14px;font-size:13px">정한 시간이 지나면 마지막 10초 동안 소리를 줄이다가 멈춰요.</p>
+    <div class="sleep-pick"><b id="sleep-min">${label(start)}</b><input type="range" min="0" max="120" step="5" value="${start}" id="sleep-range" aria-label="멈출 때까지(분)">
+      <div class="sleep-scale"><span>0분</span><span>120분</span></div></div>
+    <div class="row-btns">${left > 0 ? `<button class="btn ghost" data-sleep-off>타이머 끄기</button>` : `<button class="btn ghost" data-close>취소</button>`}<button class="btn primary" data-sleep-set>맞추기</button></div>`, "sleep-modal");
+  const r = $("#sleep-range", modal), lab = $("#sleep-min", modal);
+  r.addEventListener("input", () => (lab.textContent = label(+r.value)));
+  const go = (min) => {
+    closeModal();
+    P.setSleep(min).then(() => toast(min ? `${min}분 뒤에 멈춰요` : "수면 타이머를 껐어요")).catch(() => { toast("폰에 닿지 않아 타이머를 맞추지 못했어요"); P._sleepFrom(-1); });
+    sleepLook();
+  };
+  $("[data-sleep-set]", modal).addEventListener("click", () => go(+r.value));
+  const off = $("[data-sleep-off]", modal); if (off) off.addEventListener("click", () => go(0));
+}
 function syncFullControls() {
   if (fp.hidden) return;
+  sleepLook();
   const pb = $(".np-play", fp); if (pb) pb.dataset.remote = remoteTag();
   const pi = $(".np-play .ic", fp); if (pi) pi.className = "ic " + (P.playing ? "ic-pause" : "ic-play");
   const sh = $('[data-np="shuffle"]', fp); if (sh) sh.classList.toggle("on", P.shuffle);

@@ -34,6 +34,7 @@ public class NowSync {
     private long dataVer = 0;
     private final ArrayDeque<Object[]> dataLog = new ArrayDeque<>();
     private final ArrayDeque<JSONObject> cmds = new ArrayDeque<>(); // PC가 소리를 낼 때 받아 갈 조작
+    private long sleepAt = 0; // 수면 타이머가 끝나는 때 (폰 시계, 0이면 꺼짐, F-24). 소리를 내는 기기가 끝에 멈춘다
 
     private static long now() { return System.currentTimeMillis(); }
 
@@ -61,7 +62,8 @@ public class NowSync {
         return new JSONObject().put("ver", ver).put("owner", owner).put("ids", ids).put("index", index).put("pos", posAt(now()))
                 .put("playing", playing).put("dur", dur).put("repeat", repeat)
                 .put("ctx", ctx).put("shuffle", shuffle).put("orig", orig).put("metaBy", metaBy).put("metaVer", metaVer)
-                .put("cmdSeq", cmdSeq).put("cmds", c).put("libVer", libVer).put("dataVer", dataVer).put("dataLog", dl);
+                .put("cmdSeq", cmdSeq).put("cmds", c).put("libVer", libVer).put("dataVer", dataVer).put("dataLog", dl)
+                .put("sleepLeft", sleepAt > 0 ? Math.max(0, sleepAt - now()) : -1); // 시계가 다른 PC도 맞게 남은 시간으로 준다
     }
 
     /** since보다 새 상태가 생기면 바로, 아니면 ms만큼 기다렸다가 지금 상태를 준다 */
@@ -115,6 +117,17 @@ public class NowSync {
     }
 
     public synchronized boolean isOwner(String dev) { return owner.equals(dev); }
+
+    /** 수면 타이머 맞추기 (F-24): ms 뒤에 멈춘다. 0 이하면 끈다 */
+    public void sleep(long ms) {
+        synchronized (this) { sleepAt = ms > 0 ? now() + ms : 0; bump(); }
+        PlaybackService.sleepChanged();
+    }
+
+    public synchronized long sleepAt() { return sleepAt; }
+
+    /** 타이머가 끝나 멈췄다: 그 사이 새로 맞춘 것이 아니면 끈다 */
+    public synchronized void sleepDone(long at) { if (sleepAt == at && at > 0) { sleepAt = 0; bump(); } }
 
     /** 이 기기에서 재생을 눌렀다: 소리를 이 기기가 맡는다. 앞서 맡던 기기가 폰이면 폰 소리를 바로 멈춘다 */
     public void claim(String dev, JSONObject b) {

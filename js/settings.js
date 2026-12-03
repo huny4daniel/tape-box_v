@@ -34,7 +34,7 @@ pages.settings = () => {
       <div class="set-card"><h3>연주곡</h3><p>고른 아티스트·앨범의 곡은 원래 장르 대신 「연주곡」으로 보이고 작은 높은음자리표가 붙어요.</p>
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">연주 아티스트 고르기</h3><p>${instCount("artistInst", (k) => L.artists.has(k))}</p></div><button class="btn" data-act="inst-pick" data-kind="artist">고르기</button></div>
       <div class="set-row" style="margin-top:12px"><div><h3 style="font-size:15px">연주 앨범 고르기</h3><p>${instCount("albumInst", (k) => L.albums.has(k))}</p></div><button class="btn" data-act="inst-pick" data-kind="album">고르기</button></div></div>`)}
-    ${group("라디오", "내 컬렉션이 편성표대로 하루 종일 흘러나오는 채널. 라디오 탭에서 들어요", radioCard() + noiseCard())}
+    ${group("라디오", "내 컬렉션이 편성표대로 하루 종일 흘러나오는 채널. 라디오 탭에서 들어요", radioCard() + noiseCard() + reqCard())}
     ${group("오늘의 믹스", "", mixExcludeCard())}
     ${group("라이브러리", stats, `
       <div class="set-card"><div class="set-row"><div><h3>라이브러리 다시 읽기</h3><p>폰에 새 곡을 넣었는데 안 보이면 눌러 주세요. 수집 번호와 기록은 그대로 남아요.</p></div><button class="btn" data-act="rescan">다시 읽기</button></div></div>
@@ -61,6 +61,12 @@ function noiseCard() {
   const cur = Radio.noise(), opts = [["off", "끔"]].concat(Radio.NOISES);
   return `<div class="set-card"><div class="set-row"><div><h3>방송 없을 때 잡음</h3><p>${cur === "off" ? "꺼져 있어요. 방송 시간이 아닌 채널은 아무 소리도 나지 않아요" : "방송 시간이 아니거나 틀 곡이 없는 채널을 켜 두면 라디오 잡음이 작게 들려요"}</p></div></div>
     <div class="noise-chips">${opts.map(([k, n]) => `<button class="chip${cur === k ? " on" : ""}" data-act="radio-noise" data-v="${k}">${n}</button>`).join("")}</div></div>`;
+}
+
+// 라디오 신청곡 (F-25.1): 켜야 곡 메뉴·라디오 탭에서 신청할 수 있다 (기본 꺼짐). 꺼도 이미 편성된 신청곡은 그대로 나온다
+const reqOn = () => !!Prefs.get("radioReq", false);
+function reqCard() {
+  return `<div class="set-card"><div class="set-row"><div><h3>신청곡</h3><p>${reqOn() ? "곡 메뉴와 라디오 탭에서 채널에 곡을 사연과 함께 신청해요. 매일 23시에 다음 날 편성을 알려 드려요" : "꺼져 있어요. 켜면 라디오 채널에 곡을 사연과 함께 신청할 수 있어요"}</p></div><button class="switch${reqOn() ? " on" : ""}" data-act="radio-req-on" aria-label="신청곡"></button></div></div>`;
 }
 
 function radioCard() {

@@ -141,14 +141,38 @@ public class RadioOrderTest {
 
     @Test public void f23_20_fadeSameAsScreen() {
         long d = 200_000;
-        assertEquals(0f, PlaybackService.fadeGain(0, d), 1e-6);
-        assertEquals(0.5f, PlaybackService.fadeGain(5000, d), 1e-6);
+        assertEquals(1f, PlaybackService.fadeGain(0, d), 1e-6); // 앞뒤 페이드 없음
+        assertEquals(1f, PlaybackService.fadeGain(5000, d), 1e-6);
         assertEquals(1f, PlaybackService.fadeGain(100_000, d), 1e-6);
-        assertEquals(0.5f, PlaybackService.fadeGain(d - 5000, d), 1e-6);
+        assertEquals(1f, PlaybackService.fadeGain(d - 1000, d), 1e-6);
         assertEquals(0f, PlaybackService.fadeGain(d + 1000, d), 1e-6);
     }
 
     @Test public void f23_15_noChannels() {
         assertEquals(0, PlaybackService.radioOrder(null).size());
+    }
+
+    // 신청곡 안내 (F-25.10): js/radio.js reqText·partsOf와 같은 규칙 (tests/model_test.js F-25.10)
+    @Test public void f25_10_requestIntroText() {
+        assertEquals("청취자 분께서 신청하신 곡입니다.|오늘 생일이에요|아이유의|스물셋", PlaybackService.reqText(2000, "스물셋 (Live)", "아이유 (IU)", "오늘 생일이에요"));
+        assertEquals("청취자 분께서 신청하신 곡입니다.|오늘 생일이에요|아이유가 부릅니다.|스물셋", PlaybackService.reqText(1000, "스물셋", "아이유", "오늘 생일이에요"));
+        assertEquals("청취자 분께서 신청하신 곡입니다.|아이유의|스물셋", PlaybackService.reqText(2000, "스물셋", "아이유", ""));
+        assertEquals("청취자 분께서 신청하신 곡입니다.|a b|널", PlaybackService.reqText(2000, "널", "", "a|b"));
+    }
+
+    @Test public void f25_10_requestGapReadsStory() {
+        long end = 1_000_000;
+        long gap = 2000 + 30_000 + 2000 + 7; // 안내 자리 30초, 끝자리 7 = 신청곡 안내만
+        assertTrue(PlaybackService.reqGap(gap));
+        assertFalse(PlaybackService.reqGap(gap + 1));
+        assertFalse("예전 규칙의 표시(3)", PlaybackService.reqGap(2000 + 30_000 + 2000 + 3));
+        PlaybackService.Cue c = PlaybackService.cue(end, gap, "스물셋", "아이유", "생일");
+        assertNull(c.chime);
+        assertTrue(c.intro.startsWith("청취자 분께서 신청하신 곡입니다.|생일|"));
+        assertEquals(end + 2000, c.introAt);
+        // 끝자리 9 = 시각 알림과 함께
+        PlaybackService.Cue c7 = PlaybackService.cue(end, 2000 + 5500 + 1000 + 20_000 + 2000 + 9, "스물셋", "아이유", "");
+        assertTrue(c7.chime != null && c7.intro != null);
+        assertEquals(end + 2000 + 5500 + 1000, c7.introAt);
     }
 }

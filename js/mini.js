@@ -57,6 +57,7 @@
       case "repeat": P.cycleRepeat(); renderBar(); renderFull(); break;
       case "seek": if (P.dur) P.seek(c.f * P.dur); break;
       case "vol": P.volume = c.f; break;
+      case "mute": P.toggleMute(); syncVol(); break;
       case "link": closeFull(); location.hash = c.href; break; // 가수 이름 등: 본 창에서 그 화면 (F-20.5)
       case "resend": sentKey = null; break; // 미니 창이 새로 고쳐져 모습(HTML)부터 다시 받아야 한다
     }
@@ -106,6 +107,7 @@
     setTimes("dur", s.dur);
     if (seek && !seek.classList.contains("drag")) setRange(seek, s.dur ? Math.min(1, s.pos / s.dur) : 0);
     if (vol && !vol.classList.contains("drag")) setRange(vol, s.vol);
+    volIcons(s.vol);
   }
 
   // 휠로 음량 (F-11.4): 바로 막대에 보이고 본 창으로 보낸다
@@ -168,7 +170,7 @@
       const link = t.closest('a[href^="#"]');
       if (link) return send("mini_cmd", JSON.stringify({ act: "link", href: link.getAttribute("href") })); // F-20.5
       const b = t.closest("[data-act]");
-      if (b && ["toggle", "prev", "next", "shuffle", "repeat"].includes(b.dataset.act)) send("mini_cmd", JSON.stringify({ act: b.dataset.act })); // F-20.4
+      if (b && ["toggle", "prev", "next", "shuffle", "repeat", "mute"].includes(b.dataset.act)) send("mini_cmd", JSON.stringify({ act: b.dataset.act })); // F-20.4
     }, true);
     document.addEventListener("keydown", (e) => e.stopPropagation(), true); // 단축키(스페이스 등)도 재생기가 없으니 받지 않는다
     window.addEventListener("resize", () => marquee($f(".np-meta b")));
