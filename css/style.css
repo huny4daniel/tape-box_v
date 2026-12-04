@@ -1360,6 +1360,14 @@ html.mini.radio-paused #fullplayer .np-meta .radio-tag { position: absolute; mar
 @media (max-width: 820px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   .np-radio-wrap { width: min(98%, calc((100dvh - 400px) * 1.6)); margin: 0; flex: none; }
 }
+/* 폰 가로: 테이프(cassette.css)처럼 왼쪽 칸에 남는 높이로 크기를 정한다. 위 세로 규칙(높이 - 400px)을 그대로 쓰면 가로 화면에선 폭이 0이 됐다.
+   안테나가 라디오 폭의 약 22%만큼 위로 솟으므로 그만큼 위를 비워 안테나까지 화면 안·가운데에 오게 한다 */
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .np-deck:not(.np-eject) .np-radio-wrap {
+    --rw: min(100%, calc((100dvh - 48px - 36px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 1.15));
+    grid-column: 1; grid-row: 1 / -1; justify-self: center; align-self: center; width: var(--rw); margin: calc(var(--rw) * .22) 0 0;
+  }
+}
 /* 설정의 라디오 채널 목록 (F-23.5): 번호판 · 이름 · 요약, 줄 전체가 고치기 */
 .rc-list { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .rc-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; border-radius: 10px; background: var(--surface-3); color: var(--text); text-align: left; }

@@ -114,6 +114,35 @@ def native_radio(browser, base, fails):
     pg.close()
 
 
+def landscape_radio(browser, base, fails):
+    """F-23.16 폰 가로: 재생 화면 왼쪽에 라디오가 테이프처럼 크게 보이고 화면 안에 들어간다"""
+    pg = browser.new_page(viewport={"width": 844, "height": 390}, has_touch=True)
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(base)
+    pg.evaluate("localStorage.clear()")
+    pg.reload()
+    pg.wait_for_selector("#view .page", timeout=15000)
+    r = pg.evaluate("""async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), box = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect() : null; };
+      P.playList(L.tracks.slice(0, 3).map((t) => t.id), 0); await wait(400); openFull(); await wait(500);
+      const tape = box("#fullplayer .np-tape-wrap");
+      const ch = Radio.create("가로", { genres: [allGenres()[0].name] });
+      await P.playRadio(ch); await wait(800);
+      const set = box("#fullplayer .radio-set"), meta = box("#fullplayer .np-meta");
+      return { tapeW: tape && Math.round(tape.width), w: set && Math.round(set.width), top: set && Math.round(set.top), bottom: set && Math.round(set.bottom),
+               left: !!(set && meta) && set.right <= meta.left, h: innerHeight,
+               ant: Math.round(box("#fullplayer .rs-antenna > i").top - box("#fullplayer .np-top").bottom) };
+    }""")
+    name = "[폰 가로] F-23.16 재생 화면 왼쪽에 라디오가 보이고 화면 안에 들어감"
+    ok = r["w"] and r["w"] >= 0.6 * r["tapeW"] and r["top"] >= 0 and r["bottom"] <= r["h"] and r["left"] and r["ant"] >= 0 and not errors
+    if ok:
+        print("  ok  " + name)
+    else:
+        fails.append(f"{name}: {r} {errors[:2]}")
+    pg.close()
+
+
 def main():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1453,6 +1482,7 @@ def main():
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
             pg.close()
         native_radio(browser, base, fails)
+        landscape_radio(browser, base, fails)
         browser.close()
     srv.shutdown()
 
