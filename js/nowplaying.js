@@ -588,7 +588,7 @@ function sleepLook() {
 setInterval(() => { if (!fp.hidden) sleepLook(); }, 1000);
 // 시계 단추를 누르면: 시간·분을 −/+로 고르고(분은 5분 단위, 55분에서 올리면 시간이 넘어감), 멈추는 방식을 골라 「맞추기」. 도는 중이면 「타이머 끄기」도
 const SLEEP_MAX = 12 * 60;
-function sleepModal() {
+function sleepModal(btn) {
   const left = P.sleepLeft, on = left > 0 || P.sleepWaitSong;
   let min = left > 0 ? Math.min(SLEEP_MAX, Math.max(5, Math.round(left / 300000) * 5)) : 30;
   let mode = on ? P.sleepMode : localStorage.getItem("mc.sleepMode") === "song" ? "song" : "time";
@@ -613,6 +613,7 @@ function sleepModal() {
   $$("[data-sl]", modal).forEach((b) => b.addEventListener("click", () => { min = Math.max(0, Math.min(SLEEP_MAX, min + +b.dataset.d * (b.dataset.sl === "h" ? 60 : 1))); draw(); }));
   $$("[data-mode]", modal).forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; draw(); }));
   draw();
+  anchorModal(btn); // PC: 시계 단추 아래에서 열림 (F-24)
   const span = (m) => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}` : `${m}분`);
   const go = (m) => {
     closeModal();

@@ -306,12 +306,6 @@
     toggle() { this.audio.paused && !this._gapT && !this._silent ? this.play() : this.pause(); }
     seek(ms) { this.pos = ms; if (this.audio.src) this.audio.currentTime = ms / 1000; this.emit("time", { pos: ms, dur: this.dur }); }
     get volume() { return this._vol; }
-    // 음소거: 켜기 전 음량을 기억했다가 끌 때 되돌린다 (기억이 없으면 절반)
-    toggleMute() {
-      if (this._vol > 0) { try { localStorage.setItem("mc.unmute", String(this._vol)); } catch (e) {} this.volume = 0; return; }
-      let v = 0.5; try { v = parseFloat(localStorage.getItem("mc.unmute")) || 0.5; } catch (e) {}
-      this.volume = Math.max(0.01, Math.min(1, v));
-    }
     set volume(v) { this._vol = v; if (!this._tail) this.audio.volume = v * this._gain(); if (this._silent) this._noiseSync(); try { localStorage.setItem("mc.vol", String(v)); } catch (e) {} }
     _meta(t) {
       if (!("mediaSession" in navigator)) return;
@@ -720,6 +714,13 @@
     get repeat() { return this.eng.repeat; }
     get volume() { return this.eng.volume; }
     set volume(v) { this.eng.volume = v; }
+    // 음소거: 켜기 전 음량을 기억했다가 끌 때 되돌린다 (기억이 없으면 절반).
+    // 화면이 부르는 이 재생기에 둔다 — 엔진(LocalEngine)에만 두면 화면에서 누를 때 없는 함수라 아무 일도 안 일어났다
+    toggleMute() {
+      if (this.volume > 0) { try { localStorage.setItem("mc.unmute", String(this.volume)); } catch (e) {} this.volume = 0; return; }
+      let v = 0.5; try { v = parseFloat(localStorage.getItem("mc.unmute")) || 0.5; } catch (e) {}
+      this.volume = Math.max(0.01, Math.min(1, v));
+    }
 
     // ───── 라디오 (F-23, js/radio.js) ─────
     // 듣는 채널 id (라디오가 아니면 null). 어디서 재생 중(context)으로 다른 기기에도 알려진다

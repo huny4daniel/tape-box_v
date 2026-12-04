@@ -28,7 +28,7 @@ document.addEventListener("click", (e) => {
     switch (act) {
       case "back": goBack(); return;
       case "mute": P.toggleMute(); syncVol(); return;
-      case "sleep": sleepModal(); return; // 수면 타이머 (F-24)
+      case "sleep": sleepModal(a); return; // 수면 타이머 (F-24)
       case "radio-req-on": Prefs.set({ radioReq: reqOn() ? null : true }); rerender(); return; // 신청곡 켜고 끄기 (F-25.1, 모든 기기에 같이)
       case "radio-req-notice": reqNoticeModal(0); return; // 라디오 탭 「신청곡 편성」 (F-25.5)
       case "toggle":

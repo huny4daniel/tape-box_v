@@ -1144,6 +1144,20 @@ def main():
                 full = pg.evaluate("P.volume")
                 pg.evaluate("closeFull(); window.scrollTo(0, 0)"); pg.wait_for_timeout(200)
                 check("F-11.4 음량 막대 위 휠로 음량 한 칸 2% (재생바·재생 화면)", abs(up - 0.52) < 1e-6 and abs(down - 0.48) < 1e-6 and abs(full - 0.5) < 1e-6, f"위={up} 아래={down} 재생 화면={full}")
+                # 스피커를 누르면 음소거, 다시 누르면 전 음량 (재생바·재생 화면). 화면이 쓰는 P에 있어야 한다 (엔진에만 있으면 눌러도 오류)
+                pg.evaluate("P.volume = 0.4"); pg.wait_for_timeout(50)
+                pg.click("#playerbar .vol-mute"); pg.wait_for_timeout(100)
+                mb = pg.evaluate("P.volume")
+                pg.click("#playerbar .vol-mute"); pg.wait_for_timeout(100)
+                mb2 = pg.evaluate("P.volume")
+                pg.evaluate("openFull()"); pg.wait_for_timeout(400)
+                pg.click("#fullplayer .np-vol .vol-mute"); pg.wait_for_timeout(100)
+                mf = pg.evaluate("({ v: P.volume, ic: document.querySelector('#fullplayer .vol-mute .ic').className })")
+                pg.click("#fullplayer .np-vol .vol-mute"); pg.wait_for_timeout(100)
+                mf2 = pg.evaluate("P.volume")
+                pg.evaluate("closeFull(); window.scrollTo(0, 0)"); pg.wait_for_timeout(200)
+                check("음소거: 스피커를 누르면 소리 0·아이콘 바뀜, 다시 누르면 전 음량 (재생 화면·재생바)",
+                      mf["v"] == 0 and "ic-mute" in mf["ic"] and abs(mf2 - 0.4) < 1e-6 and mb == 0 and abs(mb2 - 0.4) < 1e-6, f"재생 화면={mf},{mf2} 재생바={mb},{mb2}")
                 # 막대 위 휠은 스크롤을 막고(기본 동작 취소), 막대 밖에서는 평소대로 스크롤된다 (막대 탓에 스크롤이 죽지 않았는지 비교)
                 pg.evaluate("""() => { window.__wp = []; window.addEventListener('wheel', (e) => window.__wp.push(e.defaultPrevented), { passive: true });
                   const v = document.querySelector('#view'); v.scrollTop = 0; }""")
@@ -1310,6 +1324,10 @@ def main():
               btn().click(); await wait(200);
               const hm = () => document.querySelector("#sleep-h").textContent + ":" + document.querySelector("#sleep-m").textContent;
               r.start = hm();
+              { // PC는 시계 단추 바로 아래에서 열리고(단추가 창 가로 범위 안), 폰은 가운데 창
+                const md = document.querySelector("#modal"), bb = btn().getBoundingClientRect(), mb = md.querySelector(".modal-box").getBoundingClientRect(), cx = bb.left + bb.width / 2;
+                r.pop = isMobile() ? !md.classList.contains("pop") : md.classList.contains("pop") && mb.top >= bb.bottom && mb.top - bb.bottom < 20 && mb.left <= cx && mb.right >= cx && mb.right <= innerWidth;
+              }
               const mPlus = document.querySelector('[data-sl="m"][data-d="5"]');
               for (let k = 0; k < 6; k++) mPlus.click(); // 30분 → 55분 → 1시간 0분 (넘어감)
               r.carry = hm();
@@ -1348,6 +1366,7 @@ def main():
               return r;
             }""")
             check("F-24.1 시계 단추(더 보기 왼쪽)에서 시간·분 −/+로 1시간을 맞추면 강조 색과 남은 시간 (분은 55에서 시간으로 넘어감)", sl["place"] and sl["start"] == "0:30" and sl["carry"] == "1:00" and sl["hDown"] == "0:00" and sl["modeDefault"] and sl["sent"] == 3600000 and sl["sentMode"] == "time" and sl["on"] and sl["left"] in ("1:00:00", "59:59", "59:58"), str(sl))
+            check("F-24.1 수면 타이머 창: PC는 시계 단추 바로 아래에서 열림, 폰은 가운데", sl["pop"], str(sl))
             check("F-24.3 「타이머 끄기」로 끄면 원래 모습, 곡은 계속", sl["offBtn"] and sl["offSent"] == 0 and sl["offed"], str(sl))
             check("F-24.2 「시간 맞춰」는 끝 10초 소리를 줄이다 0이 되면 멈추고 타이머를 끔 (음량은 원래대로)", sl["fading"] and sl["stopped"], str(sl))
             check("F-24.5 「곡 끝까지」는 소리를 줄이지 않고 「곡 끝」을 보이다 듣던 곡이 끝나면 다음 곡 없이 멈춤, 방식은 다음에도 골라 둠", "끝까지" in sl["hint"] and sl["songMode"] and sl["noFade"] and sl["waiting"] and sl["songStop"] and sl["remember"], str(sl))

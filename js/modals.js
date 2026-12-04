@@ -354,6 +354,7 @@ async function reqNoticeModal(i) {
 
 function openModal(html, cls) {
   modalOnClose = null; // 앞 창의 닫힘 처리가 새 창에 남지 않게
+  modal.classList.remove("pop", "up");
   modal.innerHTML = `<div class="modal-box${cls ? " " + cls : ""}">${html}</div>`; modal.hidden = false;
   const f = $("input:not([data-nofocus]),textarea:not([data-nofocus])", modal); // data-nofocus: 눌러야 적게 (폰 키보드가 바로 올라오지 않게)
   if (f) setTimeout(() => { f.focus(); if (f.setSelectionRange && /^(text|search|url|tel|password|)$/.test(f.type || "")) f.setSelectionRange(f.value.length, f.value.length); }, 30); // 체크상자 등은 글자 선택이 없다
@@ -468,11 +469,26 @@ function ostJoinModal(wk, fresh) {
 let modalOnClose = null; // 창이 닫힐 때 한 번 (앨범 추가 창의 빈 작품 정리 등)
 function closeModal() {
   const ost = !!$(".ost-pick", modal), fn = modalOnClose; modalOnClose = null;
-  modal.hidden = true; modal.innerHTML = "";
+  modal.hidden = true; modal.innerHTML = ""; modal.classList.remove("pop", "up");
   if (fn) fn();
   if (ost) rerender();
 }
 modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close]")) closeModal(); });
+// 방금 연 창을 누른 단추 바로 아래에 붙인다 (PC만, 폰은 가운데 창 그대로). 단추에서 펼쳐지는 느낌이 나게 꼬리가 단추를 가리키고,
+// 아래 자리가 모자라면 위로 연다. 바깥은 어둡게 덮지 않되 바깥을 누르면 닫히는 것은 같다
+function anchorModal(el) {
+  if (!el || isMobile() || modal.hidden) return;
+  const box = $(".modal-box", modal); if (!box) return;
+  modal.classList.add("pop");
+  const r = el.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, pad = 8, gap = 10, cx = r.left + r.width / 2;
+  const left = Math.max(pad, Math.min(innerWidth - w - pad, cx - w / 2));
+  const up = r.bottom + gap + h > innerHeight - pad && r.top - gap - h >= pad;
+  modal.classList.toggle("up", up);
+  box.style.left = left + "px";
+  box.style.top = (up ? r.top - gap - h : r.bottom + gap) + "px";
+  box.style.setProperty("--ax", Math.max(16, Math.min(w - 16, cx - left)) + "px");
+}
+addEventListener("resize", () => { if (modal.classList.contains("pop")) closeModal(); }); // 단추가 움직이면 꼬리가 어긋나므로 닫는다
 
 // name: 새로 만들 때 처음 적혀 있을 제목 (이번에만 있는 테이프를 테이프로 만들 때)
 function playlistModal(p, thenAdd, intoBox, name) {

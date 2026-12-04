@@ -725,6 +725,14 @@ body.no-bar #playerbar { display: none; }
 #modal { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); display: grid; place-items: center; padding: 16px; }
 .modal-box { width: min(420px, 100%); max-height: 80vh; display: flex; flex-direction: column; background: var(--surface-2); border-radius: 12px; padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
 .modal-box h3 { margin: 0 0 14px; font-size: 20px; font-weight: 800; }
+/* 단추에 붙어 열리는 창 (anchorModal, PC): 바깥은 덮지 않고, 꼬리가 단추를 가리키며 그 자리에서 펼쳐진다 */
+#modal.pop { background: none; display: block; padding: 0; }
+#modal.pop .modal-box { position: fixed; width: 340px; padding: 18px; border: 1px solid var(--line); box-shadow: 0 14px 40px rgba(0,0,0,.55); transform-origin: var(--ax) top; animation: pop-open .16s ease-out; }
+#modal.pop.up .modal-box { transform-origin: var(--ax) bottom; }
+#modal.pop .modal-box::before { content: ""; position: absolute; left: calc(var(--ax) - 6px); top: -7px; width: 12px; height: 12px; background: var(--surface-2); border: 1px solid var(--line); border-right: 0; border-bottom: 0; transform: rotate(45deg); }
+#modal.pop.up .modal-box::before { top: auto; bottom: -7px; transform: rotate(225deg); }
+#modal.pop .modal-box h3 { font-size: 17px; }
+@keyframes pop-open { from { opacity: 0; transform: scale(.92); } }
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .modal-head > h3 { min-width: 0; }
 .modal-head-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; font-size: 13px; margin-top: -2px; }
