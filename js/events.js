@@ -39,6 +39,7 @@ document.addEventListener("click", (e) => {
       case "home-now": if (!P.current) { npEjected = true; lastTapeId = lastBoxId = null; } openFull(); return; // 비어 있으면 꽂을 테이프 고르기
       case "side-box": sideBox = a.dataset.bx; renderSidebar(); $("#side-playlists").scrollTop = 0; return;
       case "side-out": sideBox = null; renderSidebar(); return;
+      case "side-fold": sideFold(!$("#app").classList.contains("side-folded")); return; // F-14.6
       case "shelf-box": shelfBox = shelfBox === a.dataset.bx ? null : a.dataset.bx; if (shelfDraw) shelfDraw(); return; // 같은 상자를 다시 누르면 나오기, 다른 상자는 바로 그 상자로
       case "memo-close": if (!e.target.closest(".ln[data-ms]")) setMemo(false); return;
       case "memo-theme": {

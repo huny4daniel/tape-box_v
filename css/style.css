@@ -200,6 +200,23 @@ body.no-bar #playerbar { display: none; }
 .side-box .tbox { flex: none; width: 62px; pointer-events: none; }
 .side-empty { margin: 10px 12px; color: var(--text-3); font-size: 13px; }
 .side-settings { margin-top: 6px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; padding-top: 14px; font-size: 14px; }
+/* 사이드바 접기 (F-14.6): 로고 오른쪽 단추. 접으면 아이콘·상자·테이프 그림만 남는 띠 (이름은 마우스를 올리면 title로) */
+#app { transition: grid-template-columns .2s ease; }
+.brand .side-fold { margin-left: auto; width: 30px; height: 30px; color: var(--text-3); }
+.brand .side-fold:hover { color: var(--text); }
+.brand .side-fold .ic { width: 16px; height: 16px; transition: transform .2s; }
+#app.side-folded { --side-w: 72px; }
+.side-folded #sidebar { padding: 14px 8px 10px; }
+.side-folded .brand { flex-direction: column; gap: 8px; padding: 0 0 12px; }
+.side-folded .brand .side-fold { margin: 0; }
+.side-folded .brand .side-fold .ic { transform: rotate(180deg); }
+.side-folded :is(.brand-t, .side-nav a > span, .side-settings > span, .side-lib-head > span, .side-pl > div:last-child, .side-empty) { display: none; }
+.side-folded :is(.side-nav a, .side-settings) { justify-content: center; padding: 10px 0; }
+.side-folded .side-lib-head { justify-content: center; padding: 0; min-height: 0; }
+.side-folded .side-lib-head:not(:has(button)) { display: none; }
+.side-folded .side-pl { justify-content: center; padding: 6px 0; }
+.side-folded .side-playlists { scrollbar-width: none; }
+.side-folded :is(.side-tape .tape, .side-box .tbox) { width: 48px; }
 
 #main {
   position: relative;

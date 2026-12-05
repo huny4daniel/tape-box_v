@@ -12,21 +12,21 @@
 <body>
 <div id="app">
   <aside id="sidebar">
-    <div class="brand"><span class="brand-mark"></span>테이프 박스</div>
+    <div class="brand"><span class="brand-mark"></span><span class="brand-t">테이프 박스</span><button class="icon-btn side-fold" data-act="side-fold" title="사이드바 접기" aria-label="사이드바 접기"><i class="ic ic-left"></i></button></div>
     <nav class="side-nav">
-      <a href="#/" data-nav="home"><i class="ic ic-home"></i>홈</a>
-      <a href="#/search" data-nav="search"><i class="ic ic-search"></i>검색</a>
-      <a href="#/collection" data-nav="collection"><i class="ic ic-shelf"></i>곡 목록</a>
-      <a href="#/playlists" data-nav="playlists"><i class="ic ic-tape"></i>테이프 &amp; 상자</a>
-      <a href="#/albums" data-nav="albums"><i class="ic ic-disc"></i>앨범</a>
-      <a href="#/artists" data-nav="artists"><i class="ic ic-person"></i>아티스트</a>
-      <a href="#/radio" data-nav="radio"><i class="ic ic-radio"></i>라디오</a>
+      <a href="#/" data-nav="home" title="홈"><i class="ic ic-home"></i><span>홈</span></a>
+      <a href="#/search" data-nav="search" title="검색"><i class="ic ic-search"></i><span>검색</span></a>
+      <a href="#/collection" data-nav="collection" title="곡 목록"><i class="ic ic-shelf"></i><span>곡 목록</span></a>
+      <a href="#/playlists" data-nav="playlists" title="테이프 &amp; 상자"><i class="ic ic-tape"></i><span>테이프 &amp; 상자</span></a>
+      <a href="#/albums" data-nav="albums" title="앨범"><i class="ic ic-disc"></i><span>앨범</span></a>
+      <a href="#/artists" data-nav="artists" title="아티스트"><i class="ic ic-person"></i><span>아티스트</span></a>
+      <a href="#/radio" data-nav="radio" title="라디오"><i class="ic ic-radio"></i><span>라디오</span></a>
     </nav>
     <div class="side-lib">
       <div class="side-lib-head" id="side-lib-head"><span>라이브러리</span></div>
       <div id="side-playlists" class="side-playlists"></div>
     </div>
-    <a href="#/settings" class="side-settings" data-nav="settings"><i class="ic ic-gear"></i>설정 · 연결</a>
+    <a href="#/settings" class="side-settings" data-nav="settings" title="설정 · 연결"><i class="ic ic-gear"></i><span>설정 · 연결</span></a>
   </aside>
 
   <main id="main">

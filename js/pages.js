@@ -1274,9 +1274,16 @@ function heroTape(pl, listName) {
   return `<div class="hero-tape">${cassette(pl, bandTrack(pl), { now: isPlayingPl(pl), attrs: `data-act="pl-tape-play" data-list="${listName}" data-plid="${esc(pl.id)}" title="이 테이프 재생"` })}</div>`;
 }
 // 사이드바: 작은 카세트 + 오른쪽에 재생목록 이름
-const plItem = (pl) => `<a class="side-pl side-tape" href="${tapeHref(pl)}">${cassette(pl, bandTrack(pl), { now: isPlayingPl(pl), noHeart: true, attrs: `data-plid="${esc(pl.id)}"` })}<div><b>${esc(pl.name)}</b><small>테이프 · ${pl.items.length}곡</small></div></a>`;
+const plItem = (pl) => `<a class="side-pl side-tape" href="${tapeHref(pl)}" title="${esc(pl.name)}">${cassette(pl, bandTrack(pl), { now: isPlayingPl(pl), noHeart: true, attrs: `data-plid="${esc(pl.id)}"` })}<div><b>${esc(pl.name)}</b><small>테이프 · ${pl.items.length}곡</small></div></a>`;
 // 사이드바 상자: 누르면 사이드바 안에서 그 상자의 테이프로 (화면은 그대로)
 const sideBoxItem = (b) => `<div class="side-pl side-box" role="button" tabindex="0" data-act="side-box" data-bx="${esc(b.id)}" title="「${esc(b.name)}」 상자 열기">${tbox(b)}<div><b>${esc(b.name)}</b><small>상자 · 테이프 ${boxTapes(b).length}개</small></div></div>`;
+// PC 사이드바 접기 (F-14.6): 아이콘·그림만 남는 띠. 창 크기·화면 배치처럼 기기마다 다르게 쓰므로 모든 기기 공용 설정(Prefs)이 아니라 이 기기에만 기억한다
+function sideFold(on) {
+  $("#app").classList.toggle("side-folded", on);
+  const b = $("#sidebar .side-fold"); if (b) { b.title = b.ariaLabel = on ? "사이드바 펴기" : "사이드바 접기"; }
+  try { localStorage.setItem("mc.sideFold", on ? "1" : "0"); } catch (e) {}
+}
+try { if (localStorage.getItem("mc.sideFold") === "1") sideFold(true); } catch (e) {}
 let sideBox = null; // 사이드바에서 열어 본 상자 (null이면 맨 바깥: 상자들 + 상자 밖 테이프)
 // 사이드바에서 지금 화면에 해당하는 줄 표시 (테이프는 주소, 상자는 상자 화면일 때)
 function markSideOn() {

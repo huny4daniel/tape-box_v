@@ -1480,6 +1480,27 @@ def main():
             check("F-25.5 「신청곡 편성」은 날짜별 공지 한 장 (편성팀·채널별·편성 불가 사유)", rq["notice"], str(rq))
             pg.evaluate("location.hash = '#/settings'"); pg.wait_for_timeout(400)
             check("설정: 버전", "v0.0.0" in pg.inner_text("#ver-card"), pg.inner_text("#ver-card"))
+            if not mobile:  # F-14.6 사이드바 접기: 아이콘만 남는 띠, 누르면 그대로 가고, 다음에 켜도 접혀 있음
+                pg.evaluate("location.hash = '#/'"); pg.wait_for_timeout(300)
+                side = """() => { const s = document.querySelector('#sidebar').getBoundingClientRect(), m = document.querySelector('#main').getBoundingClientRect();
+                  const vis = (e) => !!e && e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden';
+                  const nav = document.querySelector('.side-nav a[data-nav="albums"]'), tape = document.querySelector('#side-playlists .side-pl');
+                  return { w: Math.round(s.width), main: Math.round(m.width), icon: vis(nav.querySelector('.ic')), text: vis(nav.querySelector('span')),
+                    title: nav.title, pic: vis(tape && tape.querySelector('.tape, .tbox')), name: vis(tape && tape.querySelector('b')),
+                    fits: !tape || tape.getBoundingClientRect().right <= s.right + 1 }; }"""
+                before = pg.evaluate(side)
+                pg.click("#sidebar .side-fold"); pg.wait_for_timeout(400)
+                folded = pg.evaluate(side)
+                pg.click('.side-nav a[data-nav="albums"]'); pg.wait_for_timeout(300)
+                went = pg.evaluate("location.hash")
+                pg.reload(); pg.wait_for_selector("#view .page", timeout=15000); pg.wait_for_timeout(400)
+                kept = pg.evaluate(side)
+                pg.click("#sidebar .side-fold"); pg.wait_for_timeout(400)
+                opened = pg.evaluate(side)
+                check("F-14.6 사이드바 접기: 아이콘·그림만 남는 좁은 띠, 본문이 넓어짐, 누르면 그대로 감, 다시 켜도 접힘, 다시 펴짐",
+                      before["w"] > 200 and before["text"] and folded["w"] < 90 and folded["main"] > before["main"] + 150 and folded["icon"] and not folded["text"] and folded["title"] == "앨범"
+                      and folded["pic"] and not folded["name"] and folded["fits"] and went == "#/albums" and kept["w"] < 90 and opened["w"] == before["w"] and opened["text"],
+                      f"전={before} 접음={folded} 이동={went} 다시 켬={kept} 폄={opened}")
             pg.close()
         native_radio(browser, base, fails)
         landscape_radio(browser, base, fails)
