@@ -914,3 +914,55 @@ test("F-25.10 신청곡 안내 쉼: 곡 소개를 꺼 둔 채널이어도 안내
   assert.equal(rc.rest % 10, 9);
   assert.ok(R.partsOf(rc.rest).chimeAt === R.PAD);
 });
+
+// 조건 줄 쌓기 (F-23.23): 곡마다 장르·테이프·시대를 가짜 판단으로 두고, 줄 계산 순서만 본다
+const rowsLib = () => {
+  const T = [
+    { id: "j90", g: "재즈", tape: false, dec: 1990 }, { id: "j00", g: "재즈", tape: false, dec: 2000 },
+    { id: "t90", g: "팝", tape: true, dec: 1990 }, { id: "t00", g: "팝", tape: true, dec: 2000 },
+    { id: "i90", g: "연주곡", tape: true, dec: 1990 }, { id: "x90", g: "팝", tape: false, dec: 1990 },
+  ];
+  const pred = (row) => row.type === "genres" ? (t) => row.v.includes(t.g) : row.type === "tapes" ? (t) => t.tape : row.type === "decades" ? (t) => row.v.includes(t.dec) : null;
+  const name = (row) => row.type === "genres" ? row.v.join("·") : row.type === "tapes" ? "출근길" : row.type === "decades" ? row.v.map((d) => d + "년대").join("·") : null;
+  return { T, pred, name };
+};
+const JAZZ = { type: "genres", v: ["재즈"] }, TAPE = { type: "tapes", v: ["p1"] }, D90 = { type: "decades", v: [1990] }, NOINST = { type: "genres", v: ["연주곡"], not: true };
+
+test("F-23.23 조건 줄은 위에서부터 차례로: 재즈 / 또는 출근길 / 그리고 1990년대 = (재즈+출근길) 중 1990년대", () => {
+  const R = radioOf(), { T, pred, name } = rowsLib();
+  const hit = (rows) => T.filter(R.combine(rows, pred)).map((t) => t.id);
+  eq(hit([JAZZ, { ...TAPE, join: "or" }, { ...D90, join: "and" }]), ["j90", "t90", "i90"]);
+  assert.equal(R.rowsText([JAZZ, { ...TAPE, join: "or" }, { ...D90, join: "and" }], name), "재즈 또는 출근길 중 1990년대 곡");
+  // 순서를 바꾸면 뜻도: 재즈 / 그리고 1990년대 / 또는 출근길 = 1990년대 재즈 + 출근길 전부
+  eq(hit([JAZZ, { ...D90, join: "and" }, { ...TAPE, join: "or" }]), ["j90", "t90", "t00", "i90"]);
+  assert.equal(R.rowsText([JAZZ, { ...D90, join: "and" }, { ...TAPE, join: "or" }], name), "재즈 중 1990년대 곡, 또는 출근길 곡");
+});
+
+test("F-23.23 「아니다」 줄은 어디에 있든 마지막에 뺀다 (또는 뒤에 있어도 아닌 곡 전부를 끌어들이지 않음), 값 없는 줄은 없는 셈", () => {
+  const R = radioOf(), { T, pred, name } = rowsLib();
+  const hit = (rows) => T.filter(R.combine(rows, pred)).map((t) => t.id);
+  const want = ["j90", "j00", "t90", "t00"]; // 재즈 곡과 출근길 곡 중 연주곡이 아닌 곡
+  eq(hit([JAZZ, { ...TAPE, join: "or" }, { ...NOINST, join: "and" }]), want);
+  eq(hit([{ ...NOINST, join: "or" }, JAZZ, { ...TAPE, join: "or" }]), want); // 맨 위에 있어도, 잇는 말이 또는이어도
+  assert.equal(R.rowsText([JAZZ, { ...TAPE, join: "or" }, NOINST], name), "재즈 또는 출근길 곡, 연주곡은 빼고");
+  eq(hit([{ type: "genres", v: [] }, { type: "decades", v: [1990], join: "and" }]), ["j90", "t90", "i90", "x90"]); // 값을 안 고른 줄은 따지지 않음
+  eq(hit([]), T.map((t) => t.id)); // 줄이 없으면 모든 곡
+  assert.equal(R.rowsText([], name), "모든 곡");
+});
+
+test("F-23.23 예전 꼴 조건은 같은 곡이 나오는 줄로 읽는다 (종류마다 또는, 제외 장르·연주곡 제외는 아니다), 저장된 값은 그대로", () => {
+  const R = radioOf();
+  const old = { tapes: ["p1"], genres: ["재즈"], decades: [1990], keyword: "밤", lang: "ko", fav: true, yearFrom: 1990, addedDays: 30, exGenres: ["록"], noInst: true };
+  const before = JSON.stringify(old);
+  const rows = JSON.parse(JSON.stringify(R.rowsOf(old)));
+  eq(rows.map((r) => [r.type, r.join, !!r.not]), [["tapes", "or", false], ["genres", "or", false], ["decades", "or", false], ["keywords", "or", false], ["lang", "or", false], ["fav", "or", false], ["years", "or", false], ["added", "or", false], ["genres", "and", true]]);
+  eq(rows[8].v, ["록", "연주곡"]);
+  eq(rows[6].v, { from: 1990, to: null });
+  assert.equal(JSON.stringify(old), before); // 읽기만 하고 고치지 않는다 (planKey가 그대로라 편성이 다시 짜이지 않음)
+  const nw = { rows: [{ type: "fav" }] };
+  assert.equal(R.rowsOf(nw), nw.rows); // 새 꼴은 그대로
+  // 예전 꼴의 계산이 예전 규칙(종류끼리 하나라도, 제외는 마지막)과 같다
+  const { T, pred } = rowsLib();
+  const oldRule = { tapes: ["p1"], genres: ["재즈"], noInst: true };
+  eq(T.filter(R.combine(R.rowsOf(oldRule), pred)).map((t) => t.id), ["j90", "j00", "t90", "t00"]);
+});

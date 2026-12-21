@@ -149,12 +149,25 @@ def main():
     base = f"http://127.0.0.1:{srv.server_address[1]}/__test__.html"
     fails = []
 
+    # 라디오 채널 창의 조건 줄 (F-23.23): 줄 칸 바꾸기·줄 더하기
+    RR_HELPER = """
+    window.rrSet = async (el, sel, v) => { const s = el.querySelector(sel); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 40)); };
+    window.rrAdd = async (f, type, join, not) => {
+      f.querySelector(".rr-add").click();
+      const el = [...f.querySelectorAll(".rr-row")].pop();
+      await rrSet(el, ".rr-type", type); if (join) await rrSet(el, ".rr-join", join); if (not) await rrSet(el, ".rr-not", "1");
+      return el;
+    };
+    window.rrGenres = (rule) => [].concat(...((rule && rule.rows) || []).filter((x) => x.type === "genres" && !x.not).map((x) => x.v));
+    """
+
     with sync_playwright() as p:
         browser = launch(p)
         for label, vp, mobile in (("PC", {"width": 1280, "height": 800}, False), ("폰", {"width": 390, "height": 844}, True)):
             pg = browser.new_page(viewport=vp, has_touch=mobile)
             errors = []
             pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.add_init_script(RR_HELPER)
             pg.goto(base)
             pg.evaluate("localStorage.clear()")
             pg.reload()
@@ -346,7 +359,7 @@ def main():
               f.name.value = "시험 채널"; f.querySelector('input[name="genres"]').click(); await wait(250);
               r.count = document.querySelector("#rule-count").textContent;
               f.requestSubmit(); await wait(200);
-              const C = Radio.channels(); r.made = C.length === 1 && C[0].name === "시험 채널" && !!(C[0].rule.genres || []).length;
+              const C = Radio.channels(); r.made = C.length === 1 && C[0].name === "시험 채널" && rrGenres(C[0].rule).length > 0;
               const ch = C[0].id;
               location.hash = "#/radio"; await wait(1500);
               const card = document.querySelector(`.radio-ch[data-ch="${ch}"]`).textContent;
@@ -571,24 +584,27 @@ def main():
                 cuts.length = 0; await Radio.ensure(c6.id); r.keep = cuts.length === 0; }
               // 고치기 창에서 다른 채널 번호로 바꾸려 하면 막는다
               radioModal(c6.id); await wait(80);
-              const f = document.querySelector("#rule-form"); r.editNo = f.no.value; r.nameMax = f.name.maxLength; r.noOpts = !f.ost && !f.playsMin && !f.playsMax && !f.idleDays && !!f.fav && !!f.addedDays;
-              // 제외할 장르: 고르면 그 장르 곡은 맞는 곡에서 빠진다
-              const exChip = f.querySelector(`input[name="exGenres"][value="${CSS.escape(g[0])}"]`);
-              r.exChip = !!exChip;
-              const all = L.tracks.filter(Radio.matcher({})).length, gN = genreTracks(g[0]).length, exN = L.tracks.filter(Radio.matcher({ exGenres: [g[0]] })).length;
-              r.exclude = gN > 0 && exN === all - gN && !L.tracks.filter(Radio.matcher({ exGenres: [g[0]] })).some((t) => genreTracks(g[0]).includes(t));
-              // 조건 종류끼리도 「하나라도」: 테이프에 든 곡 + 그 장르 곡, 빼는 조건은 마지막에 (F-23.5)
+              const f = document.querySelector("#rule-form"); r.editNo = f.no.value; r.nameMax = f.name.maxLength;
+              const opts = [...f.querySelector(".rr-type").options].map((o) => o.value);
+              r.noOpts = ["genres", "decades", "keywords", "artists", "lang", "fav", "often", "years", "added"].every((k) => opts.includes(k)) && !f.querySelector('input[name="ost"]') && !f.querySelector('input[name="playsMin"]') && !f.querySelector('input[name="idleDays"]');
+              // 「아니다」 줄: 잇는 칸은 「그리고」로 고정, 그 장르 곡은 맞는 곡에서 빠진다 (F-23.23)
+              const exRow = await rrAdd(f, "genres", "or", true);
+              r.exChip = exRow.classList.contains("not") && exRow.querySelector(".rr-join-s").hidden && !exRow.querySelector(".rr-join-fix").hidden;
+              const NOT = (v) => ({ type: "genres", v, not: true, join: "and" });
+              const all = L.tracks.filter(Radio.matcher({})).length, gN = genreTracks(g[0]).length, exM = Radio.matcher({ rows: [NOT([g[0]])] }), exN = L.tracks.filter(exM).length;
+              r.exclude = gN > 0 && exN === all - gN && !L.tracks.filter(exM).some((t) => genreTracks(g[0]).includes(t));
+              // 「또는」으로 이은 줄: 테이프에 든 곡 + 그 장르 곡, 「아니다」 줄은 마지막에 (F-23.23)
               { const tp = myTapes().find((p) => (p.items || []).length), ids = (x) => new Set(L.tracks.filter(x).map((t) => t.id));
                 const inT = new Set(tp.items), inG = new Set(genreTracks(g[1] || g[0]).map((t) => t.id)), gx = g[1] || g[0];
-                const U2 = ids(Radio.matcher({ tapes: [tp.id], genres: [gx] })), want = new Set([...inT, ...inG].filter((id) => L.byId.has(id)));
-                const E = ids(Radio.matcher({ tapes: [tp.id], genres: [gx], exGenres: [gx] }));
-                const A = L.tracks.find((t) => t.artist && !inT.has(t.id) && !inG.has(t.id)), U3 = A && ids(Radio.matcher({ tapes: [tp.id], genres: [gx], artists: [A.artist] }));
+                const TP = { type: "tapes", v: [tp.id] }, GX = { type: "genres", v: [gx], join: "or" };
+                const U2 = ids(Radio.matcher({ rows: [TP, GX] })), want = new Set([...inT, ...inG].filter((id) => L.byId.has(id)));
+                const E = ids(Radio.matcher({ rows: [TP, GX, NOT([gx])] }));
+                const A = L.tracks.find((t) => t.artist && !inT.has(t.id) && !inG.has(t.id)), U3 = A && ids(Radio.matcher({ rows: [TP, GX, { type: "artists", v: [A.artist], join: "or" }] }));
                 r.orTypes = U2.size === want.size && [...want].every((id) => U2.has(id)) && [...E].every((id) => !inG.has(id)) && E.size === [...want].filter((id) => !inG.has(id)).length && (!A || (U3.has(A.id) && U3.size > U2.size)); }
-              // 연주곡 제외: 연주 아티스트로 지정한 곡이 빠지고, 체크는 자주 듣는 곡 아래 (F-23.5)
+              // 연주곡 빼기는 장르 「연주곡」 아니다 줄: 예전 「연주곡 제외」와 같은 곡 (F-23.23)
               const ia = L.tracks[0].artist; Prefs.set({ artistInst: { [ia]: Date.now() } });
-              const iN = L.tracks.filter((t) => isInstTrack(t)).length, niN = L.tracks.filter(Radio.matcher({ noInst: true })).length;
-              const ck = [...f.querySelectorAll(".rf-checks input")].map((x) => x.name);
-              r.noInst = iN > 0 && niN === all - iN && !L.tracks.filter(Radio.matcher({ noInst: true })).some((t) => isInstTrack(t)) && ck.indexOf("noInst") === ck.indexOf("often") + 1;
+              const iN = L.tracks.filter((t) => isInstTrack(t)).length, niM = Radio.matcher({ rows: [NOT(["연주곡"])] }), niN = L.tracks.filter(niM).length;
+              r.noInst = iN > 0 && niN === all - iN && !L.tracks.filter(niM).some((t) => isInstTrack(t)) && L.tracks.filter(Radio.matcher({ noInst: true })).length === niN;
               Prefs.set({ artistInst: { [ia]: null } });
               f.no.value = "1"; f.requestSubmit(); await wait(100);
               r.editDupBlocked = !!document.querySelector("#rule-form") && Radio.channel(c6.id).no === 6; closeModal();
@@ -632,7 +648,7 @@ def main():
             check("F-23.7 라디오는 최근 들은 테이프에 넣지 않음", rn["noRecent"], str(rn))
             check("F-23.10 조건을 고치면 지금 곡 다음부터 다시 짬, 이름만은 그대로", rn["renameNoCut"] and rn["recut"], str(rn))
             check("F-23.10 예전 조건으로 짠 곡이 남은 편성은 그 곡부터 다시 짬, 맞으면 그대로", rn.get("stale") and rn.get("keep"), str({k: rn.get(k) for k in ("stale", "keep")}))
-            check("F-23.5 고치기: 다른 채널 번호로는 못 바꿈, 조건 종류끼리도 하나라도(빼는 조건은 마지막), 듣던 채널 지우면 라디오 끝", rn["editNo"] == "6" and rn["nameMax"] == 10 and rn["noOpts"] and rn["exChip"] and rn["exclude"] and rn["orTypes"] and rn["noInst"] and rn["editDupBlocked"] and rn["delArmed"] and rn["deleted"], str(rn))
+            check("F-23.5 고치기: 다른 채널 번호로는 못 바꿈, F-23.23 또는 줄·아니다 줄(마지막에 뺌), 듣던 채널 지우면 라디오 끝", rn["editNo"] == "6" and rn["nameMax"] == 10 and rn["noOpts"] and rn["exChip"] and rn["exclude"] and rn["orTypes"] and rn["noInst"] and rn["editDupBlocked"] and rn["delArmed"] and rn["deleted"], str(rn))
             # F-23.5 듣는 중에 채널 설정을 고치면 지금 곡은 다시 열지 않고(끊김 없이) 다음 곡부터 새 편성 — 이 화면에서 고칠 때·다른 화면에서 고칠 때
             rs = pg.evaluate("""async () => {
               const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
@@ -711,18 +727,18 @@ def main():
               r.follow = !f.querySelector('input[name="genres"]') && document.querySelector("#rule-count").textContent.includes("기본 조건");
               await mode(f, "own");
               r.copied = chip(f, g[0]).checked; // 따로 정하면 기본 조건을 옮겨 놓고 고친다
-              chip(f, g[0]).click(); chip(f, g[1]).click(); f.querySelector('input[name="often"]').click();
+              chip(f, g[0]).click(); chip(f, g[1]).click(); await rrAdd(f, "often", "or");
               f.querySelector('.rf-tab[data-tab="base"]').click(); await wait(50);
-              r.baseBack = chip(f, g[0]).checked && !chip(f, g[1]).checked && !f.querySelector('input[name="often"]').checked;
+              r.baseBack = chip(f, g[0]).checked && !chip(f, g[1]).checked && !f.querySelector('.rr-row[data-type="often"]');
               r.dot = f.querySelector('.rf-tab[data-tab="night"]').classList.contains("set") && !f.querySelector('.rf-tab[data-tab="dawn"]').classList.contains("set");
               f.requestSubmit(); await wait(150);
               const c = Radio.channels().find((x) => x.name === "시간대");
-              r.saved = !!c && JSON.stringify(c.rule.genres) === JSON.stringify([g[0]]) && JSON.stringify(c.slots.night.genres) === JSON.stringify([g[1]]) && c.slots.night.often === true && Object.keys(c.slots).join() === "night";
+              r.saved = !!c && JSON.stringify(rrGenres(c.rule)) === JSON.stringify([g[0]]) && JSON.stringify(rrGenres(c.slots.night)) === JSON.stringify([g[1]]) && c.slots.night.rows.some((x) => x.type === "often" && x.join === "or") && Object.keys(c.slots).join() === "night";
               radioModal(c.id); await wait(80);
               const f2 = document.querySelector("#rule-form");
               r.editDot = f2.querySelector('.rf-tab[data-tab="night"]').classList.contains("set");
               f2.querySelector('.rf-tab[data-tab="night"]').click(); await wait(50);
-              r.editShown = chip(f2, g[1]).checked && f2.querySelector('input[name="often"]').checked;
+              r.editShown = chip(f2, g[1]).checked && !!f2.querySelector('.rr-row[data-type="often"]');
               await mode(f2, "base");
               // 시간대 탭은 방송 시간에 걸치는 것만, 방송 시간을 바꾸면 바로 바뀐다
               const tabs2 = () => [...f2.querySelectorAll(".rf-tab")].map((b) => b.textContent).join();
@@ -735,7 +751,7 @@ def main():
               await setAir("set", 9, 12); r.air2 = tabs2(); r.backBase = f2.querySelector(".rf-tab.on").dataset.tab === "base";
               await setAir("all"); r.air3 = tabs2();
               f2.requestSubmit(); await wait(300);
-              r.cleared = !Radio.channel(c.id).slots && JSON.stringify(Radio.channel(c.id).rule.genres) === JSON.stringify([g[0]]);
+              r.cleared = !Radio.channel(c.id).slots && JSON.stringify(rrGenres(Radio.channel(c.id).rule)) === JSON.stringify([g[0]]);
               Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
               return r;
             }""")
@@ -810,17 +826,17 @@ def main():
             pk["closed"] = pg.evaluate("() => document.querySelector('#rule-form .rf-pick').hidden")
             pg.evaluate("() => closeModal()")
             check("F-05.5 아티스트 고르기 목록", pk["open"] and pk["kwNone"] and pk["narrow"] and pk["added"] == [arts[0]] and pk["checked"] and pk["focus"] and pk["removed"] and pk["closed"], str(pk))
-            # F-23.5 라디오 테이프 조건, F-05.6 골라도 그대로인 칩 감추기 (고른 뒤·제외 칩)
+            # F-23.5 라디오 테이프 줄, F-23.23 라디오 창은 칩을 감추지 않음
             tc = pg.evaluate("""async () => {
               const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
               const tick = async (f, name, v) => { const x = f.querySelector(`input[name="${name}"][value="${CSS.escape(v)}"]`); x.checked = !x.checked; x.dispatchEvent(new Event("change", { bubbles: true })); await wait(60); };
-              const shown = (f, name) => [...f.querySelectorAll(`input[name="${name}"]`)].filter((i) => !i.closest(".rf-chip").hidden).map((i) => i.value);
               // 테이프는 아티스트처럼 눌러서 찾는 목록 (F-23.5): 칸을 누르면 목록, 목록에 보이는 테이프
               const tin = () => f.querySelector('.rf-tags[data-many="tapes"] .rf-tagin');
               const tapeList = () => [...f.querySelectorAll('.rf-tags[data-many="tapes"] .rf-pick-it')].map((b) => b.dataset.a);
               location.hash = "#/settings"; await wait(250);
               document.querySelector('[data-act="radio-new"]').click(); await wait(80);
               const f = document.querySelector("#rule-form"); f.name.value = "테이프";
+              await rrSet(f.querySelector(".rr-row"), ".rr-type", "tapes"); // 새 채널의 빈 줄을 테이프로
               const T = L.playlists.filter((p) => !p.rule && (p.items || []).length && p.items.length < L.tracks.length);
               tin().focus(); await wait(80);
               r.hasTapeChips = T.length > 0 && T.every((p) => tapeList().includes(p.id)) && !f.querySelector('.rf-tags[data-many="tapes"] .rf-pick').hidden;
@@ -833,35 +849,31 @@ def main():
               tin().value = ""; tin().dispatchEvent(new Event("input", { bubbles: true })); await wait(60);
               const ids = new Set(p.items), inP = L.tracks.filter((t) => ids.has(t.id));
               r.count = document.querySelector("#rule-count").textContent.includes(inP.length + "곡");
-              // 고른 뒤 넣는 장르 칩: 조건 종류끼리도 「하나라도」라 그 테이프 밖의 곡을 더해 주는 장르만 (F-23.5), 제외 칩: 그 테이프 곡에 있는 장르만
-              const G = allGenres().map((x) => [x.name, x.tracks.filter((t) => ids.has(t.id)).length, x.tracks.some((t) => !ids.has(t.id))]);
-              const want = G.filter(([, , more]) => more).map(([g]) => g).sort().join();
-              r.genres = shown(f, "genres").sort().join() === want;
-              r.ex = shown(f, "exGenres").sort().join() === G.filter(([, n]) => n > 0).map(([g]) => g).sort().join();
-              // 다른 테이프를 더 고를 때: 아직 안 걸린 곡을 더하는 테이프만 보임
-              const left = tapeList().filter((id) => id !== p.id);
-              r.tapesAdd = left.every((id) => (L.playlists.find((x) => x.id === id).items || []).some((t) => !ids.has(t)));
+              // 고른 뒤에도 다른 테이프는 모두 보인다 (줄 순서에 따라 늘리기도 줄이기도 해서 감추지 않음, F-23.23)
+              r.noHide = T.every((x) => tapeList().includes(x.id));
+              r.text = document.querySelector("#rr-text").textContent.includes(`테이프 ${p.name}`);
               r.picked = tapeList().includes(p.id);
               f.requestSubmit(); await wait(200);
               const c = Radio.channels().find((x) => x.name === "테이프");
-              r.saved = !!c && JSON.stringify(c.rule.tapes) === JSON.stringify([p.id]) && L.tracks.filter(Radio.matcher(c.rule)).length === inP.length;
+              r.saved = !!c && c.rule.rows.length === 1 && c.rule.rows[0].type === "tapes" && JSON.stringify(c.rule.rows[0].v) === JSON.stringify([p.id]) && L.tracks.filter(Radio.matcher(c.rule)).length === inP.length;
               await wait(100); const row = document.querySelector(`.rc-row[data-ch="${c.id}"]`);
-              r.summary = !!row && row.textContent.includes(`테이프 「${p.name}」`);
+              r.summary = !!row && row.textContent.includes(`테이프 ${p.name}`);
               Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
               return r;
             }""")
-            check("F-23.5 라디오 테이프 조건·F-05.6 골라도 그대로인 칩 감추기", all(tc.values()), str(tc))
+            check("F-23.5 라디오 테이프 줄·F-23.23 칩을 감추지 않음", all(tc.values()), str(tc))
             # F-23.5 OST 모드에서만 작품 조건 (테이프처럼 찾아 고름, 다른 종류와 「하나라도」)
             wc = pg.evaluate("""async () => {
               const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {}, was = Prefs.get("ostMode", null);
               const ids = (rule) => new Set(L.tracks.filter(Radio.matcher(rule)).map((t) => t.id));
               location.hash = "#/settings"; await wait(250);
               document.querySelector('[data-act="radio-new"]').click(); await wait(80);
-              r.offHidden = !document.querySelector('#rule-form .rf-tags[data-many="works"]'); closeModal();
+              r.offHidden = ![...document.querySelector("#rule-form .rr-type").options].some((o) => o.value === "works"); closeModal();
               Prefs.set({ ostMode: true }); await wait(50);
               const W = ostWorks(); r.hasWorks = W.length > 0; if (!W.length) { Prefs.set({ ostMode: was }); return r; }
               document.querySelector('[data-act="radio-new"]').click(); await wait(80);
               const f = document.querySelector("#rule-form"); f.name.value = "작품";
+              await rrSet(f.querySelector(".rr-row"), ".rr-type", "works");
               const win = f.querySelector('.rf-tags[data-many="works"] .rf-tagin'); win.focus(); await wait(80);
               const list = () => [...f.querySelectorAll('.rf-tags[data-many="works"] .rf-pick-it')].map((b) => b.dataset.a);
               r.list = W.every((w) => list().includes(w.key));
@@ -871,18 +883,65 @@ def main():
               f.requestSubmit(); await wait(200);
               const c = Radio.channels().find((x) => x.name === "작품");
               const got = c && ids(c.rule);
-              r.saved = !!c && JSON.stringify(c.rule.works) === JSON.stringify([w.key]) && got.size === inW.size && [...inW].every((id) => got.has(id));
+              r.saved = !!c && c.rule.rows[0].type === "works" && JSON.stringify(c.rule.rows[0].v) === JSON.stringify([w.key]) && got.size === inW.size && [...inW].every((id) => got.has(id));
               const g = allGenres().find((x) => x.tracks.some((t) => !inW.has(t.id))), inG = new Set(g.tracks.map((t) => t.id));
-              const U2 = ids({ works: [w.key], genres: [g.name] }), want = new Set([...inW, ...inG]);
+              const U2 = ids({ rows: [{ type: "works", v: [w.key] }, { type: "genres", v: [g.name], join: "or" }] }), want = new Set([...inW, ...inG]);
               r.orTypes = U2.size === want.size && [...want].every((id) => U2.has(id));
               await wait(100); const row = document.querySelector(`.rc-row[data-ch="${c.id}"]`);
-              r.summary = !!row && row.textContent.includes(`작품 「${w.name}」`);
+              r.summary = !!row && row.textContent.includes(`작품 ${w.name}`);
               Prefs.set({ ostMode: null }); await wait(50);
-              r.offIgnored = ids(c.rule).size === L.tracks.length && JSON.stringify(Radio.channel(c.id).rule.works) === JSON.stringify([w.key]);
+              r.offIgnored = ids(c.rule).size === L.tracks.length && JSON.stringify(Radio.channel(c.id).rule.rows[0].v) === JSON.stringify([w.key]);
               Prefs.set({ ostMode: was, radioCh: null }); location.hash = "#/"; await wait(200);
               return r;
             }""")
             check("F-23.5 라디오 작품 조건 (OST 모드만)", all(wc.values()), str(wc))
+            # F-23.23 조건 줄 쌓기: 줄 더하기·잇기·아니다·문장·곡 수, 끌어서 순서, ×, 저장, 예전 꼴 채널은 고치지 않으면 그대로
+            rw = pg.evaluate("""async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {}, g = allGenres().filter((x) => x.tracks.length).map((x) => x.name);
+              const cnt = () => document.querySelector("#rule-count").textContent, txt = () => document.querySelector("#rr-text").textContent;
+              const decs = [...new Set(L.tracks.filter((t) => t.year > 0).map((t) => Math.floor(t.year / 10) * 10))];
+              location.hash = "#/settings"; await wait(250);
+              document.querySelector('[data-act="radio-new"]').click(); await wait(80);
+              const f = document.querySelector("#rule-form"); f.name.value = "줄 쌓기";
+              const rows = () => [...f.querySelectorAll(".rr-row")];
+              r.oneBlank = rows().length === 1 && rows()[0].querySelector(".rr-join-s").hidden && txt() === "→ 모든 곡"; // 새 채널은 빈 줄 하나, 첫 줄은 잇는 칸 없음
+              const tick = async (el, name, v) => { const x = el.querySelector(`input[name="${name}"][value="${CSS.escape(String(v))}"]`); x.click(); await wait(60); };
+              await tick(rows()[0], "genres", g[0]);
+              const r2 = await rrAdd(f, "genres", "or"); await tick(r2, "genres", g[1]);
+              const r3 = await rrAdd(f, "decades", "and"); await tick(r3, "decades", decs[0]);
+              await wait(200);
+              const want = L.tracks.filter((t) => (genreTracks(g[0]).includes(t) || genreTracks(g[1]).includes(t)) && t.year && Math.floor(t.year / 10) * 10 === decs[0]);
+              r.textA = txt() === `→ ${g[0]} 또는 ${g[1]} 중 ${decs[0]}년대 곡`;
+              r.countA = cnt().includes(want.length + "곡") || (!want.length && cnt().includes("없어요"));
+              // 끌어서 맨 아래로: 「g0 / 그리고 연대 / 또는 g1」이 되어 뜻이 바뀐다
+              const grip = rows()[1].querySelector(".rr-grip"), lastB = rows()[2].getBoundingClientRect();
+              grip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 7, clientY: grip.getBoundingClientRect().top + 5 }));
+              document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 7, clientY: lastB.bottom + 20 }));
+              document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 7 })); await wait(200);
+              r.dragged = rows().map((x) => x.dataset.type).join() === "genres,decades,genres" && txt() === `→ ${g[0]} 중 ${decs[0]}년대 곡, 또는 ${g[1]} 곡`;
+              // 아니다 줄: 어디에 있든 마지막에 빼고, 잇는 칸은 「그리고」로 고정
+              const r4 = await rrAdd(f, "genres", "or", true); await tick(r4, "genres", g[1]); await wait(200);
+              r.notText = txt().endsWith(`, ${g[1]}${/[가-힣]$/.test(g[1]) && (g[1].charCodeAt(g[1].length - 1) - 0xac00) % 28 ? "은" : /[가-힣]$/.test(g[1]) ? "는" : "은(는)"} 빼고`) && r4.querySelector(".rr-join-s").hidden;
+              // ×로 지우기
+              r4.querySelector(".rr-x").click(); await wait(120);
+              r.removed = rows().length === 3 && !txt().includes("빼고");
+              f.requestSubmit(); await wait(250);
+              const c = Radio.channels().find((x) => x.name === "줄 쌓기");
+              r.saved = !!c && JSON.stringify(c.rule.rows.map((x) => [x.join, x.type, !!x.not])) === JSON.stringify([["or", "genres", false], ["and", "decades", false], ["or", "genres", false]]);
+              await wait(100); const set = document.querySelector(`.rc-row[data-ch="${c.id}"]`);
+              r.summary = !!set && set.textContent.includes(`${g[0]} 중 ${decs[0]}년대 곡, 또는 ${g[1]} 곡`);
+              // 예전 꼴 채널: 창에서 같은 뜻의 줄로 보이고, 고치지 않고 저장하면 예전 조건 그대로 (편성이 다시 짜이지 않음)
+              const old = { genres: [g[0]], noInst: true }, oid = Radio.create("예전", old, null);
+              const k0 = Radio.planKey(Radio.channel(oid));
+              radioModal(oid); await wait(120);
+              const f2 = document.querySelector("#rule-form"), R2 = [...f2.querySelectorAll(".rr-row")];
+              r.oldRows = R2.length === 2 && R2[1].classList.contains("not") && R2[1].querySelector('input[name="genres"][value="연주곡"]').checked && R2[0].querySelector(`input[name="genres"][value="${CSS.escape(g[0])}"]`).checked;
+              f2.requestSubmit(); await wait(250);
+              r.oldKept = Radio.planKey(Radio.channel(oid)) === k0 && JSON.stringify(Radio.channel(oid).rule) === JSON.stringify(old);
+              Prefs.set({ radioCh: null }); location.hash = "#/"; await wait(200);
+              return r;
+            }""")
+            check("F-23.23 조건 줄 쌓기 (또는·그리고·아니다, 문장·곡 수, 끌어서 순서, 지우기, 저장, 예전 채널은 그대로)", all(rw.values()), str(rw))
             # F-23.16 눈금판의 이전·다음 번호를 누르면 그 채널로 (재생 화면만, 홈의 작은 라디오는 누를 수 없음)
             dl = pg.evaluate("""async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
               const a = Radio.create("눈금 하나", {}, null), b = Radio.create("눈금 둘", {}, null), c = Radio.create("눈금 셋", {}, null);

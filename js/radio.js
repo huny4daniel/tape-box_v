@@ -187,6 +187,82 @@ const Radio = (() => {
     };
   }
 
+  // 편성 조건 줄 (F-23.23): rule = { rows: [{ join: "and"|"or", type, not, v }] }.
+  // 위에서부터 차례로 계산하고(괄호 없이 앞까지의 결과에 잇는다), 「아니다」 줄은 자리와 상관없이 맨 마지막에 뺀다.
+  // 「또는」 뒤의 「아니다」가 「아닌 곡 전부」를 끌어들이는 일을 막으려는 것 (사람 판단, 2026-12-21)
+  const ROW_TYPES = ["genres", "tapes", "works", "decades", "keywords", "artists", "lang", "fav", "often", "years", "added"];
+  const NO_VALUE = new Set(["fav", "often", "ost"]); // 값 칸이 없는 종류 (ost는 예전 조건에만 있을 수 있음)
+  const filled = (v) => v != null && v !== "" && v !== false;
+  // 값이 있는 줄만 따진다 (값을 아직 안 고른 줄은 없는 셈)
+  function rowOn(row) {
+    if (!row || !row.type) return false;
+    if (NO_VALUE.has(row.type)) return true;
+    const v = row.v;
+    if (row.type === "years") return !!v && (filled(v.from) || filled(v.to));
+    if (row.type === "added") return filled(v);
+    return (Array.isArray(v) && v.length > 0) || (row.type === "genres" && !!row.g);
+  }
+  // 예전 꼴(종류별 칸, F-23.5 「종류끼리 하나라도」)은 같은 곡이 나오는 줄로 읽는다: 걸어 둔 종류마다 「또는」, 제외 장르·연주곡 제외는 「아니다」.
+  // 저장된 설정은 고치지 않는다 — 고치면 planKey가 달라져 편성이 다시 짜인다 (F-23.23 마지막 줄). 창에서 저장할 때만 새 꼴로 쓴다
+  function rowsOf(rule) {
+    const r = rule || {};
+    if (Array.isArray(r.rows)) return r.rows;
+    const list = (many, one) => (Array.isArray(r[many]) ? r[many] : []).concat(r[one] ? [r[one]] : []).map((x) => String(x).trim()).filter(Boolean);
+    const rows = [], add = (type, v, extra) => rows.push(Object.assign({ join: "or", type }, v === undefined ? {} : { v }, extra || {}));
+    if (Array.isArray(r.tapes) && r.tapes.length) add("tapes", r.tapes.slice());
+    if (Array.isArray(r.works) && r.works.length) add("works", r.works.slice());
+    const gs = Array.isArray(r.genres) ? r.genres.filter(Boolean) : [];
+    if (gs.length || r.genre) add("genres", gs, r.genre ? { g: String(r.genre) } : null); // 예전 글자 장르는 칩과 함께 (둘 다 만족, 예전과 같게)
+    if (Array.isArray(r.decades) && r.decades.length) add("decades", r.decades.map(Number));
+    const kw = list("keywords", "keyword"); if (kw.length) add("keywords", kw);
+    const ar = list("artists", "artist"); if (ar.length) add("artists", ar);
+    if (r.lang) add("lang", [r.lang]);
+    if (r.fav) add("fav");
+    if (r.often) add("often");
+    if (r.ost) add("ost");
+    if (filled(r.yearFrom) || filled(r.yearTo)) add("years", { from: filled(r.yearFrom) ? r.yearFrom : null, to: filled(r.yearTo) ? r.yearTo : null });
+    if (filled(r.addedDays)) add("added", r.addedDays);
+    const ex = (Array.isArray(r.exGenres) ? r.exGenres : []).concat(r.noInst ? ["연주곡"] : []); // 연주곡 제외도 장르 「연주곡」 (예전과 같은 규칙)
+    if (ex.length) add("genres", Array.from(new Set(ex)), { join: "and", not: true });
+    return rows;
+  }
+  // 줄을 곡 판단 하나로. predOf(줄) → (곡) => 맞는지 (null이면 그 줄은 없는 셈: 지워진 테이프만 고른 줄 등)
+  function combine(rows, predOf) {
+    let acc = null; const nots = [];
+    (rows || []).forEach((row) => {
+      if (!rowOn(row)) return;
+      const p = predOf(row); if (!p) return;
+      if (row.not) { nots.push(p); return; }
+      if (!acc) { acc = p; return; } // 앞에 「아니다」 줄만 있었으면 이 줄이 처음 (잇는 말은 따지지 않음)
+      const a = acc; acc = row.join === "and" ? (t) => a(t) && p(t) : (t) => a(t) || p(t);
+    });
+    return (t) => (!acc || acc(t)) && !nots.some((n) => n(t));
+  }
+  // 조건의 뜻을 문장으로 (F-23.23). nameOf(줄) → 값 글 (없으면 그 줄은 없는 셈)
+  //  예: 재즈 / 또는 출근길 / 그리고 1990년대 / 그리고 연주곡 아니다 → 「재즈 또는 테이프 출근길 중 1990년대 곡, 연주곡은 빼고」
+  const gok = (s) => (/곡\)?$/.test(s) ? s : s + " 곡");
+  const josaEun = (s) => { const c = String(s).charCodeAt(String(s).length - 1) - 0xac00; return c >= 0 && c < 11172 ? (c % 28 ? "은" : "는") : "은(는)"; };
+  function rowsText(rows, nameOf) {
+    let s = "", hasAnd = false, hasOr = false, last = null; const nots = [];
+    (rows || []).forEach((row) => {
+      if (!rowOn(row)) return;
+      const n = nameOf(row); if (!n) return;
+      if (row.not) { nots.push(n); return; }
+      if (!s) { s = n; return; }
+      if (row.join === "and") {
+        if (hasAnd && hasOr && last === "or") s = `(${gok(s)})`; // 「A 중 B 곡, 또는 C」 전체를 다시 좁힘
+        s = `${s} 중 ${n}`; hasAnd = true; last = "and";
+      } else {
+        if (last === "and") s = gok(s) + ","; // 「A 중 B 곡, 또는 C」 — 앞의 좁힌 결과에 C를 더한다
+        s = `${s} 또는 ${n}`; hasOr = true; last = "or";
+      }
+    });
+    const head = s ? gok(s) : "모든 곡";
+    if (!nots.length) return head;
+    const ex = nots.join("·");
+    return `${head}, ${ex}${josaEun(ex)} 빼고`;
+  }
+
   // 방송 시간 { from, to }에 걸치는 시간대 (Daypart.CODES 순서). 24시간이면 모두. 채널 창의 시간대 탭에 쓴다 (F-23.6)
   function partsOnAir(hours) {
     const on = airHours(hours);
@@ -346,45 +422,60 @@ const Radio = (() => {
     const al = L.albums.get(t.albumKey);
     return [(t._artists || splitArtists(t.artist))[0], al ? splitArtists(al.artist)[0] : null];
   };
-  // 채널 조건에 맞는 곡인지: 편성 조건(조건 테이프와 같은 규칙)을 만족하고, 제외할 장르(rule.exGenres)에는 들지 않는 곡 (F-23.5)
-  // 제외도 화면에 보이는 장르로 판단한다 (장르 칩 조건과 같은 규칙을 그대로 쓴다)
-  // rule.tapes: 고른 내 테이프에 든 곡만 (F-23.5)
-  // rule.often: 「그 시간대에 자주 듣는 곡」 — part 시간대(없으면 지금)의 시간대 컬렉션(홈)에 든 곡만
   const partAt = (t) => Daypart.of(new Date(t).getHours());
-  // 채널 조건의 종류 (F-23.5): 종류마다 rule에서 쓰는 칸. 종류끼리도 「그중 하나라도」(조건 테이프는 모두 만족과 다르다)
-  const RULE_TYPES = {
-    lang: ["lang"], fav: ["fav"], ost: ["ost"], genres: ["genres", "genre"], decades: ["decades"], keywords: ["keywords", "keyword"],
-    artists: ["artists", "artist"], years: ["yearFrom", "yearTo"], added: ["addedDays"], often: ["often"], tapes: ["tapes"], works: ["works"],
-  };
-  const filled = (v) => (Array.isArray(v) ? v.length > 0 : v != null && v !== "" && v !== false);
-  // 걸어 둔 종류: { 종류: 그 칸만 든 조건 }
-  function ruleTypes(rule) {
-    const r = rule || {}, out = {};
-    for (const k in RULE_TYPES) { const sub = {}; RULE_TYPES[k].forEach((f) => { if (filled(r[f])) sub[f] = r[f]; }); if (Object.keys(sub).length) out[k] = sub; }
-    return out;
-  }
-  // 걸어 둔 종류 중 하나라도 맞고(아무것도 안 걸었으면 모든 곡), 빼는 조건(제외 장르·연주곡 제외)에는 걸리지 않는 곡 (F-23.5)
-  function matcher(rule, part) {
-    const r = rule || {}, ost = ruleOst(), T = ruleTypes(r);
-    const pos = Object.keys(T).map((k) => {
-      if (k === "often") { const s = new Set(partTracks(part || partAt(now())).map((t) => t.id)); return (t) => s.has(t.id); }
-      if (k === "tapes") { // 고른 내 테이프 중 하나에라도 든 곡. 지워진 테이프는 없는 셈 (모두 지워졌으면 테이프 조건 없음)
-        const tps = r.tapes.map((id) => L.playlists.find((p) => p.id === id)).filter(Boolean);
+  // 줄 하나의 곡 판단 (F-23.23). 장르는 화면에 보이는 장르로 (조건 테이프의 장르 칩과 같은 규칙), null이면 그 줄은 없는 셈
+  function rowPred(row, part, ost) {
+    const v = row.v;
+    switch (row.type) {
+      case "often": { const s = new Set(partTracks(part || partAt(now())).map((t) => t.id)); return (t) => s.has(t.id); } // part 시간대(없으면 지금)의 시간대 컬렉션(홈)
+      case "tapes": { // 고른 내 테이프 중 하나에라도 든 곡. 지워진 테이프는 없는 셈
+        const tps = v.map((id) => L.playlists.find((p) => p.id === id)).filter(Boolean);
         if (!tps.length) return null;
         const s = new Set([].concat(...tps.map((p) => p.items || []))); return (t) => s.has(t.id);
       }
-      if (k === "works") { // 고른 OST 작품 중 하나에라도 든 곡 (OST 모드에서만, 끄면 걸어 둔 작품은 남겨 두고 따지지 않음). 없어진 작품은 없는 셈
-        const ws = typeof ostWork === "function" && ostMode() ? r.works.map(ostWork).filter(Boolean) : [];
+      case "works": { // 고른 OST 작품 중 하나에라도 든 곡. OST 모드에서만 (끄면 줄은 남겨 두고 없는 셈), 없어진 작품은 없는 셈
+        const ws = typeof ostWork === "function" && ostMode() ? v.map(ostWork).filter(Boolean) : [];
         if (!ws.length) return null;
         const s = new Set([].concat(...ws.map((w) => workTracks(w).map((t) => t.id)))); return (t) => s.has(t.id);
       }
-      return ruleMatch(T[k], ost);
-    }).filter(Boolean);
-    // 「연주곡 제외」(r.noInst)도 화면에 보이는 장르 「연주곡」으로 판단한다 (제외할 장르와 같은 규칙)
-    const exG = (Array.isArray(r.exGenres) ? r.exGenres : []).concat(r.noInst ? ["연주곡"] : []);
-    const ex = exG.length ? ruleMatch({ genres: exG }, ost) : null;
-    return (t) => (!pos.length || pos.some((p) => p(t))) && !(ex && ex(t));
+      case "genres": return ruleMatch({ genres: v, genre: row.g }, ost);
+      case "decades": return ruleMatch({ decades: v }, ost);
+      case "keywords": return ruleMatch({ keywords: v }, ost);
+      case "artists": return ruleMatch({ artists: v }, ost);
+      case "lang": return (t) => v.includes(t.lg);
+      case "fav": return ruleMatch({ fav: true }, ost);
+      case "ost": return ruleMatch({ ost: true }, ost);
+      case "years": return ruleMatch({ yearFrom: v.from, yearTo: v.to }, ost);
+      case "added": return ruleMatch({ addedDays: v }, ost);
+    }
+    return null;
   }
+  // 채널 조건에 맞는 곡인지 (F-23.23): 줄을 위에서부터 차례로, 「아니다」 줄은 마지막에 뺀다. 예전 꼴 조건도 같은 뜻의 줄로 읽는다
+  function matcher(rule, part) {
+    const ost = ruleOst();
+    return combine(rowsOf(rule), (row) => rowPred(row, part, ost));
+  }
+  // 줄의 값을 글로 (조건 문장·설정 채널 줄에 쓴다). 없어진 테이프·작품은 빼고, 다 없어졌으면 null
+  const LANG_NAME = { ko: "한국어", ja: "일본어", en: "영어", etc: "기타 언어" };
+  function rowName(row) {
+    const v = row.v, dot = (xs) => (xs.length ? xs.join("·") : null);
+    switch (row.type) {
+      case "genres": return dot((v || []).concat(row.g ? [`「${row.g}」 든 장르`] : []));
+      case "tapes": { const n = dot(v.map((id) => (L.playlists.find((p) => p.id === id) || {}).name).filter(Boolean)); return n && `테이프 ${n}`; }
+      case "works": { const n = typeof ostWork === "function" && ostMode() ? dot(v.map((k) => (ostWork(k) || {}).name).filter(Boolean)) : null; return n && `작품 ${n}`; }
+      case "decades": return dot(v.map((d) => `${d}년대`));
+      case "keywords": return `「${v.join("·")}」 든`;
+      case "artists": return `아티스트 ${v.join("·")}`;
+      case "lang": return dot(v.map((k) => LANG_NAME[k] || k));
+      case "fav": return "아끼는 곡";
+      case "often": return "그 시간대에 자주 듣는 곡";
+      case "ost": return "OST";
+      case "years": return `${filled(v.from) ? v.from : ""}~${filled(v.to) ? v.to : ""}년 발매`;
+      case "added": return `최근 ${v}일 안에 들인 곡`;
+    }
+    return null;
+  }
+  const ruleText = (rule) => rowsText(rowsOf(rule), rowName);
   // 채널의 조건에 맞는 곡 (시각의 시간대에 따라, F-23.6)
   function candsAt(ch) {
     const c = channel(ch); if (!c) return () => [];
@@ -557,7 +648,11 @@ const Radio = (() => {
     }
     return out.join(" · ");
   };
-  const genreText = (c) => { const g = (c.rule && c.rule.genres) || []; return g.length ? g.join(" · ") : c.rule && c.rule.ost ? "OST" : "모든 장르"; };
+  // 채널의 대표 장르: 「이다」 장르 줄의 장르 (F-23.23, 예전 꼴도 같은 뜻의 줄로)
+  const genreText = (c) => {
+    const R = rowsOf(c.rule).filter((r) => !r.not && rowOn(r)), g = [].concat(...R.filter((r) => r.type === "genres").map((r) => r.v || []));
+    return g.length ? Array.from(new Set(g)).join(" · ") : R.some((r) => r.type === "ost") ? "OST" : "모든 장르";
+  };
   // 번호판 색(색상환 각도 0~359): 채널을 만들 때 무작위로 정해 두고, 그 전에 만든 채널은 id로 늘 같은 색
   const hue = (c) => { if (c && c.hue >= 0) return c.hue; let h = 0; for (const ch of String((c && c.id) || "")) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
   const plate = (c, cls, noView) => `<span class="ch-plate${cls ? " " + cls : ""}" style="--h:${hue(c)}"><small>CH</small><b${noView ? ` id="${noView}"` : ""} data-n="${String(c.no).length}">${c.no}</b></span>`; // data-n: 글자 수 (89.1처럼 길면 숫자를 줄인다)
@@ -614,5 +709,5 @@ const Radio = (() => {
 
   const noise = () => noiseOf(typeof Prefs !== "undefined" ? Prefs.get("radioNoise", null) : null);
 
-  return { TAIL, ruleTypes, startHour, NOISES, NOISE_VOL, NOISE_HOP, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, REQ_MAX, STORY_MAX, CUTOFF, fadeGain, restParts, partsOf, restLike, speakMs, cues, introText, reqText, dayKey, dayStart, reqDay, announceAt, placeReq, placeOne, announce, request, REQ_REASON, speakTitle, hourText, josaIga, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
+  return { TAIL, ROW_TYPES, NO_VALUE, rowOn, rowsOf, combine, rowsText, rowName, ruleText, startHour, NOISES, NOISE_VOL, NOISE_HOP, noiseOf, noiseUrl, noise, HOUR, DAY, REPEAT, GAP, NAME_MAX, AHEAD, plan, onAirFrom, partsOnAir, at, gapAfter, CHIME, CHIME_REST, PAD, MID, INTRO_MIN, INTRO_MAX, REST_MAX, REQ_MAX, STORY_MAX, CUTOFF, fadeGain, restParts, partsOf, restLike, speakMs, cues, introText, reqText, dayKey, dayStart, reqDay, announceAt, placeReq, placeOne, announce, request, REQ_REASON, speakTitle, hourText, josaIga, say, hush, voice, voiceReady, info, slotCands, partAt, numbered, around, now, channels, channel, ensure, prune, live, onAir, hoursText, genreText, matcher, hue, plate, taken, nextNo, parseNo, airHours, create, update, remove, step, planKey };
 })();

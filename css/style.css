@@ -1427,6 +1427,46 @@ html.mini.radio-paused #fullplayer .np-meta .radio-tag { position: absolute; mar
 .radio-form .rf-tab.on.set::after { background: var(--accent-ink); }
 .radio-form .rf-slot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .radio-form .rf-slot small { font-size: 12.5px; color: var(--text-3); }
+/* 편성 조건 줄 쌓기 (F-23.23): [손잡이] [잇기 · 종류 · 이다/아니다] [×] 아래에 값. 폰 좁은 폭에서도 머리 줄은 한 줄 */
+.rr-list { display: flex; flex-direction: column; gap: 8px; }
+.rr-row { display: grid; grid-template-columns: 22px 1fr 30px; grid-template-areas: "grip head x" ". val ."; gap: 6px 6px; align-items: center; padding: 8px 6px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+.rr-row.not { border-color: rgba(192, 65, 44, .45); }
+.rr-row.drag { opacity: .75; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); position: relative; z-index: 2; }
+.rr-grip { grid-area: grip; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 22px; height: 36px; padding: 0; border: 0; background: transparent; cursor: grab; touch-action: none; }
+.rr-grip i { display: block; width: 12px; height: 2px; border-radius: 2px; background: var(--text-3); }
+.rr-row.drag .rr-grip { cursor: grabbing; }
+.rr-head { grid-area: head; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; } /* 폰에서도 한 줄: 종류 칸만 줄어든다 */
+.rule-form .rr-head .select { display: inline-block; flex: 0 0 auto; width: auto; }
+.rule-form .rr-head .rr-type-s { flex: 1 1 auto; min-width: 0; }
+.rule-form .rr-head .select select { width: auto; height: 36px; padding: 0 26px 0 10px; font-size: 14px; }
+.rule-form .rr-head .rr-type-s select { width: 100%; text-overflow: ellipsis; }
+.rr-head [hidden] { display: none; }
+.rr-join-fix { flex: 0 0 auto; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--text-3); padding: 0 4px; }
+.rr-not-s select { font-weight: 700; }
+.rr-row.not .rr-not-s select { color: #c0412c; }
+.rr-x { grid-area: x; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--text-3); font-size: 20px; line-height: 1; cursor: pointer; }
+.rr-x:hover { background: var(--surface-3); color: var(--text); }
+.rr-val { grid-area: val; min-width: 0; }
+.rr-val:empty { display: none; }
+.rr-row.not .rf-chip input:checked + span { background: #c0412c; color: #fff; text-decoration: line-through; text-decoration-thickness: 1.5px; } /* 빼는 줄의 값은 제외 칩처럼 */
+.rr-range { display: flex; align-items: center; gap: 6px; }
+.rr-range .field { width: 96px; }
+.rr-range i { font-style: normal; font-size: 13px; color: var(--text-3); }
+.rr-none { color: var(--text-3); }
+.rr-foot { display: flex; align-items: center; gap: 10px; }
+.rr-foot .btn { padding: 6px 12px; font-size: 13px; min-height: 0; }
+.rr-hint { font-size: 12.5px; color: var(--text-3); }
+.rule-form .rr-text { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.5; }
+.rule-form .rr-text:empty { display: none; }
+@media (max-width: 520px) { /* 폰: 칸 여백을 줄여 종류 이름이 잘리지 않게 */
+  .rr-row { grid-template-columns: 18px 1fr 26px; gap: 6px 4px; padding: 8px 4px; }
+  .rr-grip { width: 18px; }
+  .rr-x { width: 26px; height: 26px; }
+  .rr-head { gap: 4px; }
+  .rule-form .rr-head .select select { padding: 0 20px 0 7px; font-size: 13.5px; }
+  .rule-form .rr-head .rr-type-s { min-width: 76px; }
+  .rr-join-fix { font-size: 13.5px; padding: 0 2px; }
+}
 .radio-form .rf-air { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .rf-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-3); }
 .rf-seg label { position: relative; display: block; }

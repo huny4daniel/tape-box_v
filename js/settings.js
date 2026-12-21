@@ -72,12 +72,10 @@ function reqCard() {
 function radioCard() {
   const C = Radio.channels();
   const rows = C.map((c) => {
-    const ex = (c.rule && c.rule.exGenres) || [], n = L.tracks.filter(Radio.matcher(c.rule)).length;
-    const tn = ((c.rule && c.rule.tapes) || []).map((id) => (L.playlists.find((p) => p.id === id) || {}).name).filter(Boolean); // 테이프 조건 (지워진 테이프는 빼고)
-    const wn = ostMode() ? ((c.rule && c.rule.works) || []).map((k) => (ostWork(k) || {}).name).filter(Boolean) : []; // 작품 조건 (OST 모드에서만 따짐, 없어진 작품은 빼고)
-    const sum = ruleSummary(c.rule || {}, true).filter((x) => x !== "모든 곡").concat(tn.length ? [`테이프 「${tn.join("·")}」`] : [], wn.length ? [`작품 「${wn.join("·")}」`] : [], ex.length ? [`제외 「${ex.join("·")}」`] : []);
+    const n = L.tracks.filter(Radio.matcher(c.rule)).length;
+    // 조건의 뜻 문장 (F-23.23, 채널 창과 같은 글). 없어진 테이프·작품, OST 모드가 아닐 때의 작품 줄은 빠진다
     return `<button class="rc-row" data-act="radio-edit" data-ch="${esc(c.id)}">${Radio.plate(c)}
-      <span class="rc-txt"><b>${esc(c.name)}${P.radio === c.id ? `<em>듣는 중</em>` : ""}</b><small>${esc((sum.length ? sum : ["모든 곡"]).join(" · "))}</small><small>${Radio.hoursText(c.hours)} · ${U.num(n)}곡</small></span>
+      <span class="rc-txt"><b>${esc(c.name)}${P.radio === c.id ? `<em>듣는 중</em>` : ""}</b><small>${esc(Radio.ruleText(c.rule))}</small><small>${Radio.hoursText(c.hours)} · ${U.num(n)}곡</small></span>
       <i class="ic ic-pen"></i></button>`;
   }).join("");
   return `<div class="set-card radio-card"><div class="set-row"><div><h3>채널</h3><p>${C.length ? `채널 ${C.length}개 · 줄을 누르면 고치거나 지울 수 있어요` : "아직 없어요. 장르·시대 같은 조건을 걸어 채널을 만들면, 맞는 곡이 랜덤하게 하루 종일 흘러나와요"}</p></div><button class="btn primary" data-act="radio-new"><i class="ic ic-plus"></i>채널 만들기</button></div>${rows ? `<div class="rc-list">${rows}</div>` : ""}</div>`;
